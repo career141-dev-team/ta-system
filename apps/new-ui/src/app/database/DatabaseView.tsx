@@ -636,8 +636,9 @@ export default function DatabaseView() {
         files.map(async (f) => {
           const res = await fetch(f.url, live ? { headers: await cvHeaders(f.url) } : undefined).catch(() => null);
           if (!res?.ok) return null;
-          const name = f.name.replace(/\.pdf$/i, extOf(res.headers.get("content-type")));
-          return { name, data: new Uint8Array(await res.arrayBuffer()), type: res.headers.get("content-type") ?? "application/pdf" };
+          const data = new Uint8Array(await res.arrayBuffer());
+          const ext = extOf(res.headers.get("content-type"), data);
+          return { name: f.name.replace(/\.pdf$/i, ext), data, type: ext === ".txt" ? "text/plain" : (res.headers.get("content-type") ?? "application/pdf") };
         }),
       )
     ).filter((x): x is NonNullable<typeof x> => !!x);
@@ -1435,8 +1436,16 @@ function Answer({
 
 type CvFile = { name: string; url: string };
 /** The file ending for what the server sent: CVs are PDFs or Word files. */
-const extOf = (type: string | null) =>
-  /wordprocessingml/i.test(type ?? "") ? ".docx" : /msword/i.test(type ?? "") ? ".doc" : /rtf/i.test(type ?? "") ? ".rtf" : ".pdf";
+// Named by what the file IS, read from its first bytes: some CVs on record are only the CV's
+// text, labelled as a Word file (28 Nov 2026) - saved as .docx they would not open.
+const extOf = (type: string | null, data: Uint8Array) => {
+  const head = String.fromCharCode(...data.slice(0, 5));
+  if (head.startsWith("%PDF")) return ".pdf";
+  if (head.startsWith("PK")) return /opendocument/i.test(type ?? "") ? ".odt" : ".docx";
+  if (data[0] === 0xd0 && data[1] === 0xcf) return ".doc";
+  if (head.startsWith("{\\rtf")) return ".rtf";
+  return ".txt";
+};
 /** Hand a file address to the browser to save. */
 const saveBlob = (url: string, name: string) => {
   const a = document.createElement("a");
