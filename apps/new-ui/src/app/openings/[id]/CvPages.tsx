@@ -32,6 +32,28 @@ function openPdf(src: string) {
   return p;
 }
 
+/** Some CVs on record are only the CV's text, stored as the file and labelled as a Word
+ *  file (28 Nov 2026: "many CVs showing This CV could not be opened"). pdf.js cannot read
+ *  them, so their words are shown instead. Null when the file is a real document. */
+const plains = new Map<string, Promise<string | null>>();
+function plainCv(src: string) {
+  let p = plains.get(src);
+  if (!p) {
+    p = cvHeaders(src).then(async (headers) => {
+      const res = await fetch(src, { headers });
+      if (!res.ok) return null;
+      const b = new Uint8Array(await res.arrayBuffer());
+      const head = String.fromCharCode(...b.slice(0, 4));
+      // A real PDF, Word (zip) or old Word file that still failed: not text.
+      if (head.startsWith("%PDF") || head.startsWith("PK") || (b[0] === 0xd0 && b[1] === 0xcf)) return null;
+      return new TextDecoder().decode(b).replace(/\u00a0/g, " ").trim() || null;
+    });
+    plains.set(src, p);
+    p.catch(() => plains.delete(src));
+  }
+  return p;
+}
+
 /** Gets a CV ready before it is asked for, so it opens with no wait: with no file,
  *  pdf.js and its worker (a hover on a card, the Scoops tab); with a file, that
  *  file too (the next scoop in the list). Safe to call again and again. */
@@ -65,14 +87,17 @@ const texts = new Map<string, Promise<string>>();
 export function cvText(src: string) {
   let t = texts.get(src);
   if (!t) {
-    t = openPdf(src).then(async (d) => {
-      const out: string[] = [];
-      for (let n = 1; n <= d.numPages; n++) {
-        const c = await (await d.getPage(n)).getTextContent();
-        out.push(c.items.map((i) => ("str" in i ? i.str + (i.hasEOL ? "\n" : " ") : "")).join(""));
-      }
-      return out.join("\n");
-    });
+    t = openPdf(src).then(
+      async (d) => {
+        const out: string[] = [];
+        for (let n = 1; n <= d.numPages; n++) {
+          const c = await (await d.getPage(n)).getTextContent();
+          out.push(c.items.map((i) => ("str" in i ? i.str + (i.hasEOL ? "\n" : " ") : "")).join(""));
+        }
+        return out.join("\n");
+      },
+      async () => (await plainCv(src)) ?? Promise.reject(new Error("not a CV")),
+    );
     texts.set(src, t);
     t.catch(() => texts.delete(src));
   }
@@ -107,6 +132,7 @@ export default function CvPages({
   const box = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [failed, setFailed] = useState(false);
+  const [text, setText] = useState<string | null>(null);
   // Page 1 is on screen: until then the CV-shaped skeleton stands in for it.
   const [ready, setReady] = useState(false);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -115,7 +141,11 @@ export default function CvPages({
     let off = false;
     openPdf(src).then(
       (d) => !off && setDoc(d),
-      () => !off && setFailed(true),
+      () =>
+        plainCv(src).then(
+          (t) => !off && (t ? setText(t) : setFailed(true)),
+          () => !off && setFailed(true),
+        ),
     );
     return () => {
       off = true;
@@ -235,6 +265,11 @@ export default function CvPages({
     <div ref={box} className="h-full w-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {failed ? (
         <p className="flex h-full items-center justify-center text-[max(0.9125rem,13px)] text-ink-2">This CV could not be opened.</p>
+      ) : text ? (
+        // The CV's words only (no file of its own on record), on a page like a CV.
+        <div className="mx-auto w-full whitespace-pre-wrap break-words rounded-sm bg-white p-[6%] text-[max(0.9rem,12.5px)] leading-relaxed text-ink shadow-float">
+          {text}
+        </div>
       ) : !doc ? (
         // Until the file is read: a page of the right shape, drawn as a CV with a shimmer.
         <CvSkeleton />
