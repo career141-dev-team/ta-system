@@ -47,6 +47,7 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/opening:matches",
   "ui/opening:strategies",
   "ui/opening:setFollowUp",
+  "ui/opening:setConfidential",
   "ui/opening:rerunMatching",
   "ui/opening:saveJd",
   "ui/opening:scoopUploadUrl",

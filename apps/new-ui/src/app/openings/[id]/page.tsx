@@ -112,7 +112,7 @@ export default async function OpeningPage({ params }: PageProps<"/openings/[id]"
         <Divider />
         <span className="text-title font-semibold"><LiveName field="client" sample={OPENING.client} /></span>
         <RefereeBadge />
-        <ConfidentialBadge />
+        <ConfidentialBadge editable />
         <Divider />
         <StatusPill options={STATUS} sample={OPENING.status} pillClass={PILL} />
         <Divider />

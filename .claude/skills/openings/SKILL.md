@@ -251,6 +251,7 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - Owner flags (do not decide alone): anything that changes what users see on `/openings`, Overview, status labels, dashboard wording, or what candidates receive (JD prompts feed adverts; snippets); status/automation effects; access rules; Bin retention. Never touch the live server/backend without the owner's explicit go-ahead in conversation.
 
 ## History
+- 2026-11-29 Confidential from the new UI: `ui/opening:setConfidential({openingId, on})` writes `isConfidential` through `ta/requirements:save` (the old Job details panel's write; opening.manage, desk-wide for leads). The opening page shows a Confidential switch to desk-wide roles; a TA sees the badge only. The New opening sheet already sends `isConfidential` on create.
 - 23 Nov 2026 (load-reduction): `ta/openings:list` with no `status` walks `by_createdAt` newest-first and stops at `limit` (skipping gone/binned rows) instead of collecting every job; same rows, same order. `openings/[id]/layout.tsx` runs `learnFromPicks` and `ta/dailyEmails:list` together. Single-opening writes (`afterBackendWrite`, pipeline moves, follow-ups, CV upload) call `staleOpening(openingId)` instead of `resetStore()`; opening create/delete/restore, Bin and JD writes still `resetStore()`.
 - 2026-11-20 Several placements on one opening: the target is the opening's vacancies (`headcount`, the active work locations added up); the count is the candidates in Placed (`convex/lib/placementCount.ts`). A move INTO Placed fills an Active opening when the last place is taken; a move OUT of Placed reopens a Placed one; raising or lowering the target does either (`ui/placements:setTarget`, never below the count). A hand-set Placed or On hold is never overruled by a placement elsewhere. The lead is belled. `settleFill` runs inside `executeStageTransition` and never throws.
 - 2026-11-20 (D11 item 1) The new UI's New opening sheet reads a brief or a pasted JD with Claude Haiku: `convex/ui/brief.ts` action `ui/brief:read({text, clients, team, current?, said?})` fills role, client, locations, priority, team, must-haves, hiring for and gender, and applies a typed correction to the fields already filled. It only fills; Create still runs `createOpeningInline` through `/api/ui/openings`. Rules are in `convex/ui/briefRules.ts` (tests/uibrief.test.ts). A client must be one of the desk's names, or a company the words name outright. The words must name it, and "Sri Lanka" never counts: on 20 Nov a JD's "Colombo, Sri Lanka" became Lanka Tiles. TAs come only from the given names. The call is logged in aiRuns as "brief", within the desk's $5 a day.
@@ -271,9 +272,9 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - 2026-11-28 access requests: an opening with no active TA Lead is requestable too - `ta/openingAccess:request` holds it on the first active admin and bells every active admin (admins already decide any request); the new UI's `ui/access:available` lists every active, non-confidential opening the TA is not on, with "No TA Lead - an admin answers". The old page's `listAvailable` still lists only openings with a TA Lead.
 
 <!-- skill-meta
-verified-commit: 4eed6a8c
-verified-hash: 376cc8476e298934e9133769dc8ebdb1b247aef2
-verified-date: 2026-11-27
+verified-commit: 6405a327
+verified-hash: 03a0cc7bdbca95d43a8856ed94114f0bc0750333
+verified-date: 2026-11-29
 sources:
   convex/ta/openings.ts
   convex/ta/openingAccess.ts
