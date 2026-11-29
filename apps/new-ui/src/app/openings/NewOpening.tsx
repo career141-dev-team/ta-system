@@ -4,7 +4,7 @@ import { SearchSteps, useSteps } from "../SearchSteps";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
-import { DUR, EASE, gsap, motionOK, swapIn, useGSAP, useSwap, useTabGlide } from "@/lib/gsap";
+import { DUR, EASE, gsap, motionOK, swapIn, useGSAP, useSwap } from "@/lib/gsap";
 import { useMe } from "@/lib/role";
 import { useSpeech } from "@/lib/useSpeech";
 import { door, useDoorAction } from "@/lib/backend";
@@ -257,11 +257,8 @@ export default function NewOpening({
         aria-modal="true"
         aria-labelledby="new-opening-title"
         className={
-          "relative max-h-[calc(100dvh-32px)] max-w-full rounded-xl bg-surface shadow-float transition-[width] duration-300 " +
-          (step === "write"
-            ? "w-[max(62.5rem,320px)] overflow-y-auto"
-            : // The sheet widens as fields are added, so they still fit in one view.
-              (r.extra.length + (showNice ? 1 : 0) + (showSalary ? 1 : 0) > 3 ? "w-[max(92rem,320px)]" : "w-[max(80rem,320px)]") + " flex flex-col overflow-hidden")
+          "relative max-h-[calc(100dvh-32px)] max-w-full overflow-y-auto rounded-xl bg-surface shadow-float " +
+          (step === "write" ? "w-[max(62.5rem,320px)]" : "w-[max(77.5rem,320px)]")
         }
       >
         <button
@@ -269,7 +266,7 @@ export default function NewOpening({
           onClick={onClose}
           aria-label="Close"
           title="Close (Esc)"
-          className={"absolute right-[max(2.5rem,14px)] z-10 flex size-9 items-center justify-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink " + (step === "write" ? "top-[max(2.75rem,16px)]" : "top-[max(1.875rem,14px)]")}
+          className="absolute right-[max(2.5rem,14px)] top-[max(2.75rem,16px)] z-10 flex size-9 items-center justify-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-5" aria-hidden="true">
             <path d="M6 6l12 12M18 6 6 18" />
@@ -368,15 +365,13 @@ export default function NewOpening({
               </p>
             </div>
           ) : (
-            // One glance (owner, 28 Nov 2026: "no need to scroll... the pop can expand if they add more"):
-            // a fixed head, the fields in a compact grid that grows, AURA's chat docked at the foot at
-            // the popup's own width, then Back / Create. Only a very long opening scrolls the fields.
-            <div className="flex max-h-[calc(100dvh-32px)] flex-col">
-              <div className="flex flex-wrap items-center gap-3.5 px-[max(2.75rem,16px)] pb-3 pr-[max(6rem,56px)] pt-[max(2rem,16px)]">
-                <h2 id="new-opening-title" className="text-h3 font-medium text-ink">
+            <div className="flex flex-col gap-4 px-[max(3.5rem,18px)] py-[max(3rem,22px)]">
+              <div className="mb-1 flex flex-wrap items-center gap-3.5 pr-10">
+                <AuraMark />
+                <h2 id="new-opening-title" className="text-h2 text-ink">
                   {r.read.length ? "Here’s what I understood. Change anything." : "Tell me about the opening."}
                 </h2>
-                {/* AURA's mark at the top opens its chat, docked at the foot (owner, 28 Nov 2026). */}
+                {/* AURA's chat opens under the fields (owner, 28 Nov 2026); the sheet keeps its old look (29 Nov). */}
                 <button
                   type="button"
                   onClick={() => setChatOpen((v) => !v)}
@@ -388,150 +383,207 @@ export default function NewOpening({
                   {chatOpen ? "Hide chat" : "Chat with AURA"}
                 </button>
               </div>
-
-              <div className="min-h-0 flex-1 overflow-y-auto px-[max(2.75rem,16px)] pb-3 [scrollbar-width:thin]">
-                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-6">
-                  <Field label="Role" ai={r.read.includes("role")} span="md:col-span-4">
-                    <input value={r.role} onChange={(e) => set({ role: e.target.value })} aria-label="Role" placeholder="e.g. Finance Manager" className={INPUT} />
-                  </Field>
-                  <Field label="Client" ai={r.read.includes("client")} span="md:col-span-2">
-                    <ClientPick value={r.client} clients={CLIENT_LIST} onChange={(client) => set({ client, clientKnown: CLIENT_LIST.includes(client) })} />
-                    {r.client.trim() && (
-                      <p className={"text-caption " + (r.clientKnown ? "text-success" : "text-ink-3")}>
-                        {r.clientKnown ? "✓ One of your clients" : LEAD ? "New client - added with the opening" : "Not one of your clients - only a lead adds one"}
-                      </p>
-                    )}
-                  </Field>
-                  <Field label="Where · how many" ai={r.read.includes("where")} span="md:col-span-2">
-                    <Places locs={r.locations} onChange={(locations) => set({ locations })} />
-                  </Field>
-                  <Field label="Priority" ai={r.read.includes("priority")} span="md:col-span-2">
-                    <div role="radiogroup" aria-label="Priority" className="flex flex-wrap gap-1">
-                      {([1, 2, 3, 4, 5] as Priority[]).map((p) => (
-                        <button
-                          key={p}
-                          type="button"
-                          role="radio"
-                          aria-checked={r.priority === p}
-                          title={TARGET_WORDS[p]}
-                          onClick={() => set({ priority: p })}
-                          className={
-                            "flex min-w-[max(3rem,40px)] flex-col items-center rounded-sm px-1.5 py-1 transition-colors " +
-                            (r.priority === p ? "bg-ink text-white" : "bg-surface text-ink hover:bg-surface-3")
-                          }
-                        >
-                          <span className="text-small font-medium">P{p}</span>
-                          <span className={"text-caption max-[1400px]:hidden " + (r.priority === p ? "text-white/80" : "text-ink-3")}>{TARGET_WORDS[p]}</span>
-                        </button>
+              <Field label="Role" ai={r.read.includes("role")}>
+                <input value={r.role} onChange={(e) => set({ role: e.target.value })} aria-label="Role" placeholder="e.g. Finance Manager" className={INPUT} />
+              </Field>
+              <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
+                <Field label="Client" ai={r.read.includes("client")}>
+                  <input
+                    value={r.client}
+                    list="clients"
+                    onChange={(e) => set({ client: e.target.value, clientKnown: CLIENT_LIST.includes(e.target.value) })}
+                    aria-label="Client"
+                    placeholder="Choose or type a client"
+                    className={INPUT}
+                  />
+                  <datalist id="clients">
+                    {CLIENT_LIST.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                  {r.client.trim() && (
+                    <p className={"mt-1 text-small " + (r.clientKnown ? "text-success" : "text-ink-3")}>
+                      {r.clientKnown ? "✓ Matched your existing client" : LEAD ? "A new client - it is added with the opening" : "Not one of your clients - only a lead adds a new one"}
+                    </p>
+                  )}
+                </Field>
+                <Field label="Where · how many" ai={r.read.includes("where")}>
+                  <Places locs={r.locations} onChange={(locations) => set({ locations })} />
+                </Field>
+                <Field label="Priority" ai={r.read.includes("priority")}>
+                  <div role="radiogroup" aria-label="Priority" className="mt-1 flex flex-wrap gap-1.5">
+                    {([1, 2, 3, 4, 5] as Priority[]).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        role="radio"
+                        aria-checked={r.priority === p}
+                        onClick={() => set({ priority: p })}
+                        className={
+                          "flex w-[max(4.2rem,52px)] flex-col items-center rounded-md py-1.5 transition-colors " +
+                          (r.priority === p ? "bg-ink text-white" : "bg-surface text-ink hover:bg-surface-3")
+                        }
+                      >
+                        <span className="text-small font-medium">P{p}</span>
+                        <span className={"text-caption " + (r.priority === p ? "text-white/80" : "text-ink-3")}>{TARGET_WORDS[p]}</span>
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+                <Field label="Team" ai={r.read.includes("team")}>
+                  <Team team={r.team} all={TEAM_LIST} lead={LEAD} onChange={(team) => set({ team })} />
+                </Field>
+                <Field label="Must-haves" ai={r.read.includes("musts")}>
+                  <textarea
+                    value={r.musts}
+                    onChange={(e) => set({ musts: e.target.value })}
+                    rows={1}
+                    aria-label="Must-haves"
+                    placeholder="e.g. 10+ years · led a rollout · ~LKR 1.2M"
+                    className={INPUT + " resize-none [field-sizing:content]"}
+                  />
+                </Field>
+                <Field label="Hiring for · Gender">
+                  <div className="flex flex-wrap items-center gap-x-2 text-body font-medium text-ink">
+                    <select value={r.hiringFor} onChange={(e) => set({ hiringFor: e.target.value })} aria-label="Hiring for" className={SELECT}>
+                      {["Any nationality", "Local", "Expat"].map((v) => (
+                        <option key={v}>{v}</option>
                       ))}
-                    </div>
-                  </Field>
-                  <Field label="Team" ai={r.read.includes("team")} span="md:col-span-2">
-                    <Team team={r.team} all={TEAM_LIST} lead={LEAD} onChange={(team) => set({ team })} />
-                  </Field>
-                  <Field label="Must-haves" ai={r.read.includes("musts")} span="md:col-span-3">
+                    </select>
+                    ·
+                    <select value={r.gender} onChange={(e) => set({ gender: e.target.value })} aria-label="Gender" className={SELECT}>
+                      {["Any", "Female", "Male"].map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {r.hiringFor === "Any nationality" && r.gender === "Any" && <p className="mt-1 text-small text-ink-3">Not mentioned — left open</p>}
+                </Field>
+                <Field label="Auto follow-up">
+                  <label className="mt-1 flex cursor-pointer items-center gap-3 text-body text-ink">
+                    <input type="checkbox" checked={r.autoFollowUp} onChange={(e) => set({ autoFollowUp: e.target.checked })} className="peer sr-only" />
+                    <span
+                      aria-hidden="true"
+                      className={
+                        "relative h-7 w-12 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-2 " +
+                        (r.autoFollowUp ? "bg-brand" : "bg-border-strong")
+                      }
+                    >
+                      <span className={"absolute top-1 size-5 rounded-full bg-white transition-[left] " + (r.autoFollowUp ? "left-6" : "left-1")} />
+                    </span>
+                    {r.autoFollowUp ? "On — AURA chases for CV, salary and notice" : "Off — a TA sends each message"}
+                  </label>
+                </Field>
+                <Field label="Confidential">
+                  <label className="mt-1 flex cursor-pointer items-center gap-3 text-body text-ink">
+                    <input type="checkbox" checked={r.confidential} onChange={(e) => set({ confidential: e.target.checked })} className="peer sr-only" />
+                    <span
+                      aria-hidden="true"
+                      className={
+                        "relative h-7 w-12 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-2 " +
+                        (r.confidential ? "bg-brand" : "bg-border-strong")
+                      }
+                    >
+                      <span className={"absolute top-1 size-5 rounded-full bg-white transition-[left] " + (r.confidential ? "left-6" : "left-1")} />
+                    </span>
+                    {r.confidential ? "On — the client is not named to candidates" : "Off — the client is named as usual"}
+                  </label>
+                </Field>
+                {/* Old TA System: only a lead, Director or Ops lists a job on career141.com,
+                    and only an open job with an approved JD shows there. */}
+                {LEAD && (
+                <Field label="Website">
+                  <label className="mt-1 flex cursor-pointer items-center gap-3 text-body text-ink">
+                    <input type="checkbox" checked={r.website} onChange={(e) => set({ website: e.target.checked })} className="peer sr-only" />
+                    <span
+                      aria-hidden="true"
+                      className={
+                        "relative h-7 w-12 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-2 " +
+                        (r.website ? "bg-brand" : "bg-border-strong")
+                      }
+                    >
+                      <span className={"absolute top-1 size-5 rounded-full bg-white transition-[left] " + (r.website ? "left-6" : "left-1")} />
+                    </span>
+                    {r.website ? "On — listed on career141.com once the JD is approved" : "Off — not on career141.com"}
+                  </label>
+                </Field>
+                )}
+                {/* Shown only once there is something in them (owner, 29 Nov 2026: the old sheet first; it
+                    changes only as details are added) - by AURA from the words, the chat, or Add a field. */}
+                {showNice && (
+                  <Field label="Nice-to-haves" ai={r.read.includes("nice")} onRemove={() => (set({ nice: "" }), setOpt((o) => o.filter((x) => x !== "nice")))}>
                     <textarea
-                      value={r.musts}
-                      onChange={(e) => set({ musts: e.target.value })}
+                      autoFocus={opt.at(-1) === "nice" && !r.nice}
+                      value={r.nice}
+                      onChange={(e) => set({ nice: e.target.value })}
                       rows={1}
-                      aria-label="Must-haves"
-                      placeholder="e.g. 10+ years · led a rollout · CIMA"
+                      aria-label="Nice-to-haves"
+                      placeholder="e.g. SAP · Tamil · Big 4 audit"
                       className={INPUT + " resize-none [field-sizing:content]"}
                     />
                   </Field>
-                  <Field label="Hiring for · Gender" span="md:col-span-3">
-                    <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-                      <Choice label="Hiring" options={["Local", "Expat", "Any nationality"]} value={r.hiringFor} onChange={(hiringFor) => set({ hiringFor })} />
-                      <Choice label="Gender" options={["Any", "Female", "Male"]} value={r.gender} onChange={(gender) => set({ gender })} />
-                    </div>
-                  </Field>
-                  {showNice && (
-                    <Field label="Nice-to-haves" ai={r.read.includes("nice")} span="md:col-span-3" onRemove={() => (set({ nice: "" }), setOpt((o) => o.filter((x) => x !== "nice")))}>
-                      <textarea
-                        autoFocus={opt.at(-1) === "nice" && !r.nice}
-                        value={r.nice}
-                        onChange={(e) => set({ nice: e.target.value })}
-                        rows={1}
-                        aria-label="Nice-to-haves"
-                        placeholder="e.g. SAP · Tamil · Big 4 audit"
-                        className={INPUT + " resize-none [field-sizing:content]"}
-                      />
-                    </Field>
-                  )}
-                  {showSalary && (
-                    <Field label="Salary / package" ai={r.read.includes("salary")} span="md:col-span-3" onRemove={() => (set({ salary: "" }), setOpt((o) => o.filter((x) => x !== "salary")))}>
-                      <input
-                        autoFocus={opt.at(-1) === "salary" && !r.salary}
-                        value={r.salary}
-                        onChange={(e) => set({ salary: e.target.value })}
-                        aria-label="Salary or package"
-                        placeholder="e.g. LKR 300,000 – 400,000 + vehicle"
-                        className={INPUT}
-                      />
-                    </Field>
-                  )}
-                  {/* The opening's own fields (owner, 28 Nov 2026: "not fixed; if they need they add a new
-                      column"): AURA adds what the words state, anyone adds, renames, changes or takes one off. */}
-                  {r.extra.map((e, i) => (
-                    <ExtraField
-                      key={i}
-                      row={e}
-                      ai={r.read.includes("extra")}
-                      fresh={i === r.extra.length - 1 && !e.value}
-                      onChange={(row) => set({ extra: r.extra.map((x, j) => (j === i ? row : x)) })}
-                      onRemove={() => set({ extra: r.extra.filter((_, j) => j !== i) })}
+                )}
+                {showSalary && (
+                  <Field label="Salary / package" ai={r.read.includes("salary")} onRemove={() => (set({ salary: "" }), setOpt((o) => o.filter((x) => x !== "salary")))}>
+                    <input
+                      autoFocus={opt.at(-1) === "salary" && !r.salary}
+                      value={r.salary}
+                      onChange={(e) => set({ salary: e.target.value })}
+                      aria-label="Salary or package"
+                      placeholder="e.g. LKR 300,000 – 400,000 + vehicle"
+                      className={INPUT}
                     />
-                  ))}
-                  <AddField
-                    offer={[...(showNice ? [] : ["Nice-to-haves"]), ...(showSalary ? [] : ["Salary / package"])]}
-                    taken={r.extra.map((e) => e.label.trim().toLowerCase())}
-                    onAdd={(label) => {
-                      if (label === "Nice-to-haves") return setOpt((o) => [...o, "nice"]);
-                      if (label === "Salary / package") return setOpt((o) => [...o, "salary"]);
-                      if (r.extra.length < 12) set({ extra: [...r.extra, { label, value: "" }] });
-                    }}
+                  </Field>
+                )}
+                {r.extra.map((e, i) => (
+                  <ExtraField
+                    key={i}
+                    row={e}
+                    ai={r.read.includes("extra")}
+                    fresh={i === r.extra.length - 1 && !e.value}
+                    onChange={(row) => set({ extra: r.extra.map((x, j) => (j === i ? row : x)) })}
+                    onRemove={() => set({ extra: r.extra.filter((_, j) => j !== i) })}
                   />
-                </div>
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  <Switch on={r.autoFollowUp} onChange={(autoFollowUp) => set({ autoFollowUp })} label="Auto follow-up" title={r.autoFollowUp ? "AURA chases for CV, salary and notice" : "A TA sends each message"} />
-                  <Switch on={r.confidential} onChange={(confidential) => set({ confidential })} label="Confidential" title={r.confidential ? "The client is not named to candidates" : "The client is named as usual"} />
-                  {/* Old TA System: only a lead, Director or Ops lists a job on career141.com,
-                      and only an open job with an approved JD shows there. */}
-                  {LEAD && <Switch on={r.website} onChange={(website) => set({ website })} label="On career141.com" title="Listed once the JD is approved" />}
-                </div>
-                {(() => {
-                  const q: Ask | undefined = asks[0];
-                  if (!q) return null;
-                  const typed = live && q.box ? { ...q, box: { ...q.box, go: (v: string) => tell(`${q.say} ${v}`) } } : q;
-                  return <AuraAsks q={typed} more={Math.max(0, asks.length - 1)} />;
-                })()}
+                ))}
               </div>
-
+              <AddField
+                offer={[...(showNice ? [] : ["Nice-to-haves"]), ...(showSalary ? [] : ["Salary / package"])]}
+                taken={r.extra.map((e) => e.label.trim().toLowerCase())}
+                onAdd={(label) => {
+                  if (label === "Nice-to-haves") return setOpt((o) => [...o, "nice"]);
+                  if (label === "Salary / package") return setOpt((o) => [...o, "salary"]);
+                  if (r.extra.length < 12) set({ extra: [...r.extra, { label, value: "" }] });
+                }}
+              />
+              {said && !chatOpen && (
+                <p role="status" className="mt-3 flex items-start gap-2 text-small text-ink-2">
+                  <span aria-hidden="true" className="text-violet">✦</span>
+                  {talking ? "AURA is reading…" : said}
+                </p>
+              )}
+              {(() => {
+                const q: Ask | undefined = asks[0];
+                if (!q) return null;
+                const typed = live && q.box ? { ...q, box: { ...q.box, go: (v: string) => tell(`${q.say} ${v}`) } } : q;
+                return <AuraAsks q={typed} more={Math.max(0, asks.length - 1)} />;
+              })()}
               {chatOpen && <AuraChat msgs={chat} busy={talking} onSend={tell} />}
-
-              <div className="flex flex-wrap items-center gap-3 border-t border-border px-[max(2.75rem,16px)] py-3">
-                <p className="mr-auto flex min-w-0 items-start gap-2 text-small text-ink-3">
-                  {said && !chatOpen && (
-                    <span aria-hidden="true" className="text-violet">
-                      ✦
-                    </span>
-                  )}
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <p className="mr-auto text-small text-ink-3">
                   {missing
                     ? `Add ${missing} to create it.`
-                    : said && !chatOpen
-                      ? talking
-                        ? "AURA is reading…"
-                        : said
-                      : "AURA drafts the JD next — you approve it before it goes live."}
+                    : asks.length
+                      ? "You can create it now — anything left keeps the usual default."
+                      : "AURA will draft the JD next — you approve it before it goes live."}
                 </p>
-                <button type="button" onClick={() => setStep("write")} className="h-[max(2.75rem,36px)] rounded-full border border-border-strong px-5 text-body font-medium text-ink hover:bg-surface-2">
+                <button type="button" onClick={() => setStep("write")} className="h-[max(3.25rem,40px)] rounded-full border border-border-strong px-6 text-body font-medium text-ink hover:bg-surface-2">
                   Back
                 </button>
                 <button
                   type="button"
                   onClick={create}
                   disabled={!!missing}
-                  className="h-[max(2.75rem,36px)] rounded-full bg-brand px-5 text-body font-medium text-white transition-colors hover:bg-brand-strong disabled:opacity-40"
+                  className="h-[max(3.25rem,40px)] rounded-full bg-brand px-6 text-body font-medium text-white transition-colors hover:bg-brand-strong disabled:opacity-40"
                 >
                   Create opening
                 </button>
@@ -546,12 +598,13 @@ export default function NewOpening({
 }
 
 const INPUT = "w-full bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-ink-3";
+const SELECT = "cursor-pointer appearance-none bg-transparent outline-none hover:text-brand";
 
 /** A field's box; ✦ when AURA filled it from the words; x takes an added field off. */
 function Field({ label, ai = false, span = "", onRemove, children }: { label: string; ai?: boolean; span?: string; onRemove?: () => void; children: ReactNode }) {
   return (
-    <div className={"group flex min-w-0 flex-col gap-1 rounded-md bg-canvas px-[max(1.125rem,12px)] py-[max(0.75rem,8px)] focus-within:ring-2 focus-within:ring-brand/30 " + span}>
-      <p className="flex items-center gap-1.5 text-caption text-ink-3">
+    <div className={"group flex min-w-0 flex-col gap-1 rounded-md bg-canvas px-[max(1.375rem,14px)] py-[max(1rem,10px)] focus-within:ring-2 focus-within:ring-brand/30 " + span}>
+      <p className="flex items-center gap-1.5 text-small text-ink-3">
         {label}
         {ai && (
           <span className="text-violet" title="AURA read this from your words">
@@ -587,8 +640,8 @@ function ExtraField({ row, ai, fresh, onChange, onRemove }: { row: { label: stri
     if (el.current && motionOK()) gsap.from(el.current, { opacity: 0, scale: 0.94, duration: DUR.base, ease: "back.out(1.6)" });
   });
   return (
-    <div ref={el} className="group flex min-w-0 flex-col gap-1 rounded-md bg-canvas px-[max(1.125rem,12px)] py-[max(0.75rem,8px)] focus-within:ring-2 focus-within:ring-brand/30 md:col-span-2">
-      <p className="flex items-center gap-1.5 text-caption text-ink-3">
+    <div ref={el} className="group flex min-w-0 flex-col gap-1 rounded-md bg-canvas px-[max(1.375rem,14px)] py-[max(1rem,10px)] focus-within:ring-2 focus-within:ring-brand/30">
+      <p className="flex items-center gap-1.5 text-small text-ink-3">
         <input
           autoFocus={fresh && !row.label}
           value={row.label}
@@ -596,7 +649,7 @@ function ExtraField({ row, ai, fresh, onChange, onRemove }: { row: { label: stri
           aria-label="Field name"
           placeholder="Field name"
           maxLength={40}
-          className="min-w-0 flex-1 bg-transparent text-caption text-ink-3 outline-none placeholder:text-ink-3/60 focus:text-ink-2"
+          className="min-w-0 flex-1 bg-transparent text-small text-ink-3 outline-none placeholder:text-ink-3/60 focus:text-ink-2"
         />
         {ai && (
           <span className="text-violet" title="AURA read this from your words">
@@ -630,13 +683,13 @@ function AddField({ offer, taken, onAdd }: { offer: string[]; taken: string[]; o
     setOpen(false);
   };
   return (
-    <div ref={root} className="relative md:col-span-2">
+    <div ref={root} className="relative self-start">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="flex h-full min-h-[max(3.75rem,48px)] w-full items-center justify-center gap-2 rounded-md border border-dashed border-border-strong text-small font-medium text-ink-2 transition-colors hover:border-brand hover:bg-brand-tint hover:text-brand"
+        className="flex items-center gap-1.5 rounded-full px-1 py-1 text-small font-medium text-ink-3 transition-colors hover:text-brand"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-4" aria-hidden="true">
           <path d="M12 5v14M5 12h14" />
@@ -663,22 +716,6 @@ function AddField({ offer, taken, onAdd }: { offer: string[]; taken: string[]; o
         </div>
       )}
     </div>
-  );
-}
-
-/** A small on/off pill: the switch and its name; what it means in the tooltip. */
-function Switch({ on, onChange, label, title }: { on: boolean; onChange: (v: boolean) => void; label: string; title: string }) {
-  return (
-    <label title={title} className="flex cursor-pointer items-center gap-2 rounded-full bg-canvas py-1.5 pl-1.5 pr-3.5 text-small text-ink">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
-      <span
-        aria-hidden="true"
-        className={"relative h-5 w-9 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-2 " + (on ? "bg-brand" : "bg-border-strong")}
-      >
-        <span className={"absolute top-0.5 size-4 rounded-full bg-white transition-[left] " + (on ? "left-[1.125rem]" : "left-0.5")} />
-      </span>
-      {label}
-    </label>
   );
 }
 
@@ -793,84 +830,6 @@ function Team({ team, all, lead: LEAD, onChange }: { team: string[]; all: string
   );
 }
 
-/** The client: type to narrow the desk's clients in a lifted list; a name not on it is a new client. */
-function ClientPick({ value, clients, onChange }: { value: string; clients: string[]; onChange: (c: string) => void }) {
-  const { open, setOpen, root, panel, shown } = useLiftMenu();
-  const q = value.trim().toLowerCase();
-  const hits = (q ? clients.filter((c) => c.toLowerCase().includes(q)) : clients).slice(0, 8);
-  return (
-    <div ref={root} className="relative">
-      <div className="flex items-center gap-2.5">
-        {value.trim() ? <Avatar name={value} size="size-7" /> : null}
-        <input
-          value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-            setOpen(true);
-          }}
-          onFocus={() => setOpen(true)}
-          role="combobox"
-          aria-expanded={open}
-          aria-controls="client-list"
-          aria-label="Client"
-          placeholder="Choose or type a client"
-          className={INPUT}
-        />
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={"size-4 shrink-0 text-ink-3 transition-transform " + (open ? "rotate-180" : "")} aria-hidden="true">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
-      </div>
-      {shown && hits.length > 0 && (
-        <div ref={panel} id="client-list" role="listbox" className="absolute inset-x-0 top-full z-30 mt-2 flex max-h-72 flex-col overflow-y-auto rounded-md border border-border bg-surface p-1.5 shadow-float">
-          {hits.map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="option"
-              aria-selected={c === value}
-              onClick={() => {
-                onChange(c);
-                setOpen(false);
-              }}
-              className={"flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-left text-small hover:bg-surface-2 " + (c === value ? "font-medium text-brand" : "text-ink")}
-            >
-              <Avatar name={c} size="size-7" />
-              <span className="min-w-0 flex-1 truncate">{c}</span>
-              {c === value && <span aria-hidden="true">✓</span>}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** A small row of choices with a pill that glides to the chosen one. */
-function Choice({ label, options, value, onChange }: { label: string; options: string[]; value: string; onChange: (v: string) => void }) {
-  const row = useRef<HTMLDivElement>(null);
-  useTabGlide(row, value);
-  return (
-    <div className="flex items-center gap-3">
-      <span className="w-[max(5.5rem,72px)] shrink-0 text-caption text-ink-3">{label}</span>
-      <div ref={row} role="tablist" aria-label={label} className="relative flex flex-nowrap gap-1 rounded-full bg-surface p-1">
-        <span data-tab-glide aria-hidden="true" className="absolute left-0 top-0 rounded-full bg-ink opacity-0" />
-        {options.map((o) => (
-          <button
-            key={o}
-            type="button"
-            role="tab"
-            aria-selected={o === value}
-            onClick={() => onChange(o)}
-            className={"relative z-[1] whitespace-nowrap rounded-full px-3 py-1 text-small font-medium transition-colors " + (o === value ? "text-white" : "text-ink-2 hover:text-ink")}
-          >
-            {o === "Any nationality" ? "Any" : o}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 const CHAT_TRY = ["Make it P1", "Salary is LKR 250k – 300k", "Add a field: Reports to the CFO", "Nice to have: Tamil", "Take off the Travel field"];
 
 /** AURA's chat, docked at the popup's foot at its own width (owner, 28 Nov 2026): what it read
@@ -893,7 +852,7 @@ function AuraChat({ msgs, busy, onSend }: { msgs: { id: number; me?: string; aur
     setV("");
   };
   return (
-    <div ref={el} className="flex shrink-0 flex-col gap-2.5 border-t border-border bg-brand-tint/60 px-[max(2.75rem,16px)] py-3">
+    <div ref={el} className="mt-1 flex shrink-0 flex-col gap-2.5 rounded-md bg-brand-tint/60 px-[max(1.375rem,14px)] py-3">
       <div ref={list} className="flex max-h-[min(30dvh,max(14rem,140px))] flex-col gap-2.5 overflow-y-auto [scrollbar-width:thin]">
         {!msgs.length && <p className="text-small text-ink-3">Tell AURA anything — change a field, add a new one, or take one off. The fields above update as you talk.</p>}
         {msgs.map((m) =>

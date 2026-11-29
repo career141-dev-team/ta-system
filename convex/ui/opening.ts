@@ -292,6 +292,28 @@ export const setFollowUp = mutation({
   },
 });
 
+/** Mark an opening confidential or not (owner, 29 Nov 2026: "mark some positions as confidential").
+ *  The same write as the old Job details panel - ta/requirements:save, which holds who may
+ *  (opening.manage, desk-wide for leads). A confidential opening hides the client's name from
+ *  candidates and is left out of the open-to-join list. */
+export const setConfidential = mutation({
+  args: { openingId: v.string(), on: v.boolean() },
+  handler: async (ctx, args): Promise<Done> => {
+    let user: Doc<"users">;
+    try {
+      user = await uiUser(ctx);
+    } catch (error) {
+      return refused(error instanceof NotSignedIn ? error.message : "Could not check who you are.");
+    }
+    try {
+      await ctx.runMutation(internal.ta.requirements.save, { actorId: user._id, openingId: args.openingId, isConfidential: args.on });
+    } catch (error) {
+      return refused(inWords(error, "Could not change it. Try again."));
+    }
+    return { ok: true, message: args.on ? "Marked confidential - the client is not named to candidates." : "No longer confidential." };
+  },
+});
+
 /** Save the JD text (convex/ta/openings.ts saveJd holds who may and re-reads the details). */
 export const saveJd = mutation({
   args: { openingId: v.string(), markdown: v.string() },
