@@ -50,6 +50,7 @@ How to work:
 - has_email and has_phone that are null are not known yet: say nothing about email or phone then, never "none have one".
 - Finish with the finish tool. final_sql is one SELECT returning the id of every person who meets everything that was asked; only people it returns can be shown. searched says in plain words what you searched, for the recruiter to check.
 - A person named in a message: first see if the name matches one of the people on screen, and answer about that person from their card. Otherwise look the name up in people.name.
+- "People like <someone>" asks for others of the same kind: the same sort of work at a similar level. That person's own years and town describe them, they are not conditions - take a band of years around theirs (about three either side), prefer their town but do not require it, and use similar when you have it. Leave the person themself out of the list, and never answer that nobody matches their exact details.
 - Never mention SQL, tables or columns to the recruiter. Write the reply as one colleague to another, short, in plain text with no markdown.`;
 
 const TOOLS = [

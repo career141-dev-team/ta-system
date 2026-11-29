@@ -556,7 +556,9 @@ export default function DatabaseView() {
       } else if (ask.kind === "like") {
         const who = last.find((p) => p.name.toLowerCase().includes(ask.name.toLowerCase()));
         if (!who) put({ text: `I could not find "${ask.name}" among the people on screen.`, warn: true, ran: keep });
-        else await search(`${who.title}${who.years ? ` with about ${who.years} years` : ""}${who.city ? ` in ${who.city}` : ""}`, "natural", ` like ${who.name}`, who.id);
+        // 29 Nov 2026: this used to send only "<title> with about 11.9 years in Jaffna", and the query agent rightly
+        // read the years and the town as conditions - "nobody in Jaffna has 11.9 years". Now the words say what is meant.
+        else await search(`People like ${who.name}: ${who.title}${who.years ? `, around ${Math.round(who.years)} years` : ""}${who.city ? `, ${who.city} or nearby` : ""}. The same kind of work at a similar level, not ${who.name} themself.`, "natural", ` like ${who.name}`, who.id);
       } else await search(ask.q, ask.mode);
     } finally {
       setThinking(false);
