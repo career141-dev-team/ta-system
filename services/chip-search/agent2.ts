@@ -29,6 +29,10 @@ import type { Similar } from "./vectors";
 const MAX_STEPS = 8;
 // The chat waits 60 s for this service (chipSearchClient WAIT_MS). Past this the agent is told to answer with what it has.
 const HURRY_MS = 35_000;
+// The chat route waits 60 s for an answer and then asks the old search instead. The agent stops itself before
+// that and hands over what it has (29 Nov 2026, live: "people like X" got no answer in ~50 s and the old
+// search answered with 750 people all scored 6).
+const TOTAL_MS = 52_000;
 const SHOWN_MAX = 60;
 const FINAL_MAX = 5000;
 const CV_READ_MAX = 3000;
@@ -167,6 +171,37 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
     // people in its reply and hands none over (seen live, 28 Nov: "someone who has run a hospital
     // finance team" - ten people described, no rows).
     let lastPeople: { id: string; fit: number }[] = [];
+    // The people the last query listed, in its order: the other thing to fall back on.
+    let lastIds: string[] = [];
+    // Out of time, out of rounds or the model did not answer: what was found so far is shown and said to be
+    // unfinished, rather than nothing (the caller would then ask the old search, which knows none of this).
+    const salvage = async (step: number): Promise<QueryAgentResult | null> => {
+      const picked: AgentCandidate[] = [];
+      const had = new Set<string>();
+      const add = (id: string, fit: number) => {
+        if (picked.length < (input.limit ?? SHOWN_MAX) && byId.has(id) && !had.has(id)) { had.add(id); picked.push({ id, tier: "confirmed", fit, reason: "", gender: gWord(genders[id] ?? byId.get(id)?.gender) }); }
+      };
+      if (lastPeople.length) for (const x of lastPeople) add(x.id, x.fit);
+      else if (lastIds.length) {
+        if (lastIds.length > 12 && extras.rank) {
+          try { const r = await extras.rank(new Set(lastIds), input.turns.join(". ")); r.hits.forEach((h, i) => add(h.id, Math.max(60, 90 - i))); } catch { /* the query's own order below */ }
+        }
+        for (const id of lastIds) add(id, picked.length ? 55 : 70);
+      }
+      if (!picked.length) return null;
+      return {
+        ok: true,
+        reply: "I ran out of time before I finished checking. These are the closest people I had found so far - ask again to narrow them.",
+        read: trail[trail.length - 1] ?? "",
+        total: picked.length,
+        candidates: picked,
+        steps: step,
+        ms: Date.now() - t0,
+        agent: 2,
+        trail,
+        last: input.last ?? null,
+      };
+    };
 
     const parts = [`CONVERSATION (oldest first):\n${input.turns.map((t, i) => `${i + 1}. ${t}`).join("\n")}`];
     if (current.length) {
@@ -179,8 +214,14 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
     const messages: AgentMessage[] = [{ role: "user", content: parts.join("\n\n") }];
 
     for (let step = 1; step <= MAX_STEPS; step++) {
-      const res = await callModel({ system: sys, messages, tools });
-      if (!res || !Array.isArray(res.content)) return null;
+      const left = TOTAL_MS - (Date.now() - t0);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const res = left < 3_000 ? null : await Promise.race([
+        callModel({ system: sys, messages, tools }),
+        new Promise<null>((done) => { timer = setTimeout(() => done(null), left); }),
+      ]);
+      clearTimeout(timer);
+      if (!res || !Array.isArray(res.content)) return salvage(step);
       const calls = res.content.filter((b): b is AgentToolBlock => b.type === "tool_use");
       const text = res.content.filter((b): b is AgentTextBlock => b.type === "text").map((b) => b.text).join("\n").trim();
 
@@ -224,8 +265,10 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
             for (const id of allowed) add(id, picked.length ? 55 : 70);
           } else if (reply0 && lastPeople.length) for (const x of lastPeople) add(x.id, x.fit);
         }
-        // Confirmed people first, the agent's own order kept inside each group.
-        const candidates = [...picked.filter((c) => c.tier === "confirmed"), ...picked.filter((c) => c.tier !== "confirmed")].slice(0, input.limit ?? SHOWN_MAX);
+        // Confirmed people first, and inside each group the best score first (29 Nov 2026, live: the agent handed
+        // its ten in the order it read them, 75, 75, 78, 82, 68 down the screen). Equal scores keep the agent's order.
+        const byFit = (list: AgentCandidate[]) => list.map((c, i) => ({ c, i })).sort((a, b) => b.c.fit - a.c.fit || a.i - b.i).map((x) => x.c);
+        const candidates = [...byFit(picked.filter((c) => c.tier === "confirmed")), ...byFit(picked.filter((c) => c.tier !== "confirmed"))].slice(0, input.limit ?? SHOWN_MAX);
         const reply = String(inp.reply ?? text ?? "").trim();
         return {
           ok: true,
@@ -250,6 +293,8 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
           const a = await query(String(call.input.sql ?? ""));
           if (a.ok) {
             for (const row of a.rows) for (const v of row) note(v);
+            const listed = a.rows.map((r) => String(r[0])).filter((id) => byId.has(id));
+            if (listed.length) lastIds = listed;
             const one = a.rows.length === 1 && a.rows[0].length === 1 && typeof a.rows[0][0] === "number" ? a.rows[0][0] : null;
             const why = String(call.input.why ?? "").trim().slice(0, 120);
             if (why) trail.push(`${why}: ${one ?? `${a.rows.length}${a.more ? "+" : ""}`}`);
@@ -303,6 +348,6 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
       if (step >= MAX_STEPS - 1 || Date.now() - t0 > HURRY_MS) results.push({ type: "text", text: "Time is nearly up. Call finish now with what you have, and say what you could not check." });
       messages.push({ role: "user", content: results });
     }
-    return null;
+    return salvage(MAX_STEPS);
   };
 }
