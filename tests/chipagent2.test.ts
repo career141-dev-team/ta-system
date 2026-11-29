@@ -69,7 +69,7 @@ console.log("a search: query, read, answer");
   const r = await createQueryAgent(cards, direct, describeTable(db), m.call)({ turns: ["female accountants in eastern"] });
   ok("the query really ran and its rows went back to the model", JSON.stringify(afterQuery.rows) === JSON.stringify([["batti-f"], ["ampara-f"]]) || JSON.stringify(afterQuery.rows) === JSON.stringify([["ampara-f"], ["batti-f"]]), JSON.stringify(afterQuery));
   ok("the cards went back to the model", afterRead.people?.length === 2 && afterRead.people[0].gender === "female", JSON.stringify(afterRead).slice(0, 200));
-  ok("the answer holds the two people, in the model's order", !!r && r.candidates.map((c) => c.id).join() === "ampara-f,batti-f" && r.total === 2 && r.steps === 3, JSON.stringify(r));
+  ok("the answer holds the two people, best score first", !!r && r.candidates.map((c) => c.id).join() === "batti-f,ampara-f" && r.total === 2 && r.steps === 3, JSON.stringify(r));
   ok("'what I searched' reaches the chat", r?.read === "Eastern Province · female: 2");
   ok("the model is told the real tables and values", /create table people/.test(m.seen[0].system) && /Eastern \(3\)/.test(m.seen[0].system));
   const back = m.seen[1].messages[1];
@@ -176,6 +176,20 @@ ok("no answer from the model is no answer (the caller falls back)", (await creat
   };
   const r = await createQueryAgent(cards, direct, "", scripted(Array(20).fill(loop)).call)({ turns: ["x"] });
   ok("a model that never finishes is told to, then given up on", hurried && r === null);
+}
+
+console.log("the third live run's faults: out of time with people in hand; the agent's list not in score order");
+{
+  // It listed people, then never finished: what it had is shown and said to be unfinished, not thrown away.
+  const list: Step = () => ({ content: [tool("query", { sql: EASTERN_F, why: "Women in the east" })] });
+  const r = await createQueryAgent(cards, direct, "", scripted(Array(20).fill(list)).call)({ turns: ["people like batti"] });
+  ok("out of rounds with a list found: the list is shown, said to be unfinished", !!r && r.candidates.length === 2 && /ran out of time/.test(r.reply) && r.agent === 2, JSON.stringify(r));
+  const r2 = await createQueryAgent(cards, direct, "", scripted([list, () => null]).call)({ turns: ["x"] });
+  ok("the model stops answering after a list was found: the same", !!r2 && r2.candidates.length === 2 && /ran out of time/.test(r2.reply), JSON.stringify(r2));
+  const m = scripted([() => ({ content: [tool("finish", { reply: "Three.", searched: "Eastern: 3", final_sql: "select id from people where province='Eastern'", candidates: [{ id: "batti-f", fit: 75 }, { id: "katt-m", fit: 82 }, { id: "ampara-f", fit: 75, confirmed: false }] })] })]);
+  const r3 = await createQueryAgent(cards, direct, "", m.call)({ turns: ["eastern"] });
+  const fits = (r3?.candidates ?? []).filter((c) => c.tier === "confirmed").map((c) => c.fit);
+  ok("the agent's own list comes best score first, confirmed people still before unconfirmed", fits.length > 1 && fits.every((f, i) => i === 0 || fits[i - 1] >= f) && r3?.candidates[r3.candidates.length - 1].tier !== "confirmed", JSON.stringify(r3?.candidates));
 }
 
 console.log("the chat: what it searched, and the search before");
