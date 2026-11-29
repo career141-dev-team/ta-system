@@ -133,7 +133,7 @@ The LinkedIn Job filters (gender, age, notice, industry or employer, location, q
 - Gate: `requireSourcingSeat`; if JD not approved, page shows "The JD has not been approved yet." with a link. Else `snippetFromOpening({title, client industry, locations, salary, packageNotes, jdMarkdown, TA email/phone})` builds the 1080x1080 card fields (level from `levelFromTitle`). `POST /api/snippet/refine` (signed-in active user only) polishes labels/bullets using `gemini` from `src/lib/ai.ts` with local typo fixes and `cleanSnippetBullet` fallback (<=4 bullets). Fonts loaded from Google Fonts on this page only.
 
 ### 11. Work locations (multi-city; `docs/work-locations.md`)
-- `jobs.workLocations[] = {id, name, vacancies, archived?}`; validation `validateWorkLocations` (`src/lib/workLocations.ts`): 1-50 rows, unique ids `^[a-zA-Z0-9_-]{1,80}$`, name <=100, vacancies 1..10000, one active row per name, at least one active, an existing location cannot be removed (archive instead). `headcount` and `taLocations`/`location` are derived from active rows (create, `updateTaFields`, `toDoc`).
+- `jobs.workLocations[] = {id, name, vacancies, archived?, lat?, lng?, radiusKm?}` (lat/lng/radiusKm since 29 Nov 2026: the place on the map and how far around it the job looks; set by the new UI's New opening from the Sri Lanka place list, checked by `mapPart` (radius 1-300 km needs a position); a form that sends only id/name/vacancies keeps the same-id-same-name row's position, a renamed place drops it); validation `validateWorkLocations` (`src/lib/workLocations.ts`): 1-50 rows, unique ids `^[a-zA-Z0-9_-]{1,80}$`, name <=100, vacancies 1..10000, one active row per name, at least one active, an existing location cannot be removed (archive instead). `headcount` and `taLocations`/`location` are derived from active rows (create, `updateTaFields`, `toDoc`).
 - Legacy jobs keep the whole-job workflow until someone uses "Set up location L-sheets and EOD emails" in Edit the details (`WorkLocationsEditor`); headcount is never split automatically. Candidate assignment: `assignWorkLocation`/`assignSelectedWorkLocations` (<=25 per call) -> `ta/workLocations:assign` (atomic; refuses if a daily email is sending/uncertain/unfinalized, if the candidate was already sent for review, or if another TA's row is involved for non-desk users; writes imported L-sheets via `taSettings` key `link_levels:<job>:<addedBy>:<location>`; `activityLog` `work_location_assigned`). `WorkLocationTabs` renders the picker (`?location=`/`?workLocation=`, "Location not assigned" tab). EOD/midday per location: /eod-email, /workday. `ta/workLocations:inventory` lists legacy multi-city jobs, no backfill exists.
 
 ### 12. Briefs
@@ -270,10 +270,11 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - 2026-11-10 website switch: `jobs.websiteListedAt`, `ta/website:setListed`/`listed`, `GET /integrations/v1/website/jobs`, People page ticks (section 8b).
 - 2026-11-10 `publicJd`: the website JD without the client or the pay.
 - 2026-11-28 access requests: an opening with no active TA Lead is requestable too - `ta/openingAccess:request` holds it on the first active admin and bells every active admin (admins already decide any request); the new UI's `ui/access:available` lists every active, non-confidential opening the TA is not on, with "No TA Lead - an admin answers". The old page's `listAvailable` still lists only openings with a TA Lead.
+- 2026-11-29 New opening knows every place in Sri Lanka (radius step 2): a city found in the list (`apps/new-ui/src/lib/places.ts` over `public/lk-places.json`, the backend's `lkPlacesCore.ts` copied by `scripts/build-lk-places.ts --copy`) shows "· 15 km" in its pill (a small menu: 5-50 km / Anywhere, a line naming the towns covered); "+ Add a city" lists places with their district; AURA asks only for a shared or unknown name; "within 20 km" in the brief or a correction sets it. Saved as `workLocations[].lat/lng/radiusKm` through `createFields`. Nothing reads the distance yet (steps 3-4).
 
 <!-- skill-meta
-verified-commit: 6405a327
-verified-hash: 03a0cc7bdbca95d43a8856ed94114f0bc0750333
+verified-commit: 7e927c08
+verified-hash: e70ed99668266672fdeeb77d1aa5b34204e49203
 verified-date: 2026-11-29
 sources:
   convex/ta/openings.ts

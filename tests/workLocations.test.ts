@@ -12,6 +12,16 @@ assert.throws(() => validateWorkLocations([{ ...locations[0], vacancies: 0 }]), 
 assert.throws(() => validateWorkLocations([locations[0], { ...locations[1], name: " mUMbai " }]), /one row/);
 assert.throws(() => validateWorkLocations([locations[0]], locations), /Archive/);
 assert.deepEqual(validateWorkLocations([locations[1], { ...locations[0], name: "Greater Mumbai" }], locations).map(l => l.id), ["d", "m"]);
+// Map position and distance (29 Nov 2026): kept, checked, and not lost when an
+// older form sends only id/name/vacancies.
+const cmb = { id: "c", name: "Colombo", vacancies: 1, lat: 6.9355, lng: 79.8487, radiusKm: 15 };
+assert.deepEqual(validateWorkLocations([cmb])[0], cmb);
+assert.deepEqual(validateWorkLocations([{ id: "c", name: "Colombo", vacancies: 3 }], [cmb])[0], { ...cmb, vacancies: 3 });
+assert.equal(validateWorkLocations([{ id: "c", name: "Kandy", vacancies: 1 }], [cmb])[0].lat, undefined, "a renamed place drops the old position");
+assert.equal(validateWorkLocations([{ ...cmb, radiusKm: undefined }])[0].radiusKm, undefined, "no distance = the whole place");
+assert.throws(() => validateWorkLocations([{ ...cmb, radiusKm: 0 }]), /between 1 and 300/);
+assert.throws(() => validateWorkLocations([{ ...cmb, lat: "x" }]), /on the map/);
+assert.throws(() => validateWorkLocations([{ id: "c", name: "Colombo", vacancies: 1, radiusKm: 10 }]), /needs the place/);
 assert.deepEqual(activeWorkLocationIds({ workLocations: [locations[0], { ...locations[1], archived: true }] }), ["m"]);
 assert.equal(inWorkLocation({}, "m"), false);
 assert.equal(inWorkLocation({}, ""), true);

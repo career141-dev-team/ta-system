@@ -6,7 +6,7 @@
 
 export type Person = { id: string; name: string };
 export type Brief = {
-  role: string; client: string; locations: { city: string; people: number }[]; team: string[];
+  role: string; client: string; locations: { city: string; people: number; lat?: number; lng?: number; km?: number }[]; team: string[];
   musts: string; hiringFor: string; gender: string; autoFollowUp: boolean;
   /** Confidential search: the client is not named to candidates (isConfidential). */
   confidential?: boolean;
@@ -51,7 +51,17 @@ export function createFields(r: Brief, brief: string, clientId: string, tas: Per
     ...(r.autoFollowUp ? { autoFollowUp: "on" } : {}),
     ...(r.confidential ? { isConfidential: "on" } : {}),
     ...(r.locations.length
-      ? { workLocations: JSON.stringify(r.locations.map((l, i) => ({ id: `loc-${i + 1}`, name: l.city.trim(), vacancies: l.people }))) }
+      ? {
+          workLocations: JSON.stringify(
+            r.locations.map((l, i) => ({
+              id: `loc-${i + 1}`,
+              name: l.city.trim(),
+              vacancies: l.people,
+              // The place on the map and the distance around it (29 Nov 2026), when found.
+              ...(l.lat !== undefined && l.lng !== undefined ? { lat: l.lat, lng: l.lng, ...(l.km ? { radiusKm: l.km } : {}) } : {}),
+            })),
+          ),
+        }
       : {}),
     assignedTaIds: teamIds(r.team, tas),
   };

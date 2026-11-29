@@ -9,6 +9,8 @@ import { useMe } from "@/lib/role";
 import { useSpeech } from "@/lib/useSpeech";
 import { door, useDoorAction } from "@/lib/backend";
 import { useLiftMenu } from "./[id]/liftMenu";
+import { RADII, radiusSaid, usePlaces, type LkPlace } from "@/lib/places";
+import type { PlaceIndex } from "@/lib/lkPlacesCore";
 import { CITIES, CLIENTS, EMPTY, TARGET_WORDS, TEAM, readBrief, type Loc, type Opening, type Priority, type Read } from "./data";
 
 // New opening (owner's design, 14 Nov 2026): first the words - paste a JD, drop a
@@ -124,7 +126,7 @@ export default function NewOpening({
           aura(res.reply);
         } else {
           // The model could not answer: the word rules fill what they can, and say so.
-          setR(withMe(readBrief(text, { clients: CLIENT_LIST, team: TEAM_LIST })));
+          setR(withMe(readBrief(text, { clients: CLIENT_LIST, team: TEAM_LIST, places: mainTowns })));
           setSaid(`${res.message} I filled what I could - check every field.`);
           aura(`${res.message} I filled what I could - check every field.`);
         }
@@ -136,7 +138,7 @@ export default function NewOpening({
     // Signed out: a stand-in wait, then the word rules.
     timer.current = setTimeout(() => {
       setReading(false);
-      const got = readBrief(text, { clients: CLIENT_LIST, team: TEAM_LIST });
+      const got = readBrief(text, { clients: CLIENT_LIST, team: TEAM_LIST, places: mainTowns });
       // Known = one of the desk's clients (the real list when signed in).
       setR(withMe({ ...got, clientKnown: CLIENT_LIST.some((c) => c.toLowerCase() === got.client.trim().toLowerCase()) }));
       setDone([]);
@@ -146,6 +148,23 @@ export default function NewOpening({
   const showNice = !!r.nice.trim() || opt.includes("nice");
   const showSalary = !!r.salary.trim() || opt.includes("salary");
   const missing = !r.role.trim() ? "the role" : !r.client.trim() ? "the client" : !LEAD && !r.clientKnown ? "one of your clients" : "";
+  // Every place in Sri Lanka (29 Nov 2026): a city the list knows for sure gets its
+  // place on the map and a distance (the brief's "within 20 km", else the place's
+  // usual one). A shared or unknown name waits for AURA's question below.
+  const places = usePlaces();
+  const mainTowns = places ? places.all.filter((p) => p.main).map((p) => p.name) : undefined;
+  // Worked out while drawing, so what is shown, asked and saved is always the same.
+  const R: Read = !places
+    ? r
+    : {
+        ...r,
+        locations: r.locations.map((l) => {
+          if (l.lat !== undefined || l.free) return l;
+          const got = places.resolvePlace(l.city);
+          if (got.kind !== "one") return l;
+          return { ...l, city: got.place.name, lat: got.place.lat, lng: got.place.lng, km: radiusSaid(text) ?? places.defaultRadiusKm(got.place) };
+        }),
+      };
   const create = () => {
     if (missing) return;
     onCreate({
@@ -160,7 +179,7 @@ export default function NewOpening({
       referee: r.referee,
       confidential: r.confidential,
       website: r.website,
-    }, r, text);
+    }, R, text);
   };
   const set = (p: Partial<Read>) => setR((x) => ({ ...x, ...p }));
   // A correction in the person's own words, applied by AURA to the fields so far.
@@ -168,15 +187,18 @@ export default function NewOpening({
     const w = words.trim();
     if (!w || talking) return;
     setChat((c) => [...c, { id: ++chatSeq.current, me: w }]);
-    if (!live) return aura("Sign in and AURA changes the fields for you as you talk.");
+    if (!live) {
+      if (radiusSaid(w)) return setR((x) => withRadius(x, w));
+      return aura("Sign in and AURA changes the fields for you as you talk.");
+    }
     setTalking(true);
-    void askAura({ current: toFields(r), said: w }).then((res) => {
+    void askAura({ current: toFields(R), said: w }).then((res) => {
       setTalking(false);
       if (!res.ok) {
         setSaid(res.message);
         return aura(res.message);
       }
-      setR((x) => withMe(fromFields(res.fields, x, res.read)));
+      setR((x) => withMe(withRadius(fromFields(res.fields, x, res.read), w)));
       setSaid(res.reply);
       aura(res.reply);
     });
@@ -208,6 +230,29 @@ export default function NewOpening({
       chips: [
         ...(LEAD ? [{ label: "Yes, add it", go: () => skip("newClient") }] : []),
         { label: "Pick another", go: () => set({ client: "", clientKnown: false }) },
+      ],
+    });
+  const unclear = places ? R.locations.find((l) => l.lat === undefined && !l.free) : undefined;
+  const which = unclear && places ? places.resolvePlace(unclear.city) : null;
+  const putPlace = (city: string, p: LkPlace | null) =>
+    set({
+      locations: R.locations
+        .map((l) => (l.city !== city ? l : p ? { ...l, city: p.name, lat: p.lat, lng: p.lng, km: radiusSaid(text) ?? places!.defaultRadiusKm(p) } : { ...l, free: true }))
+        .filter((l, i, all) => all.findIndex((o) => o.city.toLowerCase() === l.city.toLowerCase()) === i),
+    });
+  if (unclear && which?.kind === "ask")
+    asks.push({
+      key: `which-${unclear.city}`,
+      say: `There are ${which.options.length} places called ${unclear.city}. Which one?`,
+      chips: which.options.map((p) => ({ label: `${p.name} · ${p.district}`, go: () => putPlace(unclear.city, p) })),
+    });
+  else if (unclear && which?.kind === "none")
+    asks.push({
+      key: `unknown-${unclear.city}`,
+      say: which.suggest.length ? `I don't know “${unclear.city}”. Did you mean…` : `I don't know “${unclear.city}” in Sri Lanka.`,
+      chips: [
+        ...which.suggest.map((p) => ({ label: `${p.name} · ${p.district}`, go: () => putPlace(unclear.city, p) })),
+        { label: "Keep it as written", go: () => putPlace(unclear.city, null) },
       ],
     });
   if (!r.locations.length && !done.includes("where"))
@@ -408,7 +453,7 @@ export default function NewOpening({
                   )}
                 </Field>
                 <Field label="Where · how many" ai={r.read.includes("where")}>
-                  <Places locs={r.locations} onChange={(locations) => set({ locations })} />
+                  <Places locs={R.locations} onChange={(locations) => set({ locations })} places={places} />
                 </Field>
                 <Field label="Priority" ai={r.read.includes("priority")}>
                   <div role="radiogroup" aria-label="Priority" className="mt-1 flex flex-wrap gap-1.5">
@@ -964,19 +1009,29 @@ type BriefFields = {
 type BriefReply = { ok: true; fields: BriefFields; read: string[]; reply: string } | { ok: false; message: string };
 
 const toFields = (x: Read): BriefFields => ({
-  role: x.role, client: x.client, clientKnown: x.clientKnown, locations: x.locations, priority: x.priority, team: x.team, musts: x.musts,
+  role: x.role, client: x.client, clientKnown: x.clientKnown, locations: x.locations.map((l) => ({ city: l.city, people: l.people })), priority: x.priority, team: x.team, musts: x.musts,
   hiringFor: x.hiringFor === "Expat" ? "Expat" : "Local", gender: x.gender === "Female" || x.gender === "Male" ? x.gender : "Any",
   nice: x.nice, salary: x.salary, extra: x.extra.filter((e) => e.label.trim() && e.value.trim()),
 });
 /** AURA's fields laid over the sheet's; switches the brief does not hold are kept. */
 const fromFields = (f: BriefFields, x: Read, read: string[]): Read => ({
   ...x,
-  role: f.role, client: f.client, clientKnown: f.clientKnown, locations: f.locations,
+  role: f.role, client: f.client, clientKnown: f.clientKnown,
+  locations: f.locations.map((l) => ({ ...x.locations.find((o) => o.city.toLowerCase() === l.city.toLowerCase()), city: l.city, people: l.people })),
   priority: f.priority && f.priority >= 1 && f.priority <= 5 ? (f.priority as Priority) : x.priority,
   team: f.team, musts: f.musts, hiringFor: f.hiringFor, gender: f.gender,
   nice: f.nice ?? x.nice, salary: f.salary ?? x.salary, extra: f.extra ?? x.extra,
   read: [...new Set([...x.read, ...read])],
 });
+
+/** A distance said in words lands on the cities it names ("make Colombo 25 km"),
+ *  or on every city found on the map when it names none. */
+const withRadius = (x: Read, words: string): Read => {
+  const n = radiusSaid(words);
+  if (!n) return x;
+  const named = x.locations.filter((l) => words.toLowerCase().includes(l.city.toLowerCase()));
+  return { ...x, locations: x.locations.map((l) => (l.lat !== undefined && (!named.length || named.includes(l)) ? { ...l, km: n } : l)) };
+};
 
 type Ask = {
   key: string;
@@ -1045,22 +1100,26 @@ function AuraAsks({ q, more }: { q: Ask; more: number }) {
 }
 
 /** Work locations: each city with how many people (− / +, 1 to 50), x to take one
- *  off, and a box to add another. None = Sri Lanka, city not set. */
-function Places({ locs, onChange }: { locs: Loc[]; onChange: (l: Loc[]) => void }) {
-  const [add, setAdd] = useState("");
+ *  off, and a box to add another. None = Sri Lanka, city not set.
+ *  A city found on the map shows how far around it the job looks ("· 15 km",
+ *  click to change; hover names the towns it covers). The box suggests every
+ *  place in Sri Lanka with its district (owner 29 Nov 2026: minimal - nothing more). */
+function Places({ locs, onChange, places }: { locs: Loc[]; onChange: (l: Loc[]) => void; places: PlaceIndex | null }) {
   const put = (i: number, people: number) => onChange(locs.map((l, j) => (j === i ? { ...l, people: Math.min(50, Math.max(1, people)) } : l)));
-  const plus = () => {
-    const c = add.trim();
-    if (!c) return;
-    if (!locs.some((l) => l.city.toLowerCase() === c.toLowerCase())) onChange([...locs, { city: c, people: 1 }]);
-    setAdd("");
-  };
   const step = "flex size-6 items-center justify-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink disabled:opacity-30";
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-2">
+    <div className="relative mt-1 flex flex-wrap items-center gap-2">
       {locs.map((l, i) => (
         <span key={l.city} className="flex items-center gap-1 rounded-full bg-surface py-1 pl-3 pr-1 text-small font-medium text-ink">
           {l.city}
+          {l.lat !== undefined && l.lng !== undefined && (
+            <KmMenu
+              city={l.city}
+              km={l.km}
+              covers={(n) => (places ? covers(places, { lat: l.lat!, lng: l.lng! }, n, l.city) : "")}
+              onPick={(n) => onChange(locs.map((o, j) => (j === i ? { ...o, km: n } : o)))}
+            />
+          )}
           <span className="ml-1 flex items-center gap-0.5 text-ink-2">
             <button type="button" onClick={() => put(i, l.people - 1)} disabled={l.people <= 1} aria-label={`One fewer in ${l.city}`} className={step}>
               −
@@ -1080,31 +1139,145 @@ function Places({ locs, onChange }: { locs: Loc[]; onChange: (l: Loc[]) => void 
         </span>
       ))}
       {!locs.length && <span className="text-body font-medium text-ink-3">Sri Lanka — no city yet</span>}
-      {locs.length < 50 && (
-        <input
-          value={add}
-          list="cities"
-          onChange={(e) => setAdd(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              plus();
-            }
-          }}
-          onBlur={plus}
-          aria-label="Add a city"
-          placeholder="+ Add a city"
-          className="w-28 bg-transparent text-small text-ink outline-none placeholder:text-ink-3"
-        />
-      )}
-      <datalist id="cities">
-        {CITIES.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
+      {locs.length < 50 && <AddCity places={places} taken={locs} onAdd={(l) => onChange([...locs, l])} />}
       {locs.length > 1 && <span className="w-full text-caption text-ink-3">{locs.reduce((n, l) => n + l.people, 0)} people in all</span>}
     </div>
   );
+}
+
+/** "· 15 km" in a city's pill: how far around it the job looks. A click opens a
+ *  small menu (the town list's look): the distances, Anywhere, and one quiet line
+ *  saying which towns the chosen one covers. */
+function KmMenu({ city, km, covers, onPick }: { city: string; km?: number; covers: (n: number) => string; onPick: (n: number | undefined) => void }) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState<number | undefined>(km);
+  const opts: (number | undefined)[] = [...[...new Set([...RADII, ...(km ? [km] : [])])].sort((a, b) => a - b), undefined];
+  const label = (n?: number) => (n ? `${n} km` : "Anywhere");
+  const pick = (n?: number) => (onPick(n), setOpen(false));
+  return (
+    <span className="relative">
+      <button
+        type="button"
+        onClick={() => (setOpen((o) => !o), setHi(km))}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (!open) return;
+          const i = opts.indexOf(hi);
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setHi(opts[(i + (e.key === "ArrowDown" ? 1 : opts.length - 1)) % opts.length]);
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            pick(hi);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            setOpen(false);
+          }
+        }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`How far around ${city}: ${label(km)}`}
+        className="ml-0.5 font-normal text-ink-3 hover:text-brand"
+      >
+        · {km ? `${km} km` : "anywhere"}
+      </button>
+      {open && (
+        <span role="listbox" className="absolute left-0 top-full z-20 mt-1.5 block w-[max(14rem,180px)] rounded-md border border-border bg-surface p-1.5 font-normal shadow-float">
+          {opts.map((n) => (
+            <span
+              key={n ?? "any"}
+              role="option"
+              aria-selected={n === km}
+              onMouseDown={(e) => (e.preventDefault(), pick(n))}
+              onMouseEnter={() => setHi(n)}
+              className={"flex cursor-pointer items-center justify-between rounded-sm px-3 py-1.5 text-small text-ink " + (n === hi ? "bg-surface-2" : "")}
+            >
+              {n ? `Within ${n} km` : `Anywhere in ${city}`}
+              {n === km && <span className="text-brand" aria-hidden="true">✓</span>}
+            </span>
+          ))}
+          {hi && <span className="block border-t border-border px-3 pb-1 pt-2 text-caption text-ink-3">{covers(hi)}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** "+ Add a city": a short list of places under the box as you type (the
+ *  Scoops menu's look), each with its district. A place is added when picked
+ *  (click, or arrows + Enter); Enter on words the list does not know adds them
+ *  as written and AURA asks about them. Leaving the box adds nothing half-typed. */
+function AddCity({ places, taken, onAdd }: { places: PlaceIndex | null; taken: Loc[]; onAdd: (l: Loc) => void }) {
+  const [add, setAdd] = useState("");
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const has = (name: string) => taken.some((l) => l.city.toLowerCase() === name.toLowerCase());
+  const t = add.trim();
+  const list: { key: string | number; name: string; district?: string; place?: LkPlace }[] = !t
+    ? []
+    : places
+      ? places.searchPlaces(t, 6).filter((p) => !has(p.name)).map((p) => ({ key: p.id, name: p.name, district: p.district, place: p }))
+      : CITIES.filter((c) => c.toLowerCase().startsWith(t.toLowerCase()) && !has(c)).map((c) => ({ key: c, name: c }));
+  const pick = (x: (typeof list)[number] | null) => {
+    const name = x?.name ?? t;
+    if (name.length >= 2 && !has(name))
+      onAdd(x?.place && places ? { city: x.place.name, people: 1, lat: x.place.lat, lng: x.place.lng, km: places.defaultRadiusKm(x.place) } : { city: name, people: 1 });
+    setAdd("");
+    setHi(0);
+  };
+  return (
+    <>
+      <input
+        value={add}
+        onChange={(e) => (setAdd(e.target.value), setHi(0), setOpen(true))}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            if (list.length) setHi((h) => (h + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            pick(list[hi] ?? null);
+          } else if (e.key === "Escape" && add) {
+            e.preventDefault();
+            setAdd("");
+          }
+        }}
+        role="combobox"
+        aria-expanded={open && list.length > 0}
+        aria-controls="add-city-list"
+        aria-label="Add a city"
+        placeholder="+ Add a city"
+        className="w-28 bg-transparent text-small text-ink outline-none placeholder:text-ink-3"
+      />
+      {open && list.length > 0 && (
+        <ul id="add-city-list" role="listbox" className="absolute left-0 top-full z-20 mt-1.5 w-full max-w-[max(18rem,220px)] rounded-md border border-border bg-surface p-1.5 shadow-float">
+          {list.map((x, i) => (
+            <li
+              key={x.key}
+              role="option"
+              aria-selected={i === hi}
+              // Picked before the box loses focus, so the click is not lost.
+              onMouseDown={(e) => (e.preventDefault(), pick(x))}
+              onMouseEnter={() => setHi(i)}
+              className={"flex cursor-pointer items-baseline justify-between gap-3 rounded-sm px-3 py-2 text-small text-ink " + (i === hi ? "bg-surface-2" : "")}
+            >
+              {x.name}
+              {x.district && <span className="shrink-0 text-caption text-ink-3">{x.district} district</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** "Covers Nugegoda, Dehiwala, Kotte and 9 more" - the main towns inside the circle. */
+function covers(places: PlaceIndex, at: { lat: number; lng: number }, radius: number, city: string): string {
+  const towns = places.placesWithin(at, radius, true).map((x) => x.place.name).filter((n) => n !== city);
+  if (!towns.length) return `Within ${radius} km of ${city}`;
+  return `Covers ${towns.slice(0, 3).join(", ")}${towns.length > 3 ? ` and ${towns.length - 3} more` : ""}`;
 }
 
 /** What AURA does while it reads the brief, as one line of steps (20 Nov 2026). */

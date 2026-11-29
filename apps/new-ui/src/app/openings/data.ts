@@ -110,7 +110,10 @@ export const OPENINGS: Opening[] = build();
 
 export const CITIES = ["Colombo", "Kandy", "Galle", "Negombo", "Horana", "Seethawaka", "Jaffna", "Kurunegala"];
 
-export type Loc = { city: string; people: number };
+/** A work location. lat/lng once the place is found in the Sri Lanka list
+ *  (src/lib/places.ts); km = how far around it the job looks (none = the whole
+ *  place); free = kept as typed, not a place on the list (29 Nov 2026). */
+export type Loc = { city: string; people: number; lat?: number; lng?: number; km?: number; free?: boolean };
 export type Read = {
   role: string;
   client: string;
@@ -180,7 +183,7 @@ export function clientIn(text: string, clients: string[]): string | null {
 /** A stand-in for AURA reading a brief or a JD: what the words plainly say, nothing
  *  guessed. ponytail: word rules only; with the backend this is one model call that
  *  returns the same fields. */
-export function readBrief(text: string, desk: { clients?: string[]; team?: string[] } = {}): Read {
+export function readBrief(text: string, desk: { clients?: string[]; team?: string[]; places?: string[] } = {}): Read {
   const r: Read = { ...EMPTY, read: [], locations: [], team: [] };
   const t = text.toLowerCase();
   const client = clientIn(text, desk.clients ?? CLIENTS);
@@ -216,9 +219,10 @@ export function readBrief(text: string, desk: { clients?: string[]; team?: strin
   const headsSaid = heads ? heads[1] ?? heads[2] : "";
   const all = headsSaid ? Math.min(50, Math.max(1, Number(headsSaid) || WORDS[headsSaid] || 1)) : 1;
   r.headcount = all;
-  for (const c of CITIES) {
-    const k = c.toLowerCase();
-    if (!t.includes(k)) continue;
+  // Every main town in Sri Lanka once the place list has arrived, else the sample cities.
+  for (const c of desk.places ?? CITIES) {
+    const k = c.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(String.raw`(?:^|[^a-z])${k}(?![a-z])`).test(t)) continue;
     const n = t.match(
       new RegExp(String.raw`\b(\d{1,2})\s*(?:people\s*|persons\s*)?(?:in|at|for)\s+${k}\b|\b${k}\s*(?:x|×|-|:)?\s*(\d{1,2})\b(?!\s*(?:years?|yrs?|weeks?|\+))`),
     );

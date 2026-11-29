@@ -2,6 +2,7 @@
  * Every place in Sri Lanka (convex/lib/search/lkPlaces.ts, 29 Nov 2026): the
  * list is whole, distances are right, a shared name is never guessed.
  */
+import fs from "node:fs";
 import { PLACES } from "../convex/lib/search/lists/places";
 import { allPlaces, km, resolvePlace, searchPlaces, placesWithin, defaultRadiusKm } from "../convex/lib/search/lkPlaces";
 
@@ -53,6 +54,7 @@ console.log("typing");
 const kur = searchPlaces("Kur");
 ok("Kur -> Kurunegala first", kur[0]?.name === "Kurunegala", kur.map((p) => p.name).join(", "));
 ok("at most 8", searchPlaces("a").length === 8);
+ok("mah -> Maharagama first, not Kandy (old spelling Mahanuwara)", searchPlaces("mah")[0]?.name === "Maharagama", searchPlaces("mah").map((p) => p.name).join(", "));
 ok("nothing typed, nothing offered", searchPlaces("  ").length === 0);
 
 console.log("distance");
@@ -70,6 +72,13 @@ ok("Colombo (district seat) 15 km", defaultRadiusKm(colombo) === 15);
 ok("Nugegoda (main town) 10 km", defaultRadiusKm(one("Nugegoda")!) === 10);
 const village = all.find((p) => !p.main)!;
 ok("a village 20 km", defaultRadiusKm(village) === 20);
+
+console.log("the new UI's copies");
+const core = fs.readFileSync("convex/lib/search/lkPlacesCore.ts", "utf8");
+const copy = fs.readFileSync("apps/new-ui/src/lib/lkPlacesCore.ts", "utf8");
+ok("apps/new-ui lkPlacesCore.ts = the backend's (run build-lk-places.ts --copy)", copy.slice(copy.indexOf("\n") + 1) === core);
+const json = JSON.parse(fs.readFileSync("apps/new-ui/public/lk-places.json", "utf8"));
+ok("the browser's list = the backend's", json.rows.split("\n").length === all.length && json.districts.length === 25);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
