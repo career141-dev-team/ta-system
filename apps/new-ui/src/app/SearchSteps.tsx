@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { gsap, motionOK } from "@/lib/gsap";
 
 // The steps AURA shows while a search runs, instead of one "Looking…" line (owner,
@@ -11,6 +11,17 @@ import { gsap, motionOK } from "@/lib/gsap";
 // sweeping across its words and a live clock. On a phone, or in a small box (`compact`),
 // it is one line: the step now, "Step 3 of 5" and a bar whose current part shimmers.
 // Plain useEffect, gsap.set-style starts (DESIGN.md).
+//
+// 28 Nov 2026 (owner: "the flow while it comes from one stage into the other, the animation is
+// missing"): the hand-over is now one move in order - the finished mark pops and draws its
+// tick, its time fades in, the line fills DOWN to the next step, and only when the line
+// arrives does the next mark wake and its words slide in. Before, everything started at once,
+// the next mark just appeared, and three things could flash or stick:
+//  - the starts were set after the first paint, so the green mark and the full line showed for
+//    a frame before jumping back to animate (now set before paint, in a layout effect);
+//  - a step that finished while the last hand-over was still moving cut it off where it stood,
+//    leaving a line half filled or a mark half grown (now each hand-over is finished first);
+//  - the running step's clock was blank for its first tenth of a second.
 
 export type Step = { label: string; detail?: ReactNode; extra?: ReactNode };
 
@@ -77,8 +88,14 @@ export function SearchSteps({ steps, at, compact = false, className = "" }: { st
   // A step finishing (owner, 20 Nov 2026: "more unique and engaging"): its mark pops, the
   // tick draws, a ring ripples out and the line down to the next step fills; the next
   // step's ring orbits, its dot breathes, light sweeps across its words and its clock runs.
-  useEffect(() => {
-    if (!motionOK()) return;
+  useLayoutEffect(() => {
+    // The step running keeps its own clock, so a slow step shows itself. Written at once, then every tenth.
+    const clock = list.current?.querySelector<HTMLElement>(`[data-clock="${at}"]`);
+    const t0 = began.current[at] ?? performance.now();
+    const showClock = () => { if (clock) clock.textContent = secs(performance.now() - t0); };
+    showClock();
+    const timer = clock ? setInterval(showClock, 100) : null;
+    if (!motionOK()) return () => { if (timer) clearInterval(timer); };
     const kill: (() => void)[] = [];
     for (const box of [list.current, line.current]) {
       if (!box || !box.offsetParent) continue;
@@ -92,12 +109,38 @@ export function SearchSteps({ steps, at, compact = false, className = "" }: { st
       const tick = find(prev, "[data-tick]");
       const ripple = find(prev, "[data-ripple]");
       const fill = find(prev, "[data-fill]");
-      if (mark) tl.fromTo(mark, { scale: 0.5 }, { scale: 1, duration: 0.5, ease: "back.out(2.4)", clearProps: "transform" }, 0);
-      if (tick) tl.fromTo(tick, { strokeDasharray: 14, strokeDashoffset: 14 }, { strokeDashoffset: 0, duration: 0.38, ease: "power2.out" }, 0.08);
-      if (ripple) tl.fromTo(ripple, { scale: 1, opacity: 0.7 }, { scale: 2.3, opacity: 0, duration: 0.7, ease: "power2.out" }, 0.05);
-      if (fill) tl.fromTo(fill, { scaleY: 0 }, { scaleY: 1, duration: 0.5, ease: "power2.inOut" }, 0.15);
+      const tookEl = find(prev, "[data-took]");
       const label = find(cur, "[data-label]");
-      if (label) tl.fromTo(label, { x: -10, opacity: 0.3 }, { x: 0, opacity: 1, duration: 0.45, ease: "power3.out", clearProps: "transform,opacity" }, 0.2);
+      const curMark = find(cur, "[data-mark]");
+      const curClock = find(cur, "[data-clock]");
+      const flow = find(cur, "[data-flow]");
+      // The next step wakes when the line reaches it; with nothing before it (the first step), at once.
+      const wake = prev ? 0.4 : 0;
+      // The first hand-over can come while the rows are still rising in: this move takes the two marks over,
+      // so the arrival's pop and this one do not pull the same mark two ways.
+      gsap.killTweensOf([mark, curMark].filter(Boolean));
+      // Every start is set here, before the browser paints the new step, so nothing shows finished and then jumps back.
+      // The finished mark is never shrunk first: on a quick step it had only just grown, and shrinking it again read as a stutter.
+      if (tick) gsap.set(tick, { strokeDasharray: 14, strokeDashoffset: 14 });
+      if (ripple) gsap.set(ripple, { scale: 1, opacity: 0 });
+      if (fill) gsap.set(fill, { scaleY: 0 });
+      if (tookEl) gsap.set(tookEl, { opacity: 0, x: -6 });
+      if (label) gsap.set(label, { x: -10, opacity: prev ? 0.35 : 1 });
+      if (curMark && prev) gsap.set(curMark, { scale: 0.5, opacity: 0.4 });
+      if (curClock) gsap.set(curClock, { opacity: 0 });
+      if (flow) gsap.set(flow, { opacity: 0 });
+      // 1. the finished step settles
+      if (mark) tl.to(mark, { scale: 1.2, duration: 0.14, ease: "power2.out" }, 0).to(mark, { scale: 1, duration: 0.3, ease: "power2.inOut", clearProps: "transform" }, 0.14);
+      if (tick) tl.to(tick, { strokeDashoffset: 0, duration: 0.34, ease: "power2.out" }, 0.1);
+      if (ripple) tl.set(ripple, { opacity: 0.7 }, 0.06).to(ripple, { scale: 2.3, opacity: 0, duration: 0.65, ease: "power2.out" }, 0.06);
+      if (tookEl) tl.to(tookEl, { opacity: 1, x: 0, duration: 0.35, ease: "power2.out", clearProps: "transform,opacity" }, 0.22);
+      // 2. the line runs down to the next step
+      if (fill) tl.to(fill, { scaleY: 1, duration: 0.3, ease: "power2.in" }, 0.12);
+      // 3. the next step wakes as the line arrives
+      if (curMark && prev) tl.to(curMark, { scale: 1, opacity: 1, duration: 0.38, ease: "back.out(2)", clearProps: "transform,opacity" }, wake);
+      if (label) tl.to(label, { x: 0, opacity: 1, duration: 0.45, ease: "power3.out", clearProps: "transform,opacity" }, wake + 0.04);
+      if (curClock) tl.to(curClock, { opacity: 1, duration: 0.3, ease: "power1.out", clearProps: "opacity" }, wake + 0.2);
+      if (flow) tl.to(flow, { opacity: 0.8, duration: 0.4, ease: "power1.out" }, wake + 0.3);
       const dot = find(cur, "[data-dot]");
       const orbit = find(cur, "[data-orbit]");
       const seg = find(cur, "[data-seg]");
@@ -106,15 +149,14 @@ export function SearchSteps({ steps, at, compact = false, className = "" }: { st
       if (orbit) loops.push(gsap.to(orbit, { rotate: 360, duration: 1.1, ease: "none", repeat: -1, transformOrigin: "50% 50%" }));
       if (label) loops.push(gsap.fromTo(label, { backgroundPositionX: "100%" }, { backgroundPositionX: "0%", duration: 1.6, ease: "none", repeat: -1 }));
       if (seg) loops.push(gsap.fromTo(seg, { xPercent: -100 }, { xPercent: 100, duration: 1.2, ease: "power1.inOut", repeat: -1 }));
+      // While this step runs, a light keeps travelling down the line toward the step after it.
+      if (flow) loops.push(gsap.fromTo(flow, { yPercent: -100 }, { yPercent: 220, duration: 1.3, ease: "power1.inOut", repeat: -1, repeatDelay: 0.15 }));
       kill.push(() => {
-        tl.kill();
+        // Finished, not cut off: a step that ends while this hand-over is still moving must not leave a line half filled.
+        tl.progress(1).kill();
         loops.forEach((l) => l.kill());
       });
     }
-    // The step running keeps its own clock, so a slow step shows itself.
-    const clock = list.current?.querySelector<HTMLElement>(`[data-clock="${at}"]`);
-    const t0 = began.current[at] ?? performance.now();
-    const timer = clock ? setInterval(() => (clock.textContent = secs(performance.now() - t0)), 100) : null;
     return () => {
       kill.forEach((k) => k());
       if (timer) clearInterval(timer);
@@ -134,12 +176,13 @@ export function SearchSteps({ steps, at, compact = false, className = "" }: { st
                 // The line down to the next step; it fills as this step finishes.
                 <span aria-hidden="true" className="absolute w-0.5 overflow-hidden rounded-full bg-surface-3" style={LINE}>
                   <span data-fill className={"block size-full origin-top rounded-full bg-brand " + (done ? "" : "scale-y-0")} />
+                  {cur && <span data-flow className="absolute inset-x-0 top-0 h-1/2 rounded-full bg-[linear-gradient(180deg,transparent,var(--color-violet),transparent)] opacity-0" />}
                 </span>
               )}
               <div className="flex h-[max(1.75rem,22px)] min-w-0 items-center gap-4">
                 <Mark done={done} now={cur} />
                 <span data-label className={"truncate text-body " + (cur ? SHINE : done ? "text-ink" : "text-ink-3")}>{s.label}</span>
-                {done && took[i] != null && <span className="shrink-0 font-mono text-caption text-ink-3">{secs(took[i])}</span>}
+                {done && took[i] != null && <span data-took className="shrink-0 font-mono text-caption text-ink-3">{secs(took[i])}</span>}
                 {cur && <span data-clock={i} className="shrink-0 font-mono text-caption text-violet" />}
                 {(done || cur) && s.detail && <span className="ml-auto min-w-0 truncate text-small text-ink-3">{s.detail}</span>}
               </div>
