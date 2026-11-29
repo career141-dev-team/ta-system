@@ -31,6 +31,8 @@ export type Opening = {
   note?: string;
   /** Hire from the referee table (the referees / people who applied) for this role. */
   referee?: boolean;
+  /** The client's name is hidden from candidates (the old system's isConfidential). */
+  confidential?: boolean;
   /** Posted on the Career141 website's job vacancies page. */
   website?: boolean;
 };
@@ -121,10 +123,15 @@ export type Read = {
   priority: Priority;
   team: string[];
   musts: string;
+  /** 28 Nov 2026 (owner): nice-to-haves, the salary / package, and details of the opening's own (label: value). */
+  nice: string;
+  salary: string;
+  extra: { label: string; value: string }[];
   hiringFor: string;
   gender: string;
   autoFollowUp: boolean;
   referee: boolean;
+  confidential: boolean;
   website: boolean;
   /** Which fields AURA filled from the words (marked ✦). */
   read: string[];
@@ -139,12 +146,16 @@ export const EMPTY: Read = {
   priority: 3,
   team: [],
   musts: "",
+  nice: "",
+  salary: "",
+  extra: [],
   // The TA System's default is a local hire.
   hiringFor: "Local",
   gender: "Any",
   // Off until someone switches it on, as in the TA System.
   autoFollowUp: false,
   referee: false,
+  confidential: false,
   website: false,
   read: [],
 };
