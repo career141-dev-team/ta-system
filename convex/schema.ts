@@ -736,7 +736,7 @@ export default defineSchema({
     // place it can be worked from (`location` holds the first, for the engines).
     packageNotes: v.optional(v.string()),
     taLocations: v.optional(v.array(v.string())),
-    workLocations: v.optional(v.array(v.object({ id: v.string(), name: v.string(), vacancies: v.number(), archived: v.optional(v.boolean()) }))),
+    workLocations: v.optional(v.array(v.object({ id: v.string(), name: v.string(), vacancies: v.number(), archived: v.optional(v.boolean()), lat: v.optional(v.number()), lng: v.optional(v.number()), radiusKm: v.optional(v.number()) }))),
   })
     .index("by_keyword", ["keyword"])
     .index("by_status", ["status"])
