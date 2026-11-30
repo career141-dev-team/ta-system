@@ -73,6 +73,15 @@ function careerOf(c: Candidate): UiCareerRole[] | undefined {
   return rows.length ? rows : undefined;
 }
 
+/**
+ * The shown rows' CV buttons, set by what really opens (backend.openableCvs). 30 Nov 2026: the record's
+ * own file name was missing for about a third of search results whose CV opened fine, and present for
+ * some whose file was lost. When the check could not run, the rows stay as they were.
+ */
+export function markCvs<T extends { id: string; hasCv: boolean }>(rows: T[], opens: ReadonlySet<string> | null): T[] {
+  return opens ? rows.map((r) => ({ ...r, hasCv: opens.has(r.id) })) : rows;
+}
+
 export function personOf(c: Candidate, score: number | null, why: string): UiPerson {
   const career = careerOf(c);
   return {

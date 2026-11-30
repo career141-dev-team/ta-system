@@ -556,6 +556,22 @@ export async function candidatesByIds(
 }
 
 /**
+ * Which of these people have a CV file that really opens: the stored-file test the CV viewer
+ * itself uses, so a button and the file cannot disagree. Null when it could not be asked.
+ */
+export async function openableCvs(ids: Id[]): Promise<Set<Id> | null> {
+  const batches: Id[][] = [];
+  for (let i = 0; i < ids.length; i += 25) batches.push(ids.slice(i, i + 25));
+  try {
+    const found = await Promise.all(batches.map((b) => convexQuery<Record<string, string>>("candidates/candidates:cvFileNames", { ids: b })));
+    return new Set(found.flatMap((names) => Object.keys(names)) as Id[]);
+  } catch (e) {
+    console.warn("[cv] could not check which CVs open:", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+/**
  * The same rows in the backend's own shape — for the matching engine's scorer
  * (convex/cvs/cvScoring), which reads fields the platform's type does not keep.
  */

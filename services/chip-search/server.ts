@@ -35,7 +35,7 @@ const OPENROUTER_KEY = (process.env.OPENROUTER_API_KEY || "").trim();
 const PREFER_OPENROUTER = (process.env.C141_LLM_PROVIDER || "").trim().toLowerCase() === "openrouter";
 const MODEL = process.env.CHIP_MODEL || "claude-haiku-5-5";
 const AGENT_MODEL = process.env.CHIP_AGENT_MODEL || "claude-sonnet-5-5";
-// The query agent (agent2.ts, 28 Nov 2026). Off until it has won the blind test:
+// The query agent (agent2.ts, 28 Nov 2026), on for everyone since 30 Nov (start.sh):
 // "on" = every /agent call, "test" = only calls that ask for it (body.v2), anything else = the first agent.
 const AGENT2_MODE = (process.env.C141_CHIP_AGENT2 || "").trim().toLowerCase();
 const AGENT2_MODEL = process.env.CHIP_AGENT2_MODEL || "claude-sonnet-5-5";

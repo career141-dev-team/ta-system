@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Candidate } from "../src/data/types";
-import { MAX_TURNS, byEducation, educationAsked, personOf, readSearchBody } from "../src/lib/uiDatabase";
+import { MAX_TURNS, byEducation, educationAsked, markCvs, personOf, readSearchBody } from "../src/lib/uiDatabase";
 
 let n = 0;
 const ok = (l: string, f: () => void) => { f(); n++; console.log(`  ok   ${l}`); };
@@ -39,6 +39,13 @@ ok("one person: their CV counts only when the file is there", () => {
   assert.deepEqual(p, { id: "c1", name: "Nimal Perera", title: "Accountant", company: "Hayleys", city: "Colombo", years: 6, notice: "Immediate", score: 82, why: "Six years in audit", hasCv: true, gender: null, qualification: null, noticeDays: 0 });
   assert.equal(personOf({ ...c, cvFileMissing: true }, null, "").hasCv, false);
   assert.equal(personOf({ ...c, noticePeriodDays: 30, noticePeriod: null }, null, "").notice, "30 days");
+});
+
+ok("CV buttons follow what really opens, and stay as they were when that cannot be asked", () => {
+  const rows = [{ id: "a", hasCv: false }, { id: "b", hasCv: true }];
+  assert.deepEqual(markCvs(rows, new Set(["a"])), [{ id: "a", hasCv: true }, { id: "b", hasCv: false }]);
+  assert.equal(markCvs(rows, null), rows);
+  assert.equal(route.split("await withCvs(rows)").length - 1, 4, "every answer with people checks their CVs");
 });
 
 ok("the route: sign-in and database.read first, the old engine and desk rules", () => {

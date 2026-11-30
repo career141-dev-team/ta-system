@@ -17,6 +17,7 @@
  * Only new.career141.com may call it from a browser.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { openableCvs } from "@/data/convex/backend";
 import { primeStore } from "@/data/prime";
 import { repo } from "@/data/store";
 import { EMPTY_CRITERIA } from "@/data/types";
@@ -27,7 +28,7 @@ import { cachedEngineSearch, deskCriteria, engineSearch, incompleteProblem, quic
 import { conversationText, describe, parseBoolean, parseConversation } from "@/lib/query";
 import { keywordRetrieve } from "@/lib/retrieve";
 import { currentUser } from "@/lib/session";
-import { personOf, educationAsked, byEducation, readSearchBody, ROWS } from "@/lib/uiDatabase";
+import { personOf, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
 import { uiCors } from "@/lib/uiCors";
 import { safeErrorMessage } from "@/lib/userError";
 
@@ -38,6 +39,8 @@ const ENGINE_LIMIT = 400;
 
 const cors = (req: Request) => uiCors(req.headers.get("origin"), "POST, OPTIONS");
 const answer = (req: Request, body: unknown, status = 200) => NextResponse.json(body, { status, headers: cors(req) });
+
+const withCvs = async (rows: UiPerson[]) => markCvs(rows, await openableCvs(rows.map((r) => r.id as UiPerson["id"])));
 
 export function OPTIONS(req: Request) {
   return new NextResponse(null, { status: 204, headers: cors(req) });
@@ -72,7 +75,7 @@ export async function POST(req: NextRequest) {
       .sort((a, b) => (b.s?.overall ?? 0) - (a.s?.overall ?? 0))
       .slice(0, ROWS)
       .map(({ c, s }) => personOf(c, s?.overall ?? null, s?.reasons[0] ?? ""));
-    return answer(req, { ok: true, total, rows, read: null, chips: [], refining: false, problem: total ? null : "Nothing in the database matched that search." });
+    return answer(req, { ok: true, total, rows: await withCvs(rows), read: null, chips: [], refining: false, problem: total ? null : "Nothing in the database matched that search." });
   }
 
   // 26 Nov 2026: the chip search answers first (one final answer, no quick pass);
@@ -120,8 +123,8 @@ export async function POST(req: NextRequest) {
     names: screenNames,
     wantGender: want,
     limit: askedLimit,
-    // 28 Nov 2026, the trial: the query agent has never met real people's prompts, so only an
-    // admin's chat asks for it. The service decides (off / test / on); for "on" this is not needed.
+    // The service decides who gets the query agent (off / test / on; "on" since 30 Nov 2026).
+    // In "test" only an admin's chat asks for it, which keeps a way back to a trial.
     v2: user.role === "admin",
   });
   if (agentAns) {
@@ -162,7 +165,7 @@ export async function POST(req: NextRequest) {
         return answer(req, {
           ok: true,
           total: askedLimit || edu ? rows.length : Math.max(rows.length, agentAns.total),
-          rows,
+          rows: await withCvs(rows),
           read: agentAns.read || null,
           reply: agentAns.reply ? plain(agentAns.reply) : null,
           trail: agentAns.trail?.length ? agentAns.trail.slice(0, 12) : undefined,
@@ -217,7 +220,7 @@ export async function POST(req: NextRequest) {
       const ed = byEducation(found.map(({ h, c }) => personOf(c, chipScore(h.score), h.aiWhy || h.why.join(" · "))), edu);
       const rows = ed.rows.slice(0, cap);
       if (rows.length || ed.note) {
-        return answer(req, { ok: true, total: askedLimit || edu ? rows.length : chip.total, rows, read: chipReadLine(chip) || null, chips: [], refining: false, problem: ed.note });
+        return answer(req, { ok: true, total: askedLimit || edu ? rows.length : chip.total, rows: await withCvs(rows), read: chipReadLine(chip) || null, chips: [], refining: false, problem: ed.note });
       }
     } catch {
       // The records could not be read: the old engine below answers instead.
@@ -271,7 +274,7 @@ export async function POST(req: NextRequest) {
   return answer(req, {
     ok: true,
     total: edu ? rows.length : total,
-    rows,
+    rows: await withCvs(rows),
     read: engine?.interpretation?.interpretation || null,
     chips: describe(criteria).map((c) => c.label),
     refining,
