@@ -856,7 +856,7 @@ export function RefereeCalls({
   return (
     <>
       <div className="mt-[max(1.5rem,12px)] flex items-center gap-3">
-        <h3 className={SECTION + " mt-0"}>Referee calls · {refs.length}</h3>
+        <h3 className={SECTION + " mt-0"}>Profile feedback · {refs.length}</h3>
         {!readOnly && (
           <label className="ml-auto flex cursor-pointer items-center gap-2 text-caption font-medium text-ink-2">
             Include in email
@@ -864,7 +864,7 @@ export function RefereeCalls({
               type="button"
               role="switch"
               aria-checked={include}
-              aria-label="Include the referee calls in the email"
+              aria-label="Include the profile feedback in the email"
               onClick={() => onInclude(!include)}
               className={
                 "relative h-[max(1.25rem,18px)] w-[max(2.25rem,32px)] rounded-full transition-colors " +

@@ -22,7 +22,7 @@ export const HH_VIEWS = [
   ["hh-research", "Research"],
   ["hh-suggestions", "Suggestions"],
   ["hh-tables", "Excel Tables"],
-  ["hh-referees", "Referee Calls"],
+  ["hh-referees", "Profile Feedback"],
 ] as const;
 
 export type WorkView = (typeof VIEW_TABS)[number][0] | (typeof HH_VIEWS)[number][0];

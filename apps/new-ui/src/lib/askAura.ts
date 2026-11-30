@@ -44,7 +44,7 @@ const VIEWS: [RegExp, string, string][] = [
   [/\bresearch\b/, "hh-research", "Research"],
   [/\bsuggestions?\b/, "hh-suggestions", "Suggestions"],
   [/\bexcel( tables?)?\b|\bl-?sheets?\b/, "hh-tables", "Excel Tables"],
-  [/\breferees?\b|\breferee calls?\b/, "hh-referees", "Referee Calls"],
+  [/\breferees?\b|\breferee calls?\b|\bprofile feedback\b/, "hh-referees", "Profile Feedback"],
 ];
 
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);

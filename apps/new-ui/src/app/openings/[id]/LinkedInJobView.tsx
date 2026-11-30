@@ -1168,8 +1168,8 @@ function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObje
               <span className={"absolute top-1 size-5 rounded-full bg-white transition-[left] " + (referee ? "left-6" : "left-1")} />
             </span>
             <span className="min-w-0">
-              <span className={CAPTION + " block text-ink-3"}>Referee opening</span>
-              <span className="text-small">{referee ? "On — hire a referee for this role" : "Off — find candidates as usual"}</span>
+              <span className={CAPTION + " block text-ink-3"}>Find referees too</span>
+              <span className="text-small">{referee ? "On — also hunt referees from this post" : "Off — candidates only"}</span>
             </span>
           </label>
           )}
