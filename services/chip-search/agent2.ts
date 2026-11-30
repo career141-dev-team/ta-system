@@ -221,11 +221,12 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
     if (input.last?.sql) parts.push(`YOUR LAST SEARCH IN THIS CHAT, before the newest message: ${input.last.searched}\nIts query: ${input.last.sql}\nIf the newest message narrows or changes that search, start from this query.`);
     const messages: AgentMessage[] = [{ role: "user", content: parts.join("\n\n") }];
 
+    let hurried = false;
     for (let step = 1; step <= MAX_STEPS; step++) {
       const left = TOTAL_MS - (Date.now() - t0);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const res = left < 3_000 ? null : await Promise.race([
-        callModel({ system: sys, messages, tools }),
+        callModel({ system: sys, messages, tools, ...(hurried || step === MAX_STEPS ? { finish: "finish" } : {}) }),
         new Promise<null>((done) => { timer = setTimeout(() => done(null), left); }),
       ]);
       clearTimeout(timer);
@@ -365,7 +366,8 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
         } else out = { error: "No such tool." };
         results.push({ type: "tool_result", tool_use_id: call.id, content: JSON.stringify(out) });
       }
-      if (step >= MAX_STEPS - 1 || Date.now() - t0 > HURRY_MS) results.push({ type: "text", text: "Time is nearly up. Call finish now with what you have, and say what you could not check." });
+      if (step >= MAX_STEPS - 1 || Date.now() - t0 > HURRY_MS) hurried = true;
+      if (hurried) results.push({ type: "text", text: "Time is nearly up. Call finish now with what you have, and say what you could not check." });
       messages.push({ role: "user", content: results });
     }
     return salvage(MAX_STEPS);

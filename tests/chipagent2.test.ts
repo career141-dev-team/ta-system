@@ -192,6 +192,17 @@ console.log("the third live run's faults: out of time with people in hand; the a
   ok("the agent's own list comes best score first, confirmed people still before unconfirmed", fits.length > 1 && fits.every((f, i) => i === 0 || fits[i - 1] >= f) && r3?.candidates[r3.candidates.length - 1].tier !== "confirmed", JSON.stringify(r3?.candidates));
 }
 
+console.log("the last round must finish (DeepSeek kept querying past 'finish now')");
+{
+  const asked: (string | undefined)[] = [];
+  const loop: AgentModelCaller = async ({ finish }) => {
+    asked.push(finish);
+    return { content: [tool("query", { sql: "select id from people where province='Eastern'", why: "Eastern" })] };
+  };
+  await createQueryAgent(cards, direct, "", loop)({ turns: ["eastern"] });
+  ok("free rounds first, then the finish tool is required", asked.length === 8 && asked.slice(0, 7).every((f) => f === undefined) && asked[7] === "finish", JSON.stringify(asked));
+}
+
 console.log("a short list is filled with near matches");
 {
   const m = scripted([
