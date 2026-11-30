@@ -52,11 +52,20 @@ function cleanPart(p: string): string {
   return normPlace(p)
     .replace(/^(no|number)\s*[\d/a-z-]*\s+/, "") // "No 12/A"
     .replace(/^\d+[\d/a-z-]*\s+/, "") // "45/2 Temple"
-    .replace(/\b\d{5}\b/g, "") // postal codes
+    .replace(/^col\s+0?(\d{1,2})$/, "colombo $1") // "Col-04" (place backfill dry run, 30 Nov 2026)
+    .replace(/\b\d{3,}\b/g, "") // postal codes, any country ("Dhaka -1212", "Delhi-110006")
     .replace(/\b(district|city|town|province|division|ds|gn)\b/g, "")
     .replace(/\s+/g, " ")
-    .trim();
+    .replace(/(.)\s(sri lanka|srilanka)\s*$/, "$1") // "Boralesgamuwa 10290 Sri Lanka"
+    .trim()
+    .replace(/^[a-z ]+$/, (w) => SPELLINGS[w] ?? w);
 }
+
+/** Spellings the 30 Nov 2026 dry run could not read; add more from the next report. */
+const SPELLINGS: Record<string, string> = {
+  gothatuwa: "kolonnawa", // not in the place list; Gothatuwa sits in Kolonnawa
+  boralasgamuwa: "boralesgamuwa",
+};
 
 export function placeOfText(raw: string | null | undefined): CandidatePlace {
   const text = (raw ?? "").trim();
