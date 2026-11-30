@@ -16,5 +16,5 @@ export const HH_ROWS: readonly (readonly [string, WorkView])[] = [
   ["Research", "hh-research"],
   ["Suggestions", "hh-suggestions"],
   ["Excel Tables", "hh-tables"],
-  ["Referee Calls", "hh-referees"],
+  ["Profile Feedback", "hh-referees"],
 ];
