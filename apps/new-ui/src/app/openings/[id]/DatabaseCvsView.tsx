@@ -15,6 +15,7 @@ import Count from "@/app/Count";
 import { BackButton } from "./PipelineBoard";
 import CvPages, { warmPdf } from "./CvPages";
 import WorkdayBlocked from "./WorkdayBlocked";
+import TickBar from "./TickBar";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import { useJdApproved, getJd } from "./jdState";
@@ -127,6 +128,9 @@ export default function DatabaseCvsView() {
   // Real matches start unfiltered: the design's sample filters would hide most of them.
   const [f, setF] = useState<Filters>(live ? { ...ANY } : { ...ANY, fit: "strong", notice: "0-30", city: "Colombo" });
   const [fOpen, setFOpen] = useState(false);
+  // Ticked people for Export / Add to opening (PR 3, 30 Nov 2026); ids are candidates.
+  const [ticked, setTicked] = useState<string[]>([]);
+  const flip = (id: string) => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
   const fBtn = useRef<HTMLButtonElement>(null);
   const [pickedId, setPickedId] = useState(rows[0]?.id ?? "");
   const [matching, setMatching] = useState(false);
@@ -326,7 +330,20 @@ export default function DatabaseCvsView() {
           <span className={"size-2 rounded-full " + (matching ? "animate-pulse bg-warn" : "bg-success")} />
           {matching ? "Matching…" : `Matching finished ${ranAgo}`}
         </button>
-        <div className="flex items-center gap-2 md:ml-auto">
+        <div className="flex flex-wrap items-center gap-2 md:ml-auto">
+          {ticked.length > 0 && (
+            <TickBar
+              candidateIds={ticked}
+              from="database-cvs"
+              openingId={job}
+              sample={() => ({
+                title: "Database CVs",
+                columns: ["Name", "Phone", "Email", "LinkedIn", "Current designation", "Current company"],
+                rows: rows.filter((p) => ticked.includes(p.id)).map((p) => [p.name, "", "", "", p.title, p.company]),
+              })}
+              onClear={() => setTicked([])}
+            />
+          )}
           <button
             ref={fBtn}
             type="button"
@@ -413,6 +430,13 @@ export default function DatabaseCvsView() {
             const fit = [...bits.slice(0, -2).map((t) => ({ ok: true, t })), { ok: true, t: `${p.years} years of experience` }, { ok: p.notice <= 1, t: bits[bits.length - 1] }].slice(0, 3);
             return (
               <li key={p.id} className="group relative border-b border-border last:border-0">
+                <input
+                  type="checkbox"
+                  checked={ticked.includes(p.id)}
+                  onChange={() => flip(p.id)}
+                  aria-label={`Tick ${p.name}`}
+                  className={"absolute left-1.5 top-1/2 z-10 size-[max(1.15rem,15px)] -translate-y-1/2 cursor-pointer accent-brand transition-opacity " + (ticked.length ? "" : "opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100")}
+                />
                 <button
                   type="button"
                   data-row={p.id}

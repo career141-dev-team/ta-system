@@ -122,6 +122,7 @@ export const targets = query({
 
 const card = (a: Doc<"applications">, c: Doc<"candidates"> | null) => ({
   id: a._id as string,
+  candidateId: a.candidateId as string,
   name: c?.fullName?.trim() || "Name not on record",
   title: c?.currentJobTitle ?? null,
   company: c?.currentEmployer ?? null,

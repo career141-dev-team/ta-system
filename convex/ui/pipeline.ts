@@ -117,7 +117,7 @@ export const board = query({
             return toCard(
               // lastCandidateReplyAt is not in the projection: without it every card
               // read "not replied" on live data (30 Nov 2026).
-              { ...p, stage, sourcingChannel: scoop ? "SCOOPS" : p.sourcingChannel, lastCandidateReplyAt: a.lastCandidateReplyAt ?? null },
+              { ...p, candidateId: a.candidateId as string, stage, sourcingChannel: scoop ? "SCOOPS" : p.sourcingChannel, lastCandidateReplyAt: a.lastCandidateReplyAt ?? null },
               candidate,
               stage === "ta_follow_up" || stage === "ai_follow_up" ? directorReviewBlockers(a, candidate) : [],
               me,

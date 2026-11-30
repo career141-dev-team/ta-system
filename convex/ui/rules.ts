@@ -114,7 +114,7 @@ export interface CandidateLike {
 
 /** One card on the board: only what the card draws, never the CV text or a score paragraph. */
 export function toCard(
-  app: { id: string; stage: string; ownerTaId: string | null; isAddOn: boolean; backupForApplicationId: string | null; sourcingChannel: string | null; setNumber: number | null; lastStageChangedAt?: number; lastCandidateReplyAt?: number | null },
+  app: { id: string; candidateId?: string; stage: string; ownerTaId: string | null; isAddOn: boolean; backupForApplicationId: string | null; sourcingChannel: string | null; setNumber: number | null; lastStageChangedAt?: number; lastCandidateReplyAt?: number | null },
   candidate: CandidateLike | null,
   missing: string[],
   me: string,
@@ -127,6 +127,8 @@ export function toCard(
   const locked = !!app.ownerTaId && app.ownerTaId !== me && !seesAll;
   return {
     id: app.id,
+    // The person, for the tick bar's export and "Add to opening" (PR 3, 30 Nov 2026).
+    candidateId: app.candidateId ?? null,
     stage: app.stage,
     name: candidate?.fullName?.trim() || "Name not on record",
     title: candidate?.currentJobTitle ?? null,
