@@ -487,7 +487,10 @@ Return ONLY valid JSON matching this schema:
       // 3b. The place leg (30 Nov 2026): people with the job's title living in
       // the districts around its places, found even when meaning search ranks
       // them below its top 1,000. Empty until candidate places are filled.
-      const jobPlaces = jobPlacesOf(job);
+      // The place-match switch (matching/placeCompare isOn/setMode): off =
+      // location scored exactly as before 30 Nov 2026, no place leg.
+      const placeOn: boolean = await ctx.runQuery(internal.matching.placeCompare.isOn, {}).catch(() => false);
+      const jobPlaces = placeOn ? jobPlacesOf(job) : [];
       const nearIds = new Set<string>();
       if (jobPlaces.length) {
         const districts = [...new Set(jobPlaces.flatMap((jp) => districtsWithin(jp, Math.min(jp.radiusKm ?? 25, 50))))].slice(0, 8);
@@ -654,7 +657,7 @@ Return ONLY valid JSON matching this schema:
               candidate: cand,
               vectorScore: similarity,
             });
-          } else {
+          } else if (placeOn) {
             // Found by title or place but no embedding held in Convex (new ones
             // live in Qdrant only): they used to be dropped unseen (30 Nov 2026).
             // Scored on the "loosely related" baseline; the floor still applies.
@@ -832,6 +835,7 @@ Return ONLY valid JSON matching this schema:
             languages: job.languagesRequired ?? [],
             location: job.location,
             jobPlaces,
+            legacyPlace: !placeOn,
             industry: synthesized.targetDomain || job.clientIndustry,
             seniority: job.seniorityLevel,
             summary: job.jobDescription,

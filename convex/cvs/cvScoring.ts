@@ -561,10 +561,17 @@ export function scorePlace(jobPlaces: JobPlace[], person: PersonPlace | null | u
   return { score: Math.max(0, Math.round(100 - (best.d - best.r))), status: "region_match", gate: "far_pass", penalty, distanceKm, nearPlace };
 }
 
+/**
+ * The name rule. `legacy` = exactly the rule before 30 Nov 2026 (an unknown
+ * town, or strict with no place on file, excluded; short country keys matched
+ * inside words). Kept only for the place-match switch (matching/placeCompare)
+ * and the before/after proof; remove once the switch has been on a while.
+ */
 export function evaluateLocationMatch(
   jobLocationStr: string | null | undefined,
   candLocationStr?: string | null,
-  strictLocation?: boolean
+  strictLocation?: boolean,
+  legacy = false,
 ): LocationEvaluationResult {
   const normJob = normalizeText(jobLocationStr || "");
   const normCand = normalizeText(candLocationStr || "");
@@ -577,6 +584,7 @@ export function evaluateLocationMatch(
   // 2. Unspecified Candidate Location
   if (!normCand) {
     // Not on file is never "far away", even for "only in X" (30 Nov 2026).
+    if (legacy && strictLocation) return { score: 30, status: "different", gate: "excluded_mismatch", penalty: -25 };
     return { score: 60, status: "not specified", gate: "unspecified_pass", penalty: 0 };
   }
 
@@ -613,7 +621,7 @@ export function evaluateLocationMatch(
   }
   if (!jobCountry) {
     for (const [key, country] of Object.entries(GEOGRAPHIC_CITY_TO_COUNTRY_MAP)) {
-      if (new RegExp(`\\b${key}\\b`).test(normJob)) {
+      if (legacy ? normJob.includes(key) : new RegExp(`\\b${key}\\b`).test(normJob)) {
         jobCountry = country;
         break;
       }
@@ -628,7 +636,7 @@ export function evaluateLocationMatch(
   }
   if (!candCountry) {
     for (const [key, country] of Object.entries(GEOGRAPHIC_CITY_TO_COUNTRY_MAP)) {
-      if (new RegExp(`\\b${key}\\b`).test(normCand)) {
+      if (legacy ? normCand.includes(key) : new RegExp(`\\b${key}\\b`).test(normCand)) {
         candCountry = country;
         break;
       }
@@ -664,6 +672,7 @@ export function evaluateLocationMatch(
   // A town this short list does not know (Wattala, Peradeniya, Homagama...) is
   // not "another country": it used to be excluded here, dropping real local
   // people (30 Nov 2026). Unknown = not on file.
+  if (legacy) return { score: 0, status: "different", gate: "excluded_mismatch", penalty: -30 };
   return { score: 60, status: "not specified", gate: "unspecified_pass", penalty: 0 };
 }
 
@@ -1123,6 +1132,8 @@ export function scoreCandidateAgainstRequirements(
     strictLocation?: boolean;
     /** The job's places on the map; with them, location is scored by distance (scorePlace). */
     jobPlaces?: JobPlace[];
+    /** Place-match switch off: location exactly as before 30 Nov 2026. */
+    legacyPlace?: boolean;
     domainPreference?: string | null;
     companyTypePreference?: string | null;
     requiredCertifications?: string[];
@@ -1202,9 +1213,9 @@ export function scoreCandidateAgainstRequirements(
   const industryScore = scoreIndustry(targetIndustry, cv.industries ?? null);
   const targetLocation = req.overrideLocation || req.location;
   // A TA's "only in X" wording names its own place, so it keeps the name rule.
-  const locEval = req.jobPlaces?.length && !req.overrideLocation
+  const locEval = !req.legacyPlace && req.jobPlaces?.length && !req.overrideLocation
     ? scorePlace(req.jobPlaces, cv.place, req.strictLocation)
-    : evaluateLocationMatch(targetLocation, cv.location, req.strictLocation);
+    : evaluateLocationMatch(targetLocation, cv.location, req.strictLocation, req.legacyPlace);
   const locationScore = locEval.score;
   const locationStatus = locEval.status;
   const locationGate = locEval.gate;

@@ -52,5 +52,12 @@ ok("strict with no place on file is not excluded", e("Kandy", "", true).gate ===
 ok("another country is still another country", e("Colombo", "Dubai, UAE").gate === "excluded_mismatch");
 ok("Colombo metro still matches", e("Colombo", "Nugegoda").gate === "pass");
 
+console.log("switch off = exactly as before (legacy)");
+const old = (j: string, c: string, strict = false) => evaluateLocationMatch(j, c, strict, true);
+ok("legacy still excludes Wattala for a Sri Lanka job (the old fault, kept while the switch is off)", old("Sri Lanka", "Wattala").gate === "excluded_mismatch");
+ok("legacy still reads Ukuwela as the UK", old("Sri Lanka", "Ukuwela").gate === "excluded_mismatch");
+ok("legacy strict with no place excludes", old("Kandy", "", true).gate === "excluded_mismatch");
+ok("legacy and new agree on a known city", old("Colombo", "Kandy").gate === e("Colombo", "Kandy").gate);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

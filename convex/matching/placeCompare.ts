@@ -14,10 +14,31 @@
  *  3. how many of the sample have a place on the map, by precision.
  */
 import { v } from "convex/values";
-import { internalAction, internalQuery } from "../_generated/server";
+import { internalAction, internalMutation, internalQuery } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { evaluateLocationMatch, scorePlace } from "../cvs/cvScoring";
 import { currentPlace, jobPlacesOf } from "../lib/search/candidatePlace";
+
+const MODE_KEY = "placeMatch:mode";
+
+/** Is distance matching on? Off until the proof below has been read (owner's go). */
+export const isOn = internalQuery({
+  args: {},
+  handler: async (ctx) => (await ctx.db.query("taSettings").withIndex("by_key", (q) => q.eq("key", MODE_KEY)).first())?.value === "on",
+});
+
+/** Switch distance matching on or off - through the release pipeline only:
+ *  matching/placeCompare:setMode { "on": true } */
+export const setMode = internalMutation({
+  args: { on: v.boolean() },
+  handler: async (ctx, { on }) => {
+    const row = await ctx.db.query("taSettings").withIndex("by_key", (q) => q.eq("key", MODE_KEY)).first();
+    const value = on ? "on" : "off";
+    if (row) await ctx.db.patch(row._id, { value, updatedAt: Date.now() });
+    else await ctx.db.insert("taSettings", { key: MODE_KEY, value, updatedAt: Date.now() });
+    return { mode: value };
+  },
+});
 
 const STRICT = /\b(only|within|must be|located in|strict)\b/i;
 
@@ -102,7 +123,7 @@ export const run = internalAction({
       }
       let oldExcluded = 0, recovered = 0, newExcluded = 0;
       for (const { c, p } of samplePlaces) {
-        const before = evaluateLocationMatch(target, c.location, job.strict).gate === "excluded_mismatch";
+        const before = evaluateLocationMatch(target, c.location, job.strict, true).gate === "excluded_mismatch";
         const after = (places.length ? scorePlace(places, p, job.strict) : evaluateLocationMatch(target, c.location, job.strict)).gate === "excluded_mismatch";
         if (before) oldExcluded++;
         if (after) newExcluded++;
