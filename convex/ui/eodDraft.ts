@@ -11,7 +11,7 @@ import { v } from "convex/values";
 import { action } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { anthropicOn, getAnthropicClient } from "../lib/llm";
+import { aiOn, getAuraClient } from "../lib/llm";
 import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { AI_DAY_LIMIT_USD, costOf } from "./auraRules";
@@ -35,14 +35,14 @@ export const notes = action({
       return refused(inWords(error, "Could not read this email. Try again."));
     }
     if (!read.people.length) return refused("Nobody is in this email yet, so there is nothing to draft.");
-    if (!anthropicOn()) return refused("AURA's AI is not switched on yet. Ask your admin to add the Anthropic key.");
+    if (!aiOn()) return refused("AURA's AI is not switched on yet. Ask your admin to add an AI key.");
     const day = colomboDayStart(Date.now());
     const spent = (await ctx.runQuery(internal.ui.auraLedger.spentToday, { day })) as number;
     if (spent >= AI_DAY_LIMIT_USD) return refused("AURA has used today's AI allowance for the desk. It is back tomorrow.");
     const log = (i: number, o: number, ok: boolean, error?: string) =>
       ctx.runMutation(internal.ui.auraLedger.record, { userId, feature: "eod", day, inputTokens: i, outputTokens: o, costUsd: costOf(i, o), ok, ...(error ? { error: error.slice(0, 300) } : {}) });
     try {
-      const res = await getAnthropicClient(TIMEOUT_MS).chat.completions.create({
+      const res = await getAuraClient(TIMEOUT_MS).chat.completions.create({
         model: "claude-haiku-5-5",
         max_tokens: 1500,
         response_format: { type: "json_object" },

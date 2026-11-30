@@ -16,7 +16,7 @@ import { v } from "convex/values";
 import { action, type ActionCtx } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { anthropicOn, getAnthropicClient } from "../lib/llm";
+import { aiOn, getAuraClient } from "../lib/llm";
 import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { AI_DAY_LIMIT_USD, cleanReply, costOf, type Reply } from "./auraRules";
@@ -30,7 +30,7 @@ type Me = { ok: true; id: string } | { ok: false; message: string };
 
 /** The key on, the day's allowance left; then one call, logged either way. */
 async function haiku(ctx: ActionCtx, me: { id: string }, feature: string, system: string, user: string, maxTokens: number): Promise<{ ok: true; raw: unknown; log: (ok: boolean, error?: string) => Promise<unknown> } | No> {
-  if (!anthropicOn()) return refused("AURA's AI is not switched on yet. Ask your admin to add the Anthropic key.");
+  if (!aiOn()) return refused("AURA's AI is not switched on yet. Ask your admin to add an AI key.");
   const day = colomboDayStart(Date.now());
   const spent = (await ctx.runQuery(internal.ui.auraLedger.spentToday, { day })) as number;
   if (spent >= AI_DAY_LIMIT_USD) return refused("AURA has used today's AI allowance for the desk. It is back tomorrow.");
@@ -38,7 +38,7 @@ async function haiku(ctx: ActionCtx, me: { id: string }, feature: string, system
   const record = (i: number, o: number, ok: boolean, error?: string) =>
     ctx.runMutation(internal.ui.auraLedger.record, { userId, feature, day, inputTokens: i, outputTokens: o, costUsd: costOf(i, o), ok, ...(error ? { error: error.slice(0, 300) } : {}) });
   try {
-    const res = await getAnthropicClient(TIMEOUT_MS).chat.completions.create({
+    const res = await getAuraClient(TIMEOUT_MS).chat.completions.create({
       model: "claude-haiku-5-5",
       max_tokens: maxTokens,
       response_format: { type: "json_object" },

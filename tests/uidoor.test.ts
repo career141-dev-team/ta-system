@@ -269,7 +269,7 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   eq("aura: rows capped at 6", (cleanReply({ kind: "answer", say: "x", rows: Array.from({ length: 20 }, () => ({ main: "r" })) }, ids) as { rows: unknown[] }).rows.length, 6);
   eq("aura: history keeps the last 6 turns", trimHistory(Array.from({ length: 10 }, (_, i) => ({ role: "user" as const, text: `t${i}` }))).length, 6);
   const aura = read("convex/ui/aura.ts");
-  eq("aura: asks who first, then checks the key and the daily limit", aura.indexOf("api.ui.me.whoAmI") < aura.indexOf("anthropicOn()") && aura.includes("spentToday"), true);
+  eq("aura: asks who first, then checks the key and the daily limit", aura.indexOf("api.ui.me.whoAmI") < aura.indexOf("aiOn()") && aura.includes("spentToday"), true);
   eq("aura: every call is written to the ledger", aura.includes("internal.ui.auraLedger.record"), true);
   eq("aura: a hard time limit", /TIMEOUT_MS = 20_000/.test(aura), true);
   eq("aura: writes nothing but the ledger", /runMutation\((?!internal\.ui\.auraLedger\.record)/.test(aura), false);
@@ -408,7 +408,7 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   const fin = applyChange(day, { op: "set_finish", atMin: 1320 }, 1020, now);
   eq("apply: a later finish", "refused" in fin ? fin : fin.finishMin, 1320);
   const talkSrc = read("convex/ui/planTalk.ts");
-  eq("talk: rules first, the model only when they cannot read it", talkSrc.indexOf("readChange(") < talkSrc.indexOf("getAnthropicClient("), true);
+  eq("talk: rules first, the model only when they cannot read it", talkSrc.indexOf("readChange(") < talkSrc.indexOf("getAuraClient("), true);
   eq("talk: the model's answer is checked (known op, real key)", talkSrc.includes("checked(jsonIn("), true);
   eq("talk: every model call goes in the ledger with the day limit", talkSrc.includes("internal.ui.auraLedger.record") && talkSrc.includes("AI_DAY_LIMIT_USD"), true);
 
@@ -557,7 +557,7 @@ eq("access: only a TA is offered openings to ask for", acc.includes('["ta", "ta_
   eq("personIn: a first name only one has", personIn("what did Nimal do", ppl), ppl[1]);
   eq("personIn: nobody named", personIn("what is stuck", ppl), null);
   const ask = read("convex/ui/adminAsk.ts");
-  eq("adminAsk: admin only, before any AI call", ask.indexOf('me.role !== "admin"') > 0 && ask.indexOf('me.role !== "admin"') < ask.indexOf("getAnthropicClient(TIMEOUT_MS)"), true);
+  eq("adminAsk: admin only, before any AI call", ask.indexOf('me.role !== "admin"') > 0 && ask.indexOf('me.role !== "admin"') < ask.indexOf("getAuraClient(TIMEOUT_MS)"), true);
   eq("adminAsk: writes only its own ledger row", (ask.match(/runMutation\(/g) ?? []).length === 1 && ask.includes("internal.ui.auraLedger.record"), true);
 }
 
