@@ -458,14 +458,14 @@ export default function RefereeCallsView() {
         </p>
       </div>
       {gate && today && (
-        <WorkdayBlocked what="log referee calls" className="mt-3" />
+        <WorkdayBlocked what="log profile feedback" className="mt-3" />
       )}
 
       <div
         ref={grid}
         tabIndex={0}
         role="grid"
-        aria-label={`Referee calls, ${LOCATIONS.find((x) => x.id === loc)?.name ?? ""}, ${DAYS.find((d) => d.value === day)?.label}`}
+        aria-label={`Profile feedback, ${LOCATIONS.find((x) => x.id === loc)?.name ?? ""}, ${DAYS.find((d) => d.value === day)?.label}`}
         aria-readonly={!canEdit}
         onKeyDown={onGridKey}
         className="mt-[max(1.4rem,12px)] min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-surface outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
@@ -500,7 +500,7 @@ export default function RefereeCallsView() {
                   colSpan={COLS.length + 3}
                   className="px-4 py-10 text-center text-small text-ink-3"
                 >
-                  No referee calls were logged for this day
+                  No profile feedback was logged for this day
                 </td>
               </tr>
             )}
