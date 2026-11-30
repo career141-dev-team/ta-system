@@ -230,6 +230,7 @@ export const door = {
   placements: makeFunctionReference<"query">("ui/placements:status"),
   setTarget: makeFunctionReference<"mutation">("ui/placements:setTarget"),
   track: makeFunctionReference<"query">("ui/track:report"),
+  feedbackNumbers: makeFunctionReference<"query">("ui/feedbackNumbers:month"),
   followUpChat: makeFunctionReference<"query">("ui/followUp:chat"),
   followUpAct: makeFunctionReference<"mutation">("ui/followUp:act"),
   accessAvailable: makeFunctionReference<"query">("ui/access:available"),

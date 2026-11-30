@@ -6,6 +6,7 @@ import { DUR, EASE, MOTION, gsap, useSwap } from "@/lib/gsap";
 import { personOf, useRole, useSignedInPerson } from "@/lib/role";
 import { door, queryOnce, useLive } from "@/lib/backend";
 import Count from "../Count";
+import FeedbackNumbers from "./FeedbackNumbers";
 import { CardsSkeleton } from "../Skeleton";
 import { useLiftMenu } from "../openings/[id]/liftMenu";
 import {
@@ -57,8 +58,20 @@ export default function TaTrackView() {
   // (owner 14 Nov 2026: TA Track was missing from a TA's top bar). Follows "View as".
   const role = useRole();
   useSignedInPerson(); // the signed-in name, when it arrives
+  const live = useLive();
   if (!ready) return <CardsSkeleton />;
-  return <Track key={role} viewAll={role === "Lead" || role === "Admin" || role === "Director"} me={personOf(role).name.split(" ")[0]} />;
+  const viewAll = role === "Lead" || role === "Admin" || role === "Director";
+  // Signed in, the tracker's report is for leads only; a TA gets their own feedback numbers (30 Nov).
+  if (live && !viewAll)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col px-[max(1rem,10px)] pb-[max(1rem,10px)] pt-[max(2.25rem,22px)] max-md:pt-6">
+        <h1 className="px-1 text-h1 font-light text-ink">TA Track</h1>
+        <div className="mt-[max(1rem,10px)] min-h-0 flex-1 overflow-y-auto px-1 pb-2">
+          <FeedbackNumbers key={role} title="My feedback numbers" />
+        </div>
+      </div>
+    );
+  return <Track key={role} viewAll={viewAll} me={personOf(role).name.split(" ")[0]} />;
 }
 
 /** Signed in (R3, 21 Nov 2026): ui/track:report for the dates on screen plus this week,
@@ -534,6 +547,8 @@ function OneView({ ta, dates, range, now, live }: { ta: Ta; dates: string[]; ran
         </Card>
         <Tracking ta={ta} now={now} />
       </div>
+
+      <FeedbackNumbers key={ta.id} userId={live ? ta.id : undefined} />
     </div>
   );
 }

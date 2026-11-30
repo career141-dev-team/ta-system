@@ -68,6 +68,8 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/placements:setTarget",
   // TA Track for the new UI (21 Nov, R3): admins and TA leads only, read only.
   "ui/track:report",
+  // Profile Feedback numbers (30 Nov): own numbers, or any TA's for a lead; read only.
+  "ui/feedbackNumbers:month",
   "ui/followUp:chat",
   "ui/followUp:act",
   // The opening page rings (21 Nov, R5): the old Overview targets, read only.
