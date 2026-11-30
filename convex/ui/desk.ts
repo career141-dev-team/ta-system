@@ -57,6 +57,13 @@ export const desk = query({
           ctx.db.query("jobPosts").withIndex("by_opening", (q) => q.eq("openingId", jobId)).take(50),
           ctx.db.query("strategyAssignments").withIndex("by_opening", (q) => q.eq("openingId", jobId)).take(200),
         ]);
+        // This person's strategies on the job, with the list's own words on how to do each
+        // one (30 Nov 2026, owner: "what strategies I got and how to work them").
+        const myRows = strategyRows
+          .filter((r) => !r.notApplicable && !r.submittedAt)
+          .filter((r) => r.doneBy.some((d) => (d as string) === me) || (r.acknowledgements ?? []).some((a) => (a.taId as string) === me))
+          .slice(0, 10);
+        const defs = await Promise.all(myRows.map((r) => ctx.db.get(r.strategyId)));
         const tier = (j.priorityTier ?? "") as keyof typeof PRIORITY_TARGET;
         const nations = j.targetNationalities ?? [];
         return {
@@ -76,11 +83,13 @@ export const desk = query({
           director: Math.min(director.length, 50),
           jdApproved: j.jdStatus === "approved",
           linkedinLive: posts.some((p) => p.status === "live" && /linkedin/i.test(p.channel)),
-          strategies: strategyRows
-            .filter((r) => !r.notApplicable && !r.submittedAt)
-            .filter((r) => r.doneBy.some((d) => (d as string) === me) || (r.acknowledgements ?? []).some((a) => (a.taId as string) === me))
-            .slice(0, 10)
-            .map((r) => ({ name: r.strategyName, waiting: (r.acknowledgements ?? []).some((a) => (a.taId as string) === me && a.acceptedAt === null) })),
+          strategies: myRows.map((r, i) => ({
+            name: r.strategyName,
+            waiting: (r.acknowledgements ?? []).some((a) => (a.taId as string) === me && a.acceptedAt === null),
+            due: r.assignedAt ?? null,
+            done: !!r.doneAt,
+            how: (defs[i]?.description ?? "").trim().slice(0, 240) || null,
+          })),
         };
       }),
     );

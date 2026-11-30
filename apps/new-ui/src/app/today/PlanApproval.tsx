@@ -203,6 +203,14 @@ export default function PlanApproval({ plan, positions }: { plan: Plan; position
 }
 
 /** The approved plan: tick, skip with a reason, close the day. */
+/** Today's approved plan on its own (30 Nov 2026, owner: back on Today the plan was
+ *  gone and AURA asked to plan the day again) - shown when no chat card carries it. */
+export function TodaysPlan() {
+  const { plan: day, loading } = useDayPlan();
+  if (loading || !day || day.state === "draft") return null;
+  return <DayPlanCard />;
+}
+
 function DayPlanCard() {
   const { live, plan: day, setTask, close, snooze } = useDayPlan();
   const [skipping, setSkipping] = useState<string | null>(null);

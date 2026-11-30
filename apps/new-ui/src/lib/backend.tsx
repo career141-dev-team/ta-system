@@ -377,7 +377,8 @@ export type DoorDeskPosition = {
   id: string; title: string; client: string; priority: string | null; day: number; target: number | null;
   skills: string[]; years: [number, number | null]; salary: string | null; where: string; hiring: string | null;
   pipeline: number; cvsToday: number; director: number; jdApproved: boolean; linkedinLive: boolean;
-  strategies: { name: string; waiting: boolean }[];
+  /** due = the day the lead set (ms) or null; how = the strategy list's description. */
+  strategies: { name: string; waiting: boolean; due?: number | null; done?: boolean; how?: string | null }[];
 };
 /** AURA's reply on Today (ui/aura:askToday). `where` is a position id on the desk. */
 export type AuraReply =
