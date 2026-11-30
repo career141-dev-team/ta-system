@@ -25,10 +25,10 @@ import { can } from "@/lib/auth";
 import { chipAgent, chipReadLine, chipScore, chipSearch, genderAsked, genderByName, limitAsked, type ChipHit } from "@/lib/chipSearchClient";
 import { booleanScore, booleanTerms } from "@/lib/booleanScore";
 import { cachedEngineSearch, deskCriteria, engineSearch, incompleteProblem, quickEngineSearch, type EngineSearch } from "@/lib/engineSearch";
-import { conversationText, describe, parseBoolean, parseConversation } from "@/lib/query";
+import { conversationText, describe, parseBoolean, parseConversation, parseQuery } from "@/lib/query";
 import { keywordRetrieve } from "@/lib/retrieve";
 import { currentUser } from "@/lib/session";
-import { personOf, asNear, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
+import { countFits, searchStart, personOf, asNear, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
 import { uiCors } from "@/lib/uiCors";
 import { safeErrorMessage } from "@/lib/userError";
 
@@ -91,7 +91,15 @@ export async function POST(req: NextRequest) {
     !!(realName(c.fullName) || c.email?.trim() || c.phone?.trim());
   // A project's guidelines (28 Nov 2026, like ChatGPT Projects) are read as the first thing said in
   // the chat, so every search in the project keeps them; the TA's own later words still win.
-  const said = guide ? `${guide}\n${q}` : q;
+  // A new job in the chat starts a new search for the word-reading searches below (the smart search reads
+  // the whole chat and decides itself).
+  const vocab = repo.vocabulary();
+  const all = q.split("\n");
+  // "doctors" must find the title "Doctor": the message is read as typed and with plurals made single.
+  const titlesOf = (s: string) => [...new Set([...parseQuery(s, vocab).criteria.titles, ...parseQuery(s.replace(/([a-z]{3,})s/gi, "$1"), vocab).criteria.titles])];
+  const from = searchStart(all, titlesOf);
+  const current = all.slice(from).join("\n");
+  const said = guide ? `${guide}\n${current}` : current;
   const want = genderAsked(said);
   const edu = educationAsked(said);
   const askedLimit = limitAsked(said, ROWS);
@@ -168,7 +176,7 @@ export async function POST(req: NextRequest) {
           total: askedLimit || edu ? rows.length : Math.max(rows.length, agentAns.total),
           rows: await withCvs(rows),
           read: agentAns.read || null,
-          reply: agentAns.reply ? plain(agentAns.reply) : null,
+          reply: agentAns.reply ? countFits(plain(agentAns.reply), rows.length) : null,
           trail: agentAns.trail?.length ? agentAns.trail.slice(0, 12) : undefined,
           chips: [],
           refining: false,
@@ -203,7 +211,7 @@ export async function POST(req: NextRequest) {
         return byName ? { ids: [...sure, ...maybe], genders } : null;
       }
     : undefined;
-  const chip = await chipSearch(turns, narrow);
+  const chip = await chipSearch(turns.slice(turns.length - (all.length - from)), narrow);
   if (chip && (chip.hits.length || chip.near?.length)) {
     try {
       const pool = chip.hits.slice(0, ROWS * 3);
@@ -249,7 +257,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const criteria = parseConversation(said, repo.vocabulary()).criteria;
+  const criteria = parseConversation(said, vocab).criteria;
   if (criteria.availability !== "any") await primeStore({ allApplications: true });
   let engine: EngineSearch | null = cachedEngineSearch(said, criteria, ENGINE_LIMIT);
   let refining = false;
