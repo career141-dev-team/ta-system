@@ -58,6 +58,8 @@ type Scoop = {
   mine?: boolean;
   /** Another TA shortlisted this person first (the collision lock): their first name. */
   lockedBy?: string;
+  /** That claim also shuts me out of contact (TA, TA Support; leads and admins act past it). */
+  claimLocked?: boolean;
 };
 
 const SCOOPS: Scoop[] = [
@@ -155,7 +157,7 @@ type DoorStatus = Answer<{ uploads: { id: string; state: "reading" | "done" | "h
 type DoorScoops = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null; claimLocked?: boolean }[];
 }>;
 const first = (n?: string) => n?.split(" ")[0];
 const dayWords = (t: number) => {
@@ -198,6 +200,7 @@ export default function ScoopsView() {
           linkedin: p.linkedinUrl ?? undefined, phone: p.phone ?? undefined, email: p.email ?? undefined,
           mine: !!p.ownerId && p.ownerId === real.me,
           lockedBy: p.ownerId && p.ownerId !== real.me ? first(real.names[p.ownerId]) ?? "another TA" : undefined,
+          claimLocked: p.claimLocked,
         })),
       );
   }
@@ -757,7 +760,8 @@ export default function ScoopsView() {
             <div
               data-scoop-top
               className={
-                "mt-[max(1.8rem,12px)] flex flex-wrap items-center gap-x-[max(1.2rem,10px)] gap-y-3 rounded-md border-[1.5px] border-dashed px-[max(2rem,12px)] py-[max(1.9rem,12px)] transition-colors " +
+                // z-25: the "Sent by" menu opens over the filter row (z-20), under the header's menu (z-30).
+                "relative z-25 mt-[max(1.8rem,12px)] flex flex-wrap items-center gap-x-[max(1.2rem,10px)] gap-y-3 rounded-md border-[1.5px] border-dashed px-[max(2rem,12px)] py-[max(1.9rem,12px)] transition-colors " +
                 (dragging ? "border-solid border-brand-leaf bg-brand-soft" : "border-brand bg-brand-tint")
               }
             >
@@ -1105,8 +1109,8 @@ export default function ScoopsView() {
                     <div className="ml-auto flex min-w-0 items-center gap-[max(1rem,10px)]">
                       {/* Another TA got there first: the TA System's collision lock (4.2). */}
                       {current.lockedBy && (
-                        <p className="min-w-0 truncate text-[max(0.8625rem,12.5px)] text-ink-2" title={`Shortlisted by ${current.lockedBy}. You cannot contact.`}>
-                          Shortlisted by <b className="font-semibold text-ink">{current.lockedBy}</b>. You cannot contact.
+                        <p className="min-w-0 truncate text-[max(0.8625rem,12.5px)] text-ink-2" title={`Shortlisted by ${current.lockedBy}.${current.claimLocked ? " You cannot contact." : ""}`}>
+                          Shortlisted by <b className="font-semibold text-ink">{current.lockedBy}</b>.{current.claimLocked && " You cannot contact."}
                         </p>
                       )}
                       {current.mine ? (

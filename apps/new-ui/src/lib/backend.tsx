@@ -273,6 +273,8 @@ export const door = {
   // The home chats and the Strategy plan chat, where their word rules stop (D11 item 5).
   homeAsk: makeFunctionReference<"action">("ui/homeAsk:home"),
   planAsk: makeFunctionReference<"action">("ui/homeAsk:plan"),
+  // Voice typing: punctuation and grammar once the mic is stopped (30 Nov).
+  tidyDictation: makeFunctionReference<"action">("ui/dictation:tidy"),
   // The lead's AURA home (19 Nov): every TA's day, decisions and open roles.
   leadDesk: makeFunctionReference<"query">("ui/lead:desk"),
   adminHome: makeFunctionReference<"query">("ui/adminHome:today"),

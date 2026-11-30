@@ -139,7 +139,7 @@ export default function DatabaseCvsView() {
   const panelEl = useRef<HTMLElement>(null);
   // The AURA bar: what is typed, and the words the list is narrowed by.
   const [ask, setAsk] = useState("");
-  const mic = useSpeech((t) => setAsk((x) => (x ? x + " " : "") + t));
+  const mic = useSpeech(ask, setAsk);
   const [asked, setAsked] = useState("");
   const [ranAgo, setRanAgo] = useState("4 min ago");
   const [toast, setToast] = useState<{ bold?: string; rest: string; warn?: boolean; n: number } | null>(null);
