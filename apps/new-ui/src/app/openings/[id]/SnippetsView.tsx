@@ -698,17 +698,61 @@ export default function SnippetsView() {
   // "+ Add your mobile" (meeting 26 Nov 2026): signed in with no mobile on record the card
   // has none; it is saved once on your own record (ui/me:setPhone) and every snippet has it.
   const savePhone = useDoorMutation(door.setPhone);
-  const [phoneBox, setPhoneBox] = useState<string | null>(null);
-  const [phoneBusy, setPhoneBusy] = useState(false);
-  const addPhone = async () => {
-    if (phoneBox === null || phoneBusy) return;
-    setPhoneBusy(true);
-    const r = ((await (savePhone({ phone: phoneBox }) as Promise<{ ok: boolean; message: string; phone?: string }>).catch(() => undefined)) ?? { ok: false, message: "Could not save it. Try again." });
-    setPhoneBusy(false);
-    if (!r.ok) return say(r.message, undefined, true);
+  /** Signed in, a mobile typed on the card or said in the chat is kept on your own record. */
+  const keepPhone = async (phone: string): Promise<boolean> => {
+    if (!live) {
+      setS((x) => ({ ...x, phone }));
+      return true;
+    }
+    const r = ((await (savePhone({ phone }) as Promise<{ ok: boolean; message: string; phone?: string }>).catch(() => undefined)) ?? { ok: false, message: "Could not save it. Try again." });
+    if (!r.ok) {
+      say(r.message, undefined, true);
+      return false;
+    }
     setS((x) => ({ ...x, phone: r.phone }));
-    setPhoneBox(null);
     say(r.message);
+    return true;
+  };
+
+  // Every detail can be typed straight on the card, as well as changed through the chat
+  // (owner, 30 Nov 2026: "all details go through the chat, and edit manually also"):
+  // double-click a part to type, Enter (Ctrl+Enter in a box of lines) keeps it, Esc undoes.
+  const [editing, setEditing] = useState<{ k: Part; v: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const valueOf = (k: Part): string =>
+    k === "title" ? `${s.line1}\n${s.line2}`
+    : k === "sector" ? s.sector
+    : k === "requirements" ? s.bullets.join("\n")
+    : k === "email" ? who.email
+    : k === "phone" ? who.phone
+    : FACT_AT[k] !== undefined ? s.facts[FACT_AT[k]!]
+    : "";
+  const lines = (k: Part) => k === "title" || k === "requirements";
+  const keepEdit = async () => {
+    if (!editing || saving) return;
+    const { k } = editing;
+    const v = editing.v.trim();
+    if (v === valueOf(k).trim()) return setEditing(null);
+    if (k === "phone") {
+      if (!v) return setEditing(null);
+      setSaving(true);
+      const ok = await keepPhone(v);
+      setSaving(false);
+      if (ok) setEditing(null);
+      return;
+    }
+    setS((x) => {
+      if (k === "title") {
+        const [a = "", ...rest] = v.split("\n");
+        return { ...x, line1: a.trim(), line2: rest.join(" ").trim() };
+      }
+      if (k === "sector") return { ...x, sector: v };
+      if (k === "requirements") return { ...x, bullets: v.split("\n").map((l) => l.replace(/^[•\-*]\s*/, "").trim()).filter(Boolean) };
+      if (k === "email") return { ...x, email: v.slice(0, 60) };
+      const i = FACT_AT[k];
+      return i === undefined ? x : { ...x, facts: x.facts.map((f, j) => (j === i ? v.slice(0, 60) : f)) };
+    });
+    setEditing(null);
   };
 
   useEffect(() => {
@@ -786,8 +830,22 @@ export default function SnippetsView() {
   const send = (text: string) => {
     // Rewording in general goes to the real refine; colour, font, size and picked-part edits stay instant.
     if (live && /\b(polish|refine|punch(y|ier)?|improve|reword|rewrite|better wording|fix (the )?(spelling|wording|typos?))\b/i.test(text)) return void polish(text);
+    // "My mobile is +94 77 123 4567" (or "phone number to ...") needs no picked part: it
+    // goes on the card and, signed in, on your own record for every snippet.
+    const said = /\b(?:mobile|phone|number)\b[^\d+]*(\+?\d[\d\s()-]{7,}\d)/i.exec(text)?.[1];
+    if (said && (!sel.length || sel.includes("phone"))) {
+      setMsgs((m) => [...m, { who: "you", text, tags: sel.length ? sel : undefined }, { who: "aura", text: live ? "Saving your mobile to your record…" : `Mobile set to ${said}.` }]);
+      void keepPhone(said.trim());
+      return;
+    }
     const { patch, reply } = ask(text, s, sel);
     if (patch.body === BIGGER || patch.body === SMALLER) patch.body = Math.min(40, Math.max(16, s.body + (patch.body === BIGGER ? 2 : -2)));
+    // A phone reworded through the chat is kept on your record too, once it passes the check.
+    if (live && patch.phone) {
+      const phone = patch.phone;
+      delete patch.phone;
+      void keepPhone(phone);
+    }
     setS((x) => ({ ...x, ...patch }));
     setMsgs((m) => [...m, { who: "you", text, tags: sel.length ? sel : undefined }, { who: "aura", text: reply }]);
   };
@@ -867,12 +925,13 @@ export default function SnippetsView() {
               type="button"
               aria-pressed={sel.includes(p.key)}
               aria-label={`${sel.includes(p.key) ? "Let go of" : "Pick"} ${p.name} to change it; drag or use the arrow keys to move it`}
-              title={`/${p.key} - click to change ${p.name} with AURA, drag to move it`}
+              title={`/${p.key} - click to change ${p.name} with AURA, double-click to type it, drag to move it`}
               onClick={() => {
                 // The click that ends a drag is not a pick.
                 if (dragged.current) return void (dragged.current = false);
                 toggle(p.key);
               }}
+              onDoubleClick={() => setEditing({ k: p.key, v: valueOf(p.key) })}
               onPointerDown={(e) => startDrag(MOVE_OF[p.key]!, e)}
               onPointerMove={onDrag}
               onPointerUp={endDrag}
@@ -927,37 +986,48 @@ export default function SnippetsView() {
             </div>
           )}
           {/* No mobile on record (signed in): ask for it right where it belongs. Not in the PNG. */}
-          {live && !who.phone && foot.email && (() => {
+          {live && !who.phone && foot.email && editing?.k !== "phone" && (() => {
             const b = placed("contact", [foot.email[0] + foot.email[1] + 14, 618, 1, 1]);
             return (
-              <div style={{ left: `${Math.min((b[0] / 660) * 100, 62)}%`, top: `${(b[1] / 660) * 100}%` }} className="absolute z-10 flex items-center gap-1.5">
-                {phoneBox === null ? (
-                  <button type="button" onClick={() => setPhoneBox("")} className="rounded-full bg-surface px-3 py-1 text-caption font-medium text-brand-strong shadow-float hover:bg-brand-tint">
-                    + Add your mobile
-                  </button>
-                ) : (
-                  <form
-                    className="flex items-center gap-1 rounded-full bg-surface p-1 shadow-float"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void addPhone();
-                    }}
-                  >
-                    <input
-                      autoFocus
-                      value={phoneBox}
-                      onChange={(e) => setPhoneBox(e.target.value)}
-                      onKeyDown={(e) => e.key === "Escape" && setPhoneBox(null)}
-                      inputMode="tel"
-                      placeholder="+94 77 123 4567"
-                      aria-label="Your mobile number"
-                      className="w-[max(9rem,120px)] bg-transparent px-2 text-caption text-ink outline-none placeholder:text-ink-3"
-                    />
-                    <button type="submit" disabled={phoneBusy || !phoneBox.trim()} className="rounded-full bg-brand px-3 py-1 text-caption font-medium text-white hover:bg-brand-strong disabled:opacity-50">
-                      {phoneBusy ? "Saving…" : "Save"}
-                    </button>
-                  </form>
-                )}
+              <button
+                type="button"
+                onClick={() => setEditing({ k: "phone", v: "" })}
+                style={{ left: `${Math.min((b[0] / 660) * 100, 62)}%`, top: `${(b[1] / 660) * 100}%` }}
+                className="absolute z-10 rounded-full bg-surface px-3 py-1 text-caption font-medium text-brand-strong shadow-float hover:bg-brand-tint"
+              >
+                + Add your mobile
+              </button>
+            );
+          })()}
+          {/* Typing straight on the card: the box sits over the part being changed. Not in the PNG. */}
+          {editing && (() => {
+            const p = PARTS.find((x) => x.key === editing.k)!;
+            const at = editing.k === "email" ? foot.email : editing.k === "phone" ? foot.phone : undefined;
+            const raw = at ? [at[0] - 6, p.box[1], Math.max(at[1] + 12, 160), p.box[3]] : editing.k === "phone" && foot.email ? [foot.email[0] + foot.email[1] + 14, 618, 170, 30] : p.box;
+            const b = placed(MOVE_OF[editing.k]!, raw);
+            const many = lines(editing.k);
+            const box = {
+              value: editing.v,
+              autoFocus: true,
+              "aria-label": `Type ${p.name}`,
+              onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setEditing({ k: editing.k, v: e.target.value }),
+              onBlur: () => void keepEdit(),
+              onKeyDown: (e: React.KeyboardEvent) => {
+                e.stopPropagation();
+                if (e.key === "Escape") return setEditing(null);
+                if (e.key === "Enter" && (!many || e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  void keepEdit();
+                }
+              },
+              className: "size-full resize-none rounded-sm bg-surface px-2 py-1 text-small text-ink shadow-float outline-none ring-2 ring-brand",
+            };
+            return (
+              <div style={pct([b[0], b[1], b[2], many ? Math.max(b[3], 80) : Math.max(b[3], 30)])} className="absolute z-30">
+                {many ? <textarea {...box} placeholder={editing.k === "title" ? "First line, then the second line below it" : "One point per line"} /> : <input {...box} inputMode={editing.k === "phone" ? "tel" : undefined} placeholder={editing.k === "phone" ? "+94 77 123 4567" : undefined} />}
+                <span className="pointer-events-none absolute -bottom-5 left-0 whitespace-nowrap text-caption text-ink-3">
+                  {saving ? "Saving…" : many ? "Ctrl+Enter keeps it · Esc undoes" : "Enter keeps it · Esc undoes"}
+                </span>
               </div>
             );
           })()}
