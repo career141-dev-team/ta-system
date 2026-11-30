@@ -15,6 +15,7 @@ import { petSay } from "@/lib/pet";
 import { DUR, EASE, gsap } from "@/lib/gsap";
 import { short, type DayPosition, type Plan, type Step } from "./plan";
 import { askForPopups } from "../PlanReminders";
+import MicButton from "../MicButton";
 
 type TaskState = "planned" | "doing" | "done" | "skipped" | "carried";
 type Task = { key: string; title: string; kind: string; jobId: string | null; startMin: number; minutes: number; priority: string; state: TaskState; reason: string | null; doneBy?: "system" | "ta" | null };
@@ -385,6 +386,7 @@ function TalkBox({ live }: { live: boolean }) {
           maxLength={500}
           className="min-w-0 flex-1 bg-transparent py-1.5 text-[max(0.9375rem,13px)] text-ink outline-none placeholder:text-ink-3"
         />
+        <MicButton value={text} onChange={setText} max={500} />
         <button type="submit" disabled={busy || !text.trim()} className="rounded-full bg-ink px-3.5 py-1.5 text-[max(0.8125rem,11.5px)] font-medium text-white transition-opacity disabled:opacity-40">
           {busy ? "Changing…" : "Change"}
         </button>

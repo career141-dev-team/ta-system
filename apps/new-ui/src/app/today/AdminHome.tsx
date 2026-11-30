@@ -17,6 +17,7 @@ import { useMe, useSignedInPerson } from "@/lib/role";
 import AuraHome from "./AuraHome";
 import Home from "./Homes";
 import { SAMPLE_DESK, SUGGEST, type TaToday } from "./homeAnswers";
+import MicButton from "../MicButton";
 
 type Activity = { at: number; who: string; what: string; where?: string; kind: "day" | "email" | "move" };
 type Attention = { key: string; tone: "danger" | "warn"; count: number; title: string; detail: string; who?: string[] };
@@ -228,6 +229,7 @@ function AuraBar({ onAsk }: { onAsk: (q: string) => void }) {
           <Image src="/aura-mark.png" alt="AURA" width={56} height={56} className="size-full" />
         </span>
         <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Ask AURA about the team, a TA or a role" aria-label="Ask AURA" className="min-w-0 flex-1 bg-transparent text-body text-ink outline-none placeholder:text-ink-3" />
+        <MicButton value={draft} onChange={setDraft} />
         <button type="submit" aria-label="Ask" disabled={!draft.trim()} className="flex size-[max(2.5rem,30px)] shrink-0 items-center justify-center rounded-full bg-brand text-white transition-opacity disabled:opacity-40">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="size-[45%]">
             <path d="M12 19V5m0 0-6 6m6-6 6 6" />

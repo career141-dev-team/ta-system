@@ -25,6 +25,7 @@ import { petGreeting, type GreetPlan } from "@/lib/petDay";
 import { AskReply, useAsk } from "./AskAura";
 import { Veil } from "./TopMenus";
 import { Toggle } from "./strategy/ui";
+import MicButton from "./MicButton";
 
 const W = 120; // shown frame size = 0.625 of 192x208 (owner 19 Nov: slightly bigger)
 const H = 130;
@@ -260,6 +261,7 @@ function Ask({ onClose }: { onClose: () => void }) {
       <p className="mb-2 px-1 text-caption font-medium text-ink-3">Ask AURA</p>
       <span className="flex items-center gap-2 rounded-full bg-surface-2 py-1 pl-4 pr-1 focus-within:ring-2 focus-within:ring-brand/30">
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask about your day, find people, open a screen" aria-label="Ask AURA" className="min-w-0 flex-1 bg-transparent py-1.5 text-small text-ink outline-none placeholder:text-ink-3" />
+        <MicButton value={q} onChange={setQ} />
         <button type="submit" aria-label="Ask" disabled={!q.trim()} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-white transition-opacity disabled:opacity-30">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="size-4">
             <path d="M12 19V5m0 0-6 6m6-6 6 6" />

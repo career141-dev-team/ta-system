@@ -7,6 +7,7 @@
 // bar is a round button that opens the same box under it.
 import { useEffect, useRef, useState } from "react";
 import { AskReply, useAsk } from "./AskAura";
+import MicButton from "./MicButton";
 
 function SearchIcon({ className }: { className: string }) {
   return (
@@ -90,6 +91,7 @@ export default function AskBar({ circle }: { circle: string }) {
         aria-label="Search or ask AURA"
         className="min-w-0 flex-1 text-ellipsis bg-transparent text-nav text-ink outline-none placeholder:text-ink-2"
       />
+      <MicButton value={q} onChange={setQ} />
       {wide && (
         <button
           type="button"
