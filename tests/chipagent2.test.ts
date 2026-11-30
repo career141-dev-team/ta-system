@@ -243,6 +243,17 @@ console.log("a question about one person shows only that person (owner 30 Nov)")
   ok("the search before is kept for the next message", r?.last?.sql === EASTERN_F);
 }
 
+console.log("people written into the reply go to the list, and leave the reply (live, 30 Nov)");
+{
+  const m = scripted([
+    () => ({ content: [tool("query", { sql: "select id from people where province='Eastern'" })] }),
+    () => ({ content: [tool("finish", { reply: "Nobody meets everything.\nThe closest:\n1. Accountant (id: ampara-f) - Ampara\n2. Accountant (id: katt-m) - Kattankudy", searched: "x", final_sql: "select id from people where 1=0", candidates: [] })] }),
+  ]);
+  const r = await createQueryAgent(cards, direct, "", m.call)({ turns: ["eastern women, top 10"], limit: 10, wantGender: "female" });
+  ok("the woman named by id is listed, the man is not", r?.candidates.map((c) => c.id).join() === "ampara-f", JSON.stringify(r?.candidates));
+  ok("the id lines leave the reply", !!r && !/id:|ampara-f|katt-m/.test(r.reply) && /Nobody meets everything/.test(r.reply), r?.reply);
+}
+
 console.log("the chat: what it searched, and the search before");
 {
   const m = scripted([

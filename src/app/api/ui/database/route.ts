@@ -28,7 +28,7 @@ import { cachedEngineSearch, deskCriteria, engineSearch, incompleteProblem, quic
 import { conversationText, describe, parseBoolean, parseConversation, parseQuery } from "@/lib/query";
 import { keywordRetrieve } from "@/lib/retrieve";
 import { currentUser } from "@/lib/session";
-import { searchStart, personOf, asNear, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
+import { countFits, searchStart, personOf, asNear, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
 import { uiCors } from "@/lib/uiCors";
 import { safeErrorMessage } from "@/lib/userError";
 
@@ -176,7 +176,7 @@ export async function POST(req: NextRequest) {
           total: askedLimit || edu ? rows.length : Math.max(rows.length, agentAns.total),
           rows: await withCvs(rows),
           read: agentAns.read || null,
-          reply: agentAns.reply ? plain(agentAns.reply) : null,
+          reply: agentAns.reply ? countFits(plain(agentAns.reply), rows.length) : null,
           trail: agentAns.trail?.length ? agentAns.trail.slice(0, 12) : undefined,
           chips: [],
           refining: false,

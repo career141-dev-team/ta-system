@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Candidate } from "../src/data/types";
-import { MAX_TURNS, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf, searchStart } from "../src/lib/uiDatabase";
+import { MAX_TURNS, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf, searchStart, countFits } from "../src/lib/uiDatabase";
 
 let n = 0;
 const ok = (l: string, f: () => void) => { f(); n++; console.log(`  ok   ${l}`); };
@@ -57,6 +57,13 @@ ok("a new job in the chat starts a new search; a change without a job keeps the 
   assert.equal(searchStart(["head of finance", "doctors", "in Kandy"], titles), 1);
   assert.equal(searchStart(["head of finance", "doctors", "head of finance again"], titles), 2);
   assert.ok(route.includes("searchStart(all,"), "the route uses it");
+});
+
+ok("the first line never promises more people than the list shows", () => {
+  assert.equal(countFits("Here are the top 10 IT Directors.\n- x", 6), "Here are the top 6 IT Directors.\n- x");
+  assert.equal(countFits("15 accountants in Jaffna.", 13), "13 accountants in Jaffna.");
+  assert.equal(countFits("Only 1 meets everything.", 3), "Only 1 meets everything.");
+  assert.equal(countFits("Top 10.", 0), "Top 10.");
 });
 
 ok("CV buttons follow what really opens, and stay as they were when that cannot be asked", () => {

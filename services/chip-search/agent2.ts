@@ -316,11 +316,42 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
           const fit = Number.isFinite(Number(r.fit)) ? Math.max(1, Math.min(NEAR_FIT, Math.round(Number(r.fit)))) : 20;
           picked.push({ id, tier: "unconfirmed", fit, reason: String(r.reason ?? "").trim().slice(0, 180), gender });
         }
+        // 30 Nov 2026, live on DeepSeek: the model wrote people into its reply ("1. Head Of Finance (id: j97...)",
+        // "- Sivatharsan S - Accountant...") and handed few or none. People it names by id - and that a query or
+        // card read returned this turn - join the list as near matches (gender kept), and every reply line that
+        // names someone on the list goes: the list shows them.
+        let replyText = String(inp.reply ?? text ?? "");
+        const target = Math.min(SHOWN_MAX, input.limit ?? NEAR_FILL);
+        for (const id of replyText.match(/[A-Za-z0-9_-]{4,40}/g) ?? []) {
+          if (picked.length >= target || dedup.has(id) || !byId.has(id) || !seen.has(id) || !genderOk(id)) continue;
+          dedup.add(id);
+          picked.push({ id, tier: "unconfirmed", fit: Math.max(10, NEAR_FIT - picked.length), reason: "", gender: gWord(genders[id] ?? byId.get(id)?.gender) });
+        }
+        const shownNames: string[] = [];
+        if (picked.length) {
+          const a = await query(`select name from people where name is not null and id in (${picked.map((c) => `'${c.id.replace(/'/g, "''")}'`).join(",")})`, SHOWN_MAX);
+          if (a.ok) for (const r of a.rows) if (String(r[0] ?? "").trim().length > 3) shownNames.push(String(r[0]).trim().toLowerCase());
+        }
+        const listsSomeone = (line: string) => {
+          const l = line.toLowerCase();
+          return picked.some((c) => line.includes(c.id))
+            || (/^\s*([-•*]|\d+[.)])\s/.test(line) && shownNames.some((n) => l.includes(n)));
+        };
+        replyText = replyText.split("\n").filter((line) => !listsSomeone(line)).join("\n").replace(/\s*\(id: [A-Za-z0-9_-]+\)/g, "").replace(/\n{3,}/g, "\n\n");
+        // Every score the same (live: all 99): the tested scoring orders them and gives their real score.
+        const sure = picked.filter((c) => c.tier === "confirmed");
+        if (sure.length > 2 && sure.every((c) => c.fit === sure[0].fit) && extras.rank) {
+          try {
+            const r = await extras.rank(new Set(sure.map((c) => c.id)), input.turns.join(". "));
+            const real = new Map(r.hits.map((h) => [h.id, Math.max(40, Math.min(98, Math.round(h.score / 4)))]));
+            for (const c of sure) c.fit = real.get(c.id) ?? 40;
+          } catch { /* keep the model's order */ }
+        }
         // Confirmed people first, and inside each group the best score first (29 Nov 2026, live: the agent handed
         // its ten in the order it read them, 75, 75, 78, 82, 68 down the screen). Equal scores keep the agent's order.
         const byFit = (list: AgentCandidate[]) => list.map((c, i) => ({ c, i })).sort((a, b) => b.c.fit - a.c.fit || a.i - b.i).map((x) => x.c);
         const candidates = [...byFit(picked.filter((c) => c.tier === "confirmed")), ...byFit(picked.filter((c) => c.tier !== "confirmed"))].slice(0, input.limit ?? SHOWN_MAX);
-        const reply = String(inp.reply ?? text ?? "").replace(/\s*(Let me|I will|I'll|I need more time to) (show|list|share|pull up|read|check|verify|confirm|continue|look)[^.]*\.\s*$/i, "").trim();
+        const reply = replyText.replace(/\s*(Let me|I will|I'll|I need more time to) (show|list|share|pull up|read|check|verify|confirm|continue|look)[^.]*\.\s*$/i, "").trim();
         return {
           ok: true,
           reply: reply || (candidates.length ? `Found ${candidates.length} people.` : "Nobody in the database matches that."),
