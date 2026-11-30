@@ -53,12 +53,14 @@ How to work:
 - Before you answer with people, read their cards with read_people and judge each against the request. Leave out anyone who does not fit. When what was asked is in no column, search the CV text if the tables list it, and read the CV before you rely on a match.
 - A question that needs a number or a comparison, not a list, is answered in reply with no candidates.
 - Every query that lists people selects people.id: the people you show are given by their id, never by name.
-- The people themselves go in candidates - the screen draws that list, with names and CVs. reply is two or three sentences about the result, never the list of people over again.
+- The people themselves go in candidates - the screen draws that list, with names and CVs. Never list them in reply.
+- reply is short and easy to scan: one first line that answers (e.g. "12 IT Directors in Sri Lanka with 10+ years."), then at most 4 lines, each starting with "- ", for what matters (what is not on file, what you loosened, what you could not check). No paragraphs.
+- Asked about one person (their details, experience, CV, place...): answer only about that person - nothing about the other results - and give their id in about; the screen then shows only them. The first line is their name and current job, then one "- Label: value" line each for Place, Experience, Current, Before, Education, Qualifications, Skills, Languages - only what is on file, each line short.
 - has_email and has_phone that are null are not known yet: say nothing about email or phone then, never "none have one".
 - Finish with the finish tool. final_sql is one SELECT returning the id of every person who meets everything that was asked; only people it returns can be shown. searched says in plain words what you searched, for the recruiter to check.
 - A person named in a message: first see if the name matches one of the people on screen, and answer about that person from their card. Otherwise look the name up in people.name.
 - "People like <someone>" asks for others of the same kind: the same sort of work at a similar level. That person's own years and town describe them, they are not conditions - take a band of years around theirs (about three either side), prefer their town but do not require it, and use similar when you have it. Leave the person themself out of the list, and never answer that nobody matches their exact details.
-- Never mention SQL, tables or columns to the recruiter. Write the reply as one colleague to another, short, in plain text with no markdown.`;
+- Never mention SQL, tables or columns to the recruiter. Write the reply as one colleague to another, in plain text: no bold, no headings, only "- " lines.`;
 
 const TOOLS = [
   {
@@ -85,6 +87,7 @@ const TOOLS = [
           description: "Only when fewer than asked meet everything: the closest others from your queries or card reads, best first. fit under 40; reason says what they miss.",
           items: { type: "object", properties: { id: { type: "string" }, fit: { type: "number" }, reason: { type: "string" } }, required: ["id", "reason"] },
         },
+        about: { type: "string", description: "The id of the one person the newest message asks about, when it asks about one person. Then only they are shown." },
         candidates: {
           type: "array",
           description: `The people to show, best first, at most ${SHOWN_MAX}. Always given: an empty list only when the answer is a number or a comparison with no one to list.`,
@@ -187,6 +190,9 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
       const picked: AgentCandidate[] = [];
       const had = new Set<string>();
       const add = (id: string, fit: number) => {
+        // The gender asked for holds here too (30 Nov 2026: an unfinished female-only search listed two men).
+        const g = gWord(genders[id] ?? byId.get(id)?.gender);
+        if (input.wantGender && g && g !== input.wantGender) return;
         if (picked.length < (input.limit ?? SHOWN_MAX) && byId.has(id) && !had.has(id)) { had.add(id); picked.push({ id, tier: "confirmed", fit, reason: "", gender: gWord(genders[id] ?? byId.get(id)?.gender) }); }
       };
       if (lastPeople.length) for (const x of lastPeople) add(x.id, x.fit);
@@ -199,7 +205,7 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
       if (!picked.length) return null;
       return {
         ok: true,
-        reply: "I ran out of time before I finished checking. These are the closest people I had found so far - ask again to narrow them.",
+        reply: "These are the closest people I found.\n- I ran out of time before I finished checking them.\n- Ask again to narrow them down.",
         read: trail[trail.length - 1] ?? "",
         total: picked.length,
         candidates: picked,
@@ -249,6 +255,24 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
         const dedup = new Set<string>();
         const picked: AgentCandidate[] = [];
         const reply0 = String(inp.reply ?? text ?? "").trim();
+        // A question about one person (owner 30 Nov 2026: "Samith Daluwatta experience??" answered about him and
+        // the other results, with the whole list under it): only that person is shown, and the last search is
+        // kept for the next message.
+        const about = String(inp.about ?? "").trim();
+        if (about && byId.has(about) && seen.has(about)) {
+          return {
+            ok: true,
+            reply: reply0 || "Here is what we have on file.",
+            read: String(inp.searched ?? "").trim(),
+            total: 1,
+            candidates: [{ id: about, tier: "confirmed", fit: 99, reason: "", gender: gWord(genders[about] ?? byId.get(about)?.gender) }],
+            steps: step,
+            ms: Date.now() - t0,
+            agent: 2,
+            trail,
+            last: input.last ?? null,
+          };
+        }
         for (const item of Array.isArray(inp.candidates) ? inp.candidates : []) {
           const r = (item ?? {}) as Record<string, unknown>;
           const id = String(r.id ?? "").trim();
@@ -261,9 +285,15 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
         // 28 Nov 2026, the first live run: the agent filtered right but listed the people in its reply and
         // gave no candidates, so the screen was empty under "I found 52 accountants". When the final query
         // found people and none were handed over, the final query's own people are shown, in its order.
-        if (!picked.length) {
+        // The gender asked for is never loosened: someone recorded as the other gender never fills a list.
+        const genderOk = (id: string) => !input.wantGender || gWord(genders[id] ?? byId.get(id)?.gender) !== (input.wantGender === "female" ? "male" : "female");
+        // 30 Nov 2026, live on DeepSeek: the final query found 3 women and the reply said 3, but only one valid id
+        // was handed over, so one row showed. Whoever the final query found fills the list up to the number asked
+        // (all of them, up to 60, when nobody was handed over).
+        const fillTo = picked.length ? Math.min(SHOWN_MAX, input.limit ?? NEAR_FILL) : SHOWN_MAX;
+        if (picked.length < fillTo) {
           const add = (id: string, fit: number) => {
-            if (picked.length < SHOWN_MAX && byId.has(id) && !dedup.has(id)) { dedup.add(id); picked.push({ id, tier: "confirmed", fit, reason: "", gender: gWord(genders[id] ?? byId.get(id)?.gender) }); }
+            if (picked.length < fillTo && byId.has(id) && !dedup.has(id) && genderOk(id)) { dedup.add(id); picked.push({ id, tier: "confirmed", fit, reason: "", gender: gWord(genders[id] ?? byId.get(id)?.gender) }); }
           };
           if (allowed?.size) {
             // A list too long to hand over as it came: the tested scoring puts the best first (52 accountants
@@ -272,7 +302,7 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
               try { const r = await extras.rank(allowed, input.turns.join(". ")); r.hits.forEach((h, i) => add(h.id, Math.max(60, 90 - i))); } catch { /* the query's own order below */ }
             }
             for (const id of allowed) add(id, picked.length ? 55 : 70);
-          } else if (reply0 && lastPeople.length) for (const x of lastPeople) add(x.id, x.fit);
+          } else if (!picked.length && reply0 && lastPeople.length) for (const x of lastPeople) add(x.id, x.fit);
         }
         // Near matches (30 Nov 2026): people who miss something, after the matches at a low score.
         // final_sql leaves them out by design, so a query or card read must have returned them.
@@ -290,7 +320,7 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
         // its ten in the order it read them, 75, 75, 78, 82, 68 down the screen). Equal scores keep the agent's order.
         const byFit = (list: AgentCandidate[]) => list.map((c, i) => ({ c, i })).sort((a, b) => b.c.fit - a.c.fit || a.i - b.i).map((x) => x.c);
         const candidates = [...byFit(picked.filter((c) => c.tier === "confirmed")), ...byFit(picked.filter((c) => c.tier !== "confirmed"))].slice(0, input.limit ?? SHOWN_MAX);
-        const reply = String(inp.reply ?? text ?? "").trim();
+        const reply = String(inp.reply ?? text ?? "").replace(/\s*(Let me|I will|I'll|I need more time to) (show|list|share|pull up|read|check|verify|confirm|continue|look)[^.]*\.\s*$/i, "").trim();
         return {
           ok: true,
           reply: reply || (candidates.length ? `Found ${candidates.length} people.` : "Nobody in the database matches that."),

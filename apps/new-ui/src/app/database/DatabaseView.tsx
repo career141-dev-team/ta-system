@@ -28,6 +28,7 @@ import { candidateCall, cvHeaders, cvUrl, door, OLD_SERVER, queryOnce, useDoorMu
 import { useSignedInPerson } from "@/lib/role";
 import { useSpeech } from "@/lib/useSpeech";
 import type { MyDay } from "@/lib/askAura";
+import { replyLines } from "./replyLines";
 import { chipsOf, jobIn, parseSavedTurns, pastChats, personOf, readLive, serializeTurns, whoIn, type LiveAnswer } from "./live";
 
 // D1 · Database - search by chatting with AURA (owner's design, 14 Nov 2026).
@@ -107,6 +108,24 @@ const foundLine = (a: LiveAnswer, what = "", shown = a.rows.length) =>
     : shown
       ? `${shown} ${shown === 1 ? "person" : "people"} found${what}${a.read ? ` - ${a.read}` : ""}.${a.problem ? ` ${a.problem}` : ""}`
       : (a.problem ?? "Nothing in the database matched that search.");
+
+function ReplyPoints({ lines }: { lines: string[] }) {
+  if (!lines.length) return null;
+  return (
+    <ul className="flex flex-col gap-1 text-body text-ink-2">
+      {lines.map((l, i) => {
+        const at = l.indexOf(": ");
+        const label = at > 0 && at < 24 ? l.slice(0, at) : "";
+        return (
+          <li key={i} className="flex gap-2">
+            <span className="mt-[0.6em] size-1 shrink-0 rounded-full bg-ink-3" />
+            <span>{label ? <><span className="font-medium text-ink">{label}:</span> {l.slice(at + 2)}</> : l}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 /** A past chat with no saved turns: its words and a button to run it again. */
 const olderChat = (id: string, query: string): Turn[] => [
@@ -1356,10 +1375,11 @@ function Answer({
             "text-h3 font-medium " + (t.warn ? "text-ink-2" : "text-ink")
           }
         >
-          {t.text}
+          {replyLines(t.text).head}
         </p>
       </div>
       <div className="flex flex-col gap-[max(0.55rem,6px)] pl-[max(3.4rem,46px)] max-md:pl-0">
+        <ReplyPoints lines={replyLines(t.text).rest} />
         {t.searched && <p className="text-small text-ink-2">Searched: {t.searched}</p>}
         {t.trail && t.trail.length > 0 && (
           <details className="text-small text-ink-3">
