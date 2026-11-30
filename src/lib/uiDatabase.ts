@@ -120,6 +120,16 @@ export const countFits = (reply: string, shown: number) => {
   return [fixed, ...rest].join("\n");
 };
 
+/**
+ * A model's reply as the chat shows it: kept as lines (a first line and "- " points), bold, code and
+ * heading marks gone, and a numbered list - a list of people, which the list below already shows
+ * (owner 30 Nov 2026) - dropped with the line that introduces it.
+ */
+export const cleanReply = (s: string) =>
+  s.replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "").replace(/^\s*[*•]\s+/gm, "- ")
+    .split("\n").filter((l) => !/^\s*\d+[.)]\s/.test(l) && !/^\s*-?\s*here are (the )?(top|best|\d)/i.test(l)).join("\n")
+    .replace(/\n{3,}/g, "\n\n").trim();
+
 export function personOf(c: Candidate, score: number | null, why: string): UiPerson {
   const career = careerOf(c);
   return {

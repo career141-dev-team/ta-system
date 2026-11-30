@@ -265,6 +265,19 @@ console.log("a gender asked: not on file comes after, marked (owner 30 Nov)");
   ok("the woman first; not on file after, unconfirmed; the man left out", ids[0] === "batti-f:confirmed" && ids.includes("nog:unconfirmed") && !ids.some((x) => x.startsWith("katt-m")), JSON.stringify(ids));
 }
 
+console.log("every list shows at least 20 (owner 30 Nov)");
+{
+  const many = Array.from({ length: 40 }, (_, i) => person(`m${i}`, "Colombo", { gender: i % 2 ? "female" : "male" }));
+  const mdb = buildTable(many);
+  const mq: Query = async (sql, max) => runQuery(mdb, sql, max);
+  const m = scripted([() => ({ content: [tool("finish", { reply: "Three match.", searched: "x", final_sql: "select id from people where id in ('m1','m3','m5')", candidates: [{ id: "m1", fit: 90, reason: "r" }] })] })]);
+  const rank = async () => ({ placed: 40, hits: many.map((c, i) => ({ id: c.id, score: 300 - i, why: [] })) });
+  const r = await createQueryAgent(many, mq, "", m.call, { rank })({ turns: ["accountants, top 10"], limit: 10, wantGender: "female" });
+  const c = r?.candidates ?? [];
+  ok("10 asked: 20 shown, the 3 matches first, the rest marked and scored under 40", c.length === 20 && c.slice(0, 3).every((x) => x.tier === "confirmed") && c.slice(3).every((x) => x.tier === "unconfirmed" && x.fit < 40), JSON.stringify(c.map((x) => `${x.id}:${x.tier[0]}${x.fit}`)));
+  ok("never the other gender", c.every((x) => x.gender === "female"));
+}
+
 console.log("the chat: what it searched, and the search before");
 {
   const m = scripted([
@@ -383,7 +396,7 @@ console.log("the score tool: a big list in the tuned order");
     () => ({ content: [tool("rank", { sql: "select id from people where country_code='LK'", job: "Accountant, Eastern Province" })] }),
     (msgs) => { got = lastResult(msgs); return { content: [tool("finish", { reply: "Best first.", searched: "Accountants in Sri Lanka, ranked", final_sql: "select id from people where country_code='LK'", candidates: [{ id: "kandy-f", fit: 80, reason: "top of the ranking" }] })] }; },
   ]);
-  const r = await createQueryAgent(cards, direct, "", m.call, { rank: async (ids, job) => { asked = { ids: [...ids].sort(), job }; return { placed: 2, hits: [{ id: "kandy-f", score: 210, why: ["exact job title now"] }, { id: "batti-f", score: 190, why: ["job title now"] }] }; } })({ turns: ["accountants in sri lanka"] });
+  const r = await createQueryAgent(cards, direct, "", m.call, { rank: async (ids, job) => { asked ??= { ids: [...ids].sort(), job }; return { placed: 2, hits: [{ id: "kandy-f", score: 210, why: ["exact job title now"] }, { id: "batti-f", score: 190, why: ["job title now"] }] }; } })({ turns: ["accountants in sri lanka"] });
   ok("the agent's own list goes to the scoring", asked!.ids.join() === "ampara-f,batti-f,kandy-f,katt-m" && asked!.job === "Accountant, Eastern Province", JSON.stringify(asked));
   ok("the ranked people come back with score, reasons and who was not placed", got.in_list === 4 && got.placed === 2 && got.not_placed === 2 && got.best[0].id === "kandy-f" && got.best[0].score === 210 && got.best[0].place === "Kandy", JSON.stringify(got).slice(0, 260));
   ok("a ranked person can be shown", r?.candidates[0]?.id === "kandy-f" && r.trail.includes("Ranked 4 people by fit"));

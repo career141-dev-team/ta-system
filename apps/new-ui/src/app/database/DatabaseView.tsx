@@ -109,11 +109,16 @@ const foundLine = (a: LiveAnswer, what = "", shown = a.rows.length) =>
       ? `${shown} ${shown === 1 ? "person" : "people"} found${what}${a.read ? ` - ${a.read}` : ""}.${a.problem ? ` ${a.problem}` : ""}`
       : (a.problem ?? "Nothing in the database matched that search.");
 
+// Two points show; the rest wait behind "See more" (owner 30 Nov 2026: "the texts are too much").
+const POINTS_SHOWN = 2;
+
 function ReplyPoints({ lines }: { lines: string[] }) {
+  const [all, setAll] = useState(false);
   if (!lines.length) return null;
+  const shown = all ? lines : lines.slice(0, POINTS_SHOWN);
   return (
     <ul className="flex flex-col gap-1 text-body text-ink-2">
-      {lines.map((l, i) => {
+      {shown.map((l, i) => {
         const at = l.indexOf(": ");
         const label = at > 0 && at < 24 ? l.slice(0, at) : "";
         return (
@@ -123,6 +128,13 @@ function ReplyPoints({ lines }: { lines: string[] }) {
           </li>
         );
       })}
+      {lines.length > POINTS_SHOWN && (
+        <li>
+          <button type="button" onClick={() => setAll((x) => !x)} className="text-small font-medium text-brand hover:text-brand-strong">
+            {all ? "See less" : `See more (${lines.length - POINTS_SHOWN})`}
+          </button>
+        </li>
+      )}
     </ul>
   );
 }
