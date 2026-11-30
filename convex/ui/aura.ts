@@ -14,7 +14,7 @@ import { v } from "convex/values";
 import { action } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { anthropicOn, getAnthropicClient } from "../lib/llm";
+import { aiOn, getAuraClient } from "../lib/llm";
 import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { AI_DAY_LIMIT_USD, cleanReply, costOf, SYSTEM, trimHistory, userTurn, type DeskPosition, type Reply } from "./auraRules";
@@ -37,7 +37,7 @@ export const askToday = action({
     if (!text) return refused("Type what you need.");
     const me = (await ctx.runQuery(api.ui.me.whoAmI, {})) as { ok: true; id: string } | { ok: false; message: string };
     if (!me.ok) return refused(me.message);
-    if (!anthropicOn()) return refused("AURA's AI is not switched on yet. Ask your admin to add the Anthropic key.");
+    if (!aiOn()) return refused("AURA's AI is not switched on yet. Ask your admin to add an AI key.");
     const desk = (await ctx.runQuery(api.ui.desk.desk, {})) as { ok: true; positions: DeskPosition[] } | { ok: false; message: string };
     if (!desk.ok) return refused(desk.message);
 
@@ -57,7 +57,7 @@ export const askToday = action({
       ctx.runMutation(internal.ui.auraLedger.record, { userId, feature: "today", day, inputTokens, outputTokens, costUsd: costOf(inputTokens, outputTokens), ok, ...(error ? { error: error.slice(0, 300) } : {}) });
 
     try {
-      const res = await getAnthropicClient(TIMEOUT_MS).chat.completions.create({
+      const res = await getAuraClient(TIMEOUT_MS).chat.completions.create({
         model: "claude-haiku-5-5",
         max_tokens: 1500,
         response_format: { type: "json_object" },

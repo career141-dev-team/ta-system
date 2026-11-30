@@ -151,6 +151,39 @@ export function getAnthropicClient(timeoutMs = 30000): OpenAI {
   return { chat: { completions: { create } } } as unknown as OpenAI;
 }
 
+/** Some model can answer an AURA chat: Haiku, or DeepSeek through OpenRouter. */
+export function aiOn(): boolean {
+  return anthropicOn() || openRouterKeyPresent();
+}
+
+/**
+ * AURA's chats and every getOpenAI caller (30 Nov 2026, owner): Claude Haiku first; when that call fails for any
+ * reason (the Anthropic account out of credit made every chat say "could not answer"),
+ * OpenRouter DeepSeek answers the same messages. Only the New opening chat had this
+ * (28 Nov); every chat now shares it. Same shape as getAnthropicClient, so a caller
+ * only swaps the client.
+ */
+export function getAuraClient(timeoutMs = 30000): OpenAI {
+  const create = async (params: any) => {
+    if (anthropicOn()) {
+      try {
+        return await getAnthropicClient(timeoutMs).chat.completions.create(params);
+      } catch (error) {
+        if (!openRouterKeyPresent()) throw error;
+        console.warn(`[aura] Haiku failed, trying DeepSeek: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    // Anthropic-only marks (cache_control) left off; DeepSeek's thinking off so it
+    // does not eat max_tokens (the 28 Oct cut-off JSON).
+    const messages = (params.messages ?? []).map((m: any) => ({
+      ...m,
+      content: Array.isArray(m.content) ? m.content.map(({ cache_control: _c, ...p }: any) => p) : m.content,
+    }));
+    return getOpenRouterClient(timeoutMs).chat.completions.create({ ...params, model: DEEPSEEK_MODEL, messages, reasoning: { enabled: false } } as any);
+  };
+  return { chat: { completions: { create } } } as unknown as OpenAI;
+}
+
 /** OpenAI-style content (string, or text / image_url / file parts) -> Anthropic blocks. */
 function toAnthropicContent(content: any): any {
   if (typeof content === "string") return content;
@@ -171,7 +204,9 @@ function toAnthropicContent(content: any): any {
 let openRouterKeyIndex = 0;
 
 export function getOpenAI(_taskType?: TaskType | string, timeoutMs = 30000): OpenAI {
-  if (anthropicOn()) return getAnthropicClient(timeoutMs);
+  // 30 Nov 2026: Haiku with DeepSeek behind it (getAuraClient), so JD reading, matching,
+  // email routing and replies keep working when the Anthropic account runs out of credit.
+  if (anthropicOn()) return getAuraClient(timeoutMs);
   return getOpenRouterClient(timeoutMs);
 }
 

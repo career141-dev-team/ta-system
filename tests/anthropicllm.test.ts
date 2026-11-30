@@ -107,6 +107,23 @@ let status = 0;
 try { await getAnthropicClient().chat.completions.create({ model: "x", messages: [{ role: "user", content: "hi" }] } as any); } catch (e: any) { status = e.status; }
 eq("adapter: an API error throws with its status", status, 529);
 
+// ── AURA's chats: Haiku first, DeepSeek when Haiku fails (30 Nov 2026) ──
+{
+  const { getAuraClient } = await import("../convex/lib/llm");
+  process.env.OPENROUTER_API_KEY = "or-key-0123456789abc";
+  reply = () => (sent.at(-1)!.url.includes("anthropic.com")
+    ? new Response('{"error":{"message":"credit balance is too low"}}', { status: 400 })
+    : new Response(JSON.stringify({ id: "x", object: "chat.completion", created: 0, model: "deepseek/deepseek-v4-flash", choices: [{ index: 0, message: { role: "assistant", content: "from deepseek" }, finish_reason: "stop" }] }), { status: 200, headers: { "content-type": "application/json" } }));
+  const r: any = await getAuraClient().chat.completions.create({ model: "claude-haiku-5-5", messages: [{ role: "user", content: [{ type: "text", text: "hi", cache_control: { type: "ephemeral" } }] }] } as any);
+  const last = sent.at(-1)!;
+  eq("aura: Haiku out of credit -> DeepSeek answers", [r.choices[0].message.content, last.url.includes("openrouter.ai"), last.body.model], ["from deepseek", true, "deepseek/deepseek-v4-flash"]);
+  eq("aura: no Anthropic cache mark sent to DeepSeek, thinking off", ["cache_control" in last.body.messages[0].content[0], last.body.reasoning], [false, { enabled: false }]);
+  delete process.env.OPENROUTER_API_KEY;
+  let thrown = 0;
+  try { await getAuraClient().chat.completions.create({ model: "x", messages: [{ role: "user", content: "hi" }] } as any); } catch (e: any) { thrown = e.status; }
+  eq("aura: no OpenRouter key -> the Haiku error stands", thrown, 400);
+}
+
 // ── Haiku only: nothing else is asked ──
 const { hasToken, haikuOnly } = await import("@/lib/claudeSub");
 process.env.CLAUDE_CODE_OAUTH_TOKEN = "x".repeat(40);

@@ -48,7 +48,7 @@ eq("the model sees the box, the CV text (capped) and the words", (() => {
 
 // ── The action and the route ──
 const act = fs.readFileSync("convex/ui/cvAgent.ts", "utf8");
-eq("asks ui/me:whoAmI before the model", act.indexOf("api.ui.me.whoAmI") < act.indexOf("getAnthropicClient(TIMEOUT"), true);
+eq("asks ui/me:whoAmI before the model", act.indexOf("api.ui.me.whoAmI") < act.indexOf("getAuraClient(TIMEOUT"), true);
 eq("the desk's daily allowance and the ledger ('cv')", act.includes("AI_DAY_LIMIT_USD") && act.includes('feature: "cv"'), true);
 eq("saves nothing but the ledger", (act.match(/runMutation\(/g) ?? []).length, 1);
 const route = fs.readFileSync("src/app/api/ui/cv-box/route.ts", "utf8");
