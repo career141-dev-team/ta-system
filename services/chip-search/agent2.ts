@@ -229,11 +229,14 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
     const messages: AgentMessage[] = [{ role: "user", content: parts.join("\n\n") }];
 
     let hurried = false;
+    // A plain-text answer before finish is sent back once (30 Nov 2026, live on DeepSeek: "8 found, I need
+    // to check their qualifications" ended the search with no list); the next round must call finish.
+    let nudged = false, mustFinish = false;
     for (let step = 1; step <= MAX_STEPS; step++) {
       const left = TOTAL_MS - (Date.now() - t0);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const res = left < 3_000 ? null : await Promise.race([
-        callModel({ system: sys, messages, tools, ...(hurried || step === MAX_STEPS ? { finish: "finish" } : {}) }),
+        callModel({ system: sys, messages, tools, ...(hurried || mustFinish || step === MAX_STEPS ? { finish: "finish" } : {}) }),
         new Promise<null>((done) => { timer = setTimeout(() => done(null), left); }),
       ]);
       clearTimeout(timer);
@@ -242,6 +245,13 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
       const text = res.content.filter((b): b is AgentTextBlock => b.type === "text").map((b) => b.text).join("\n").trim();
 
       const fin = calls.find((c) => c.name === "finish");
+      if (!fin && !calls.length && text && !nudged && step < MAX_STEPS) {
+        nudged = true;
+        mustFinish = true;
+        messages.push({ role: "assistant", content: res.content });
+        messages.push({ role: "user", content: "Hand the answer over with the finish tool now: the people in candidates, best first (an empty list only when the answer is a number or a comparison)." });
+        continue;
+      }
       if (fin || !calls.length) {
         if (!fin && !text) return null;
         const inp = fin?.input ?? {};

@@ -161,6 +161,7 @@ console.log("honest when it goes wrong");
   const m = scripted([
     () => ({ content: [tool("query", { sql: "delete from people" })] }),
     (msgs) => { wrote = lastResult(msgs); return { content: [{ type: "text", text: "There are 5 people in the database." }] }; },
+    () => ({ content: [tool("finish", { reply: "There are 5 people in the database.", searched: "Count", candidates: [] })] }),
   ]);
   const r = await createQueryAgent(cards, direct, "", m.call)({ turns: ["how many people do we have"] });
   ok("a write is refused", !!wrote.error && runQuery(db, "select count(*) from people").ok);
@@ -265,6 +266,20 @@ console.log("a gender asked: not on file comes after, marked (owner 30 Nov)");
   ok("the woman first; not on file after, unconfirmed; the man left out", ids[0] === "batti-f:confirmed" && ids.includes("nog:unconfirmed") && !ids.some((x) => x.startsWith("katt-m")), JSON.stringify(ids));
 }
 
+console.log("a plain-text answer is sent back once for the list (live, 30 Nov)");
+{
+  let forced: string | undefined;
+  const steps: Step[] = [
+    () => ({ content: [tool("query", { sql: EASTERN_F })] }),
+    () => ({ content: [{ type: "text", text: "2 found, I need to check them." }] }),
+    () => ({ content: [tool("finish", { reply: "2 women in the Eastern Province.", searched: "x", final_sql: EASTERN_F, candidates: [{ id: "batti-f", fit: 90, reason: "r" }, { id: "ampara-f", fit: 80, reason: "r" }] })] }),
+  ];
+  let i = 0;
+  const call: AgentModelCaller = async (req) => { if (i === 2) forced = req.finish; return steps[i++]?.(req.messages) ?? null; };
+  const r = await createQueryAgent(cards, direct, "", call)({ turns: ["eastern women"] });
+  ok("the list comes after the nudge, and finish was required", r?.candidates.length === 2 && forced === "finish", JSON.stringify({ c: r?.candidates.length, forced }));
+}
+
 console.log("every list shows at least 20 (owner 30 Nov)");
 {
   const many = Array.from({ length: 40 }, (_, i) => person(`m${i}`, "Colombo", { gender: i % 2 ? "female" : "male" }));
@@ -295,7 +310,7 @@ console.log("the chat: what it searched, and the search before");
   ok("and the follow-up narrows it: the one without an email is gone", r2?.candidates.map((c) => c.id).join() === "batti-f" && r2.total === 1);
 }
 {
-  const m = scripted([() => ({ content: [{ type: "text", text: "Three of them." }] })]);
+  const m = scripted([() => ({ content: [{ type: "text", text: "Three of them." }] }), () => ({ content: [tool("finish", { reply: "Three of them.", searched: "Count", candidates: [] })] })]);
   const keep = { searched: "Eastern", sql: "select id from people where province='Eastern'" };
   const r = await createQueryAgent(cards, direct, "", m.call)({ turns: ["eastern", "how many is that"], last: keep });
   ok("a question in between does not lose the search", r?.last?.sql === keep.sql);
