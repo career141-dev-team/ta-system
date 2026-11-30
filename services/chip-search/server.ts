@@ -25,6 +25,7 @@ import { createAgent, type AgentModelCaller, type AgentModelResponse, type Agent
 import { createQueryAgent, type LastSearch } from "./agent2";
 import { createQuerier } from "./query";
 import { createSimilar } from "./vectors";
+import { agentOpenRouter } from "./openrouter";
 
 const FILE = process.env.CHIP_CARDS || "/data/cards.jsonl";
 // Each candidate's CV text for the query agent's word search, written nightly by build.ts beside the cards.
@@ -35,7 +36,7 @@ const OPENROUTER_KEY = (process.env.OPENROUTER_API_KEY || "").trim();
 const PREFER_OPENROUTER = (process.env.C141_LLM_PROVIDER || "").trim().toLowerCase() === "openrouter";
 const MODEL = process.env.CHIP_MODEL || "claude-haiku-5-5";
 const AGENT_MODEL = process.env.CHIP_AGENT_MODEL || "claude-sonnet-5-5";
-// The query agent (agent2.ts, 28 Nov 2026). Off until it has won the blind test:
+// The query agent (agent2.ts, 28 Nov 2026), on for everyone since 30 Nov (start.sh):
 // "on" = every /agent call, "test" = only calls that ask for it (body.v2), anything else = the first agent.
 const AGENT2_MODE = (process.env.C141_CHIP_AGENT2 || "").trim().toLowerCase();
 const AGENT2_MODEL = process.env.CHIP_AGENT2_MODEL || "claude-sonnet-5-5";
@@ -47,6 +48,17 @@ const MAX_TURNS = 8;
 const MAX_CHARS = 12000;
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
+
+/*
+ * Claude refuses for hours once its usage limit or credit runs out (30 Nov 2026: every call from 13:33
+ * Colombo). Each refused call still cost a round trip before DeepSeek answered, and the agents ask
+ * once a round, so Claude is left alone for 15 minutes after such a refusal.
+ */
+let claudeOutUntil = 0;
+const claudeOut = () => Date.now() < claudeOutUntil;
+const noteClaude = (status: number, message: string) => {
+  if (status === 401 || status === 403 || (status === 400 && /usage limit|credit|billing/i.test(message))) claudeOutUntil = Date.now() + 15 * 60_000;
+};
 
 let spend = { day: "", usd: 0 };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -67,7 +79,7 @@ async function ask(system: string, user: string): Promise<string | null> {
   if (!KEY && !OPENROUTER_KEY) return null;
   if (spend.day === today() && spend.usd >= DAILY_USD) return null;
 
-  if (KEY && !PREFER_OPENROUTER) {
+  if (KEY && !PREFER_OPENROUTER && !claudeOut()) {
     for (let t = 0; t < 2; t++) {
       try {
         const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -82,6 +94,7 @@ async function ask(system: string, user: string): Promise<string | null> {
         addSpend(j.usage, MODEL);
         if (!r.ok) {
           log("ask refused", r.status, j?.error?.message ?? "");
+          noteClaude(r.status, j?.error?.message ?? "");
           break; // Immediately fall back to OpenRouter DeepSeek on 4xx (e.g. billing/auth).
         }
         const text = (j.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
@@ -127,88 +140,14 @@ async function ask(system: string, user: string): Promise<string | null> {
   return null;
 }
 
-/** Translates Anthropic-style tool-use messages to OpenRouter/OpenAI chat-completions format for DeepSeek fallback. */
-async function callAgentOpenRouter(
-  system: string,
-  messages: { role: string; content: unknown }[],
-  tools: unknown[],
-): Promise<AgentModelResponse | null> {
-  if (!OPENROUTER_KEY) return null;
-  const oaMessages: Record<string, unknown>[] = [{ role: "system", content: system }];
-  for (const m of messages) {
-    if (typeof m.content === "string") {
-      oaMessages.push({ role: m.role, content: m.content });
-      continue;
-    }
-    const blocks = Array.isArray(m.content) ? (m.content as Record<string, unknown>[]) : [];
-    if (m.role === "assistant") {
-      const text = blocks.filter((b) => b.type === "text").map((b) => String(b.text ?? "")).join("\n");
-      const toolCalls = blocks
-        .filter((b) => b.type === "tool_use")
-        .map((b) => ({ id: String(b.id), type: "function", function: { name: String(b.name), arguments: JSON.stringify(b.input ?? {}) } }));
-      oaMessages.push({ role: "assistant", content: text || null, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) });
-    } else {
-      const results = blocks.filter((b) => b.type === "tool_result");
-      const texts = blocks.filter((b) => b.type === "text").map((b) => String(b.text ?? "")).join("\n");
-      for (const r of results) {
-        oaMessages.push({ role: "tool", tool_call_id: String(r.tool_use_id), content: String(r.content ?? "") });
-      }
-      if (texts) oaMessages.push({ role: "user", content: texts });
-    }
-  }
-  const oaTools = (tools as { name: string; description: string; input_schema: unknown }[]).map((t) => ({
-    type: "function",
-    function: { name: t.name, description: t.description, parameters: t.input_schema },
-  }));
-
-  try {
-    const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: { authorization: `Bearer ${OPENROUTER_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
-        max_tokens: 4096,
-        temperature: 0,
-        reasoning: { enabled: false },
-        // Do not set zdr:true on tool-calling requests — OpenRouter often returns 404
-        // ("No endpoints found that support tool use") when ZDR is combined with `tools`.
-        provider: { data_collection: "deny" },
-        messages: oaMessages,
-        tools: oaTools,
-      }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const j = (await r.json()) as {
-      choices?: { message?: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-      error?: { message?: string };
-    };
-    addSpend(j.usage, DEEPSEEK_MODEL);
-    if (!r.ok) {
-      log("agent openrouter refused", r.status, j?.error?.message ?? "");
-      return null;
-    }
-    const msg = j.choices?.[0]?.message;
-    if (!msg) return null;
-    const content: AgentModelResponse["content"] = [];
-    if (msg.content) content.push({ type: "text", text: msg.content });
-    for (const tc of msg.tool_calls ?? []) {
-      let input: Record<string, unknown> = {};
-      try { input = JSON.parse(tc.function.arguments || "{}"); } catch { /* empty */ }
-      content.push({ type: "tool_use", id: tc.id, name: tc.function.name, input });
-    }
-    return { content };
-  } catch (e) {
-    log("agent openrouter failed", String(e));
-    return null;
-  }
-}
+const callAgentOpenRouter = (system: string, messages: { role: string; content: unknown }[], tools: unknown[], finish?: string) =>
+  agentOpenRouter({ key: OPENROUTER_KEY, model: DEEPSEEK_MODEL, onUsage: (u) => addSpend(u, DEEPSEEK_MODEL), log }, system, messages, tools, finish);
 
 /** One tool-calling turn for the Database chat agent: Anthropic primary, automatic fallback to OpenRouter DeepSeek. */
-const callAgentModel: AgentModelCaller = async ({ system, messages, tools }) => {
+const callAgentModel: AgentModelCaller = async ({ system, messages, tools, finish }) => {
   if (!KEY && !OPENROUTER_KEY) return null;
   if (spend.day === today() && spend.usd >= DAILY_USD) return null;
-  if (KEY && !PREFER_OPENROUTER) {
+  if (KEY && !PREFER_OPENROUTER && !claudeOut()) {
     try {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -220,11 +159,12 @@ const callAgentModel: AgentModelCaller = async ({ system, messages, tools }) => 
       addSpend(j.usage, AGENT_MODEL);
       if (r.ok) return j;
       log("agent refused", r.status, j?.error?.message ?? "");
+      noteClaude(r.status, j?.error?.message ?? "");
     } catch (e) {
       log("agent failed", String(e));
     }
   }
-  return callAgentOpenRouter(system, messages, tools);
+  return callAgentOpenRouter(system, messages, tools, finish);
 };
 
 /**
@@ -233,10 +173,10 @@ const callAgentModel: AgentModelCaller = async ({ system, messages, tools }) => 
  * description, is the same for every search until the cards reload, so it is cached together
  * with the tools. A refusal or any failure answers null and the caller falls back.
  */
-const callAgent2Model: AgentModelCaller = async ({ system, messages, tools }) => {
+const callAgent2Model: AgentModelCaller = async ({ system, messages, tools, finish }) => {
   if (!KEY && !OPENROUTER_KEY) return null;
   if (spend.day === today() && spend.usd >= DAILY_USD) return null;
-  if (KEY && !PREFER_OPENROUTER) {
+  if (KEY && !PREFER_OPENROUTER && !claudeOut()) {
     try {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -256,11 +196,12 @@ const callAgent2Model: AgentModelCaller = async ({ system, messages, tools }) =>
       addSpend(j.usage, AGENT2_MODEL);
       if (r.ok && j.stop_reason !== "refusal") return j;
       log("agent2 refused", r.status, j?.error?.message ?? j.stop_reason ?? "");
+      noteClaude(r.status, j?.error?.message ?? "");
     } catch (e) {
       log("agent2 failed", String(e));
     }
   }
-  return callAgentOpenRouter(system, messages, tools);
+  return callAgentOpenRouter(system, messages, tools, finish);
 };
 
 type Search = ReturnType<typeof createSearch>;
@@ -354,6 +295,9 @@ function answer(r: any, max = 200) {
     total: r.hits.length,
     removed: r.removed.length,
     hits: r.hits.slice(0, max).map((h: any) => ({ id: h.card.id, score: h.score, why: h.why, ai: h.ai ?? null, aiWhy: h.aiWhy ?? "", gender: h.card.gender ?? null })),
+    // Near matches for a short list: those the AI check turned down first (their title fits), then
+    // those outside a strict part of the request.
+    near: [...r.removed, ...(r.near ?? [])].slice(0, 60).map((h: any) => ({ id: h.card.id, score: h.score, why: h.aiWhy ? [h.aiWhy] : h.why, ai: h.ai ?? null, aiWhy: h.aiWhy ?? "", gender: h.card.gender ?? null })),
     job: r.job,
     not: r.not,
     industry: r.industry,
@@ -398,7 +342,7 @@ const server = http.createServer(async (req, res) => {
       const cached = agentCache.get(cacheKey);
       if (cached && Date.now() - cached.at < AGENT_CACHE_MS) return send(res, 200, cached.r);
       const before = lastSearch.get(turns.slice(0, -1).join("\n"));
-      const r2 = v2 ? await agent2!({ turns, currentIds, genders, names, limit, last: before && Date.now() - before.at < LAST_MS ? before.last : null }) : null;
+      const r2 = v2 ? await agent2!({ turns, currentIds, genders, names, wantGender, limit, last: before && Date.now() - before.at < LAST_MS ? before.last : null }) : null;
       if (r2?.last) {
         if (lastSearch.size > 500) lastSearch.clear();
         lastSearch.set(key, { at: Date.now(), last: r2.last });

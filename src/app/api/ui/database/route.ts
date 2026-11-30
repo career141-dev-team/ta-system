@@ -17,6 +17,7 @@
  * Only new.career141.com may call it from a browser.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { openableCvs } from "@/data/convex/backend";
 import { primeStore } from "@/data/prime";
 import { repo } from "@/data/store";
 import { EMPTY_CRITERIA } from "@/data/types";
@@ -27,7 +28,7 @@ import { cachedEngineSearch, deskCriteria, engineSearch, incompleteProblem, quic
 import { conversationText, describe, parseBoolean, parseConversation } from "@/lib/query";
 import { keywordRetrieve } from "@/lib/retrieve";
 import { currentUser } from "@/lib/session";
-import { personOf, educationAsked, byEducation, readSearchBody, ROWS } from "@/lib/uiDatabase";
+import { personOf, asNear, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
 import { uiCors } from "@/lib/uiCors";
 import { safeErrorMessage } from "@/lib/userError";
 
@@ -38,6 +39,8 @@ const ENGINE_LIMIT = 400;
 
 const cors = (req: Request) => uiCors(req.headers.get("origin"), "POST, OPTIONS");
 const answer = (req: Request, body: unknown, status = 200) => NextResponse.json(body, { status, headers: cors(req) });
+
+const withCvs = async (rows: UiPerson[]) => markCvs(rows, await openableCvs(rows.map((r) => r.id as UiPerson["id"])));
 
 export function OPTIONS(req: Request) {
   return new NextResponse(null, { status: 204, headers: cors(req) });
@@ -72,7 +75,7 @@ export async function POST(req: NextRequest) {
       .sort((a, b) => (b.s?.overall ?? 0) - (a.s?.overall ?? 0))
       .slice(0, ROWS)
       .map(({ c, s }) => personOf(c, s?.overall ?? null, s?.reasons[0] ?? ""));
-    return answer(req, { ok: true, total, rows, read: null, chips: [], refining: false, problem: total ? null : "Nothing in the database matched that search." });
+    return answer(req, { ok: true, total, rows: await withCvs(rows), read: null, chips: [], refining: false, problem: total ? null : "Nothing in the database matched that search." });
   }
 
   // 26 Nov 2026: the chip search answers first (one final answer, no quick pass);
@@ -120,8 +123,8 @@ export async function POST(req: NextRequest) {
     names: screenNames,
     wantGender: want,
     limit: askedLimit,
-    // 28 Nov 2026, the trial: the query agent has never met real people's prompts, so only an
-    // admin's chat asks for it. The service decides (off / test / on); for "on" this is not needed.
+    // The service decides who gets the query agent (off / test / on; "on" since 30 Nov 2026).
+    // In "test" only an admin's chat asks for it, which keeps a way back to a trial.
     v2: user.role === "admin",
   });
   if (agentAns) {
@@ -162,7 +165,7 @@ export async function POST(req: NextRequest) {
         return answer(req, {
           ok: true,
           total: askedLimit || edu ? rows.length : Math.max(rows.length, agentAns.total),
-          rows,
+          rows: await withCvs(rows),
           read: agentAns.read || null,
           reply: agentAns.reply ? plain(agentAns.reply) : null,
           trail: agentAns.trail?.length ? agentAns.trail.slice(0, 12) : undefined,
@@ -200,7 +203,7 @@ export async function POST(req: NextRequest) {
       }
     : undefined;
   const chip = await chipSearch(turns, narrow);
-  if (chip && chip.hits.length) {
+  if (chip && (chip.hits.length || chip.near?.length)) {
     try {
       const pool = chip.hits.slice(0, ROWS * 3);
       await primeStore({ candidateIds: pool.map((h) => h.id) });
@@ -216,8 +219,29 @@ export async function POST(req: NextRequest) {
       found = [...found.filter(named), ...found.filter((x) => !named(x))];
       const ed = byEducation(found.map(({ h, c }) => personOf(c, chipScore(h.score), h.aiWhy || h.why.join(" · "))), edu);
       const rows = ed.rows.slice(0, cap);
+      // 30 Nov 2026: fewer than asked (10 when no number) - fill with the nearest others, marked and
+      // scored low. A gender asked for is never loosened.
+      const short = (askedLimit ?? 10) - rows.length;
+      if (short > 0 && chip.near?.length) {
+        const spare = chip.near.slice(0, short * 4);
+        await primeStore({ candidateIds: spare.map((h) => h.id) });
+        const shown = new Set<string>(rows.map((r) => r.id));
+        let extra = spare
+          .map((h) => ({ h, c: repo.candidate(h.id) }))
+          .filter((x): x is { h: ChipHit; c: NonNullable<typeof x.c> } => !!x.c && reachable(x.c) && !shown.has(x.h.id));
+        if (want) {
+          const mine = want === "female" ? "f" : "m";
+          const known = extra.map((x) => fm(x.h.gender) ?? fm(String(x.c.gender ?? "").toLowerCase()));
+          const ask = extra.map((x, i) => (known[i] ? "" : x.c.fullName ?? ""));
+          const byName = ask.some(Boolean) ? await genderByName(ask) : [];
+          // Only people recorded or clearly named as asked: filling must not bring the other gender in.
+          extra = extra.filter((_, i) => (known[i] ?? byName?.[i]) === mine);
+        }
+        const near = byEducation(extra.map(({ h, c }) => asNear(personOf(c, chipScore(h.score), h.aiWhy || h.why.join(" · ")))), edu);
+        rows.push(...near.rows.slice(0, short));
+      }
       if (rows.length || ed.note) {
-        return answer(req, { ok: true, total: askedLimit || edu ? rows.length : chip.total, rows, read: chipReadLine(chip) || null, chips: [], refining: false, problem: ed.note });
+        return answer(req, { ok: true, total: askedLimit || edu ? rows.length : Math.max(rows.length, chip.total), rows: await withCvs(rows), read: chipReadLine(chip) || null, chips: [], refining: false, problem: ed.note });
       }
     } catch {
       // The records could not be read: the old engine below answers instead.
@@ -271,7 +295,7 @@ export async function POST(req: NextRequest) {
   return answer(req, {
     ok: true,
     total: edu ? rows.length : total,
-    rows,
+    rows: await withCvs(rows),
     read: engine?.interpretation?.interpretation || null,
     chips: describe(criteria).map((c) => c.label),
     refining,

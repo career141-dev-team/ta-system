@@ -24,6 +24,9 @@ export type AgentModelCaller = (req: {
   system: string;
   messages: AgentMessage[];
   tools: unknown[];
+  /** The tool the model must call this round (the last one). Honoured by the DeepSeek fallback, which
+   *  otherwise kept querying past "finish now" and never answered (30 Nov 2026). */
+  finish?: string;
 }) => Promise<AgentModelResponse | null>;
 
 export type AgentCandidate = {
@@ -236,7 +239,7 @@ export function createAgent(cards: any[], search: ReturnType<typeof createSearch
     const MAX_STEPS = 4;
 
     for (let step = 1; step <= MAX_STEPS; step++) {
-      const res = await callModel({ system: AGENT_SYSTEM, messages, tools: TOOLS });
+      const res = await callModel({ system: AGENT_SYSTEM, messages, tools: TOOLS, ...(step === MAX_STEPS ? { finish: "finish_answer" } : {}) });
       if (!res || !Array.isArray(res.content)) return null;
 
       const toolUses = res.content.filter((b): b is AgentToolBlock => b.type === "tool_use");

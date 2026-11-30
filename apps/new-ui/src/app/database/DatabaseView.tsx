@@ -645,22 +645,32 @@ export default function DatabaseView() {
   const downloadCvs = async (files: CvFile[]) => {
     if (!files.length) return;
     petSay("working", `Downloading ${files.length} CV${files.length === 1 ? "" : "s"}…`);
-    const got = (
-      await Promise.all(
-        files.map(async (f) => {
-          const res = await fetch(f.url, live ? { headers: await cvHeaders(f.url) } : undefined).catch(() => null);
-          if (!res?.ok) return null;
-          const data = new Uint8Array(await res.arrayBuffer());
-          const ext = extOf(res.headers.get("content-type"), data);
-          return { name: f.name.replace(/\.pdf$/i, ext), data, type: ext === ".txt" ? "text/plain" : (res.headers.get("content-type") ?? "application/pdf") };
-        }),
-      )
-    ).filter((x): x is NonNullable<typeof x> => !!x);
+    // download=1 sends the file as it is saved. Without it the server first turns every Word CV into
+    // a PDF for the viewer, which made downloads slow and sometimes fail (30 Nov 2026).
+    const fetchCv = async (f: CvFile) => {
+      const url = live ? `${f.url}&download=1` : f.url;
+      // Twice: one dropped connection must not lose a CV. A 404 means there is no file, so once.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await fetch(url, live ? { headers: await cvHeaders(url) } : undefined).catch(() => null);
+        if (res?.status === 404) break;
+        if (!res?.ok) continue;
+        const body = await res.arrayBuffer().catch(() => null);
+        if (!body) continue;
+        const data = new Uint8Array(body);
+        const ext = extOf(res.headers.get("content-type"), data);
+        return { name: f.name.replace(/.pdf$/i, ext), data, type: ext === ".txt" ? "text/plain" : (res.headers.get("content-type") ?? "application/pdf") };
+      }
+      return null;
+    };
+    const all = await Promise.all(files.map(fetchCv));
+    const got = all.filter((x): x is NonNullable<typeof x> => !!x);
+    const lost = files.filter((_, i) => !all[i]).map((f) => f.name.replace(/.pdf$/i, ""));
+    const named = `${lost.slice(0, 3).join(", ")}${lost.length > 3 ? ` and ${lost.length - 3} more` : ""}`;
     if (!got.length) {
       petSay("failed", files.length === 1 ? "That CV could not be fetched. Try again." : "None of those CVs could be fetched. Try again.");
       return;
     }
-    const short = got.length < files.length ? ` ${files.length - got.length} could not be fetched.` : "";
+    const short = lost.length ? ` Could not fetch: ${named}.` : "";
     if (got.length === 1) deliver(new Blob([got[0].data], { type: got[0].type }), got[0].name, `1 CV${short}`);
     else deliver(new Blob([zip(got)], { type: "application/zip" }), `CVs (${got.length}).zip`, `${got.length} CVs in one zip${short}`);
   };
@@ -1613,7 +1623,7 @@ function Results({
             <li key={p.id} className="group relative">
               {unsureStarts && (
                 <p className="border-b border-border bg-surface-2 px-5 py-1.5 text-caption text-ink-3">
-                  Not everything you asked is on file for the people below
+                  Near matches: the people below miss, or have no record of, something you asked
                 </p>
               )}
               <input

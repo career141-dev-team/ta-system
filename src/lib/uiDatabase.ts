@@ -73,6 +73,24 @@ function careerOf(c: Candidate): UiCareerRole[] | undefined {
   return rows.length ? rows : undefined;
 }
 
+/**
+ * The shown rows' CV buttons, set by what really opens (backend.openableCvs). 30 Nov 2026: the record's
+ * own file name was missing for about a third of search results whose CV opened fine, and present for
+ * some whose file was lost. When the check could not run, the rows stay as they were.
+ */
+export function markCvs<T extends { id: string; hasCv: boolean }>(rows: T[], opens: ReadonlySet<string> | null): T[] {
+  return opens ? rows.map((r) => ({ ...r, hasCv: opens.has(r.id) })) : rows;
+}
+
+// A record's location is often a whole address ("No. 39, Isipathana Mawatha, Colombo 05"): the row
+// showed "No. 39" as the town and offered "Only in No. 39" (30 Nov 2026).
+const STREET = /^(no\b|\d)|\b(road|rd|mawatha|mw|lane|street|place|avenue|gardens?)\b/i;
+export const townOf = (location: string | null | undefined) =>
+  (location ?? "").split(",").map((p) => p.trim()).filter((p) => p && !STREET.test(p)).join(", ");
+
+/** A person who misses something asked: after the matches, never scored like one. */
+export const asNear = <T extends { score: number | null }>(row: T) => ({ ...row, score: Math.min(39, row.score ?? 20), unsure: true });
+
 export function personOf(c: Candidate, score: number | null, why: string): UiPerson {
   const career = careerOf(c);
   return {
@@ -80,7 +98,7 @@ export function personOf(c: Candidate, score: number | null, why: string): UiPer
     name: c.fullName,
     title: c.currentTitle ?? "",
     company: c.currentEmployer ?? "",
-    city: c.location ?? "",
+    city: townOf(c.location),
     years: c.totalExperienceYears,
     notice: noticeOf(c),
     score: score == null ? null : Math.round(score),
