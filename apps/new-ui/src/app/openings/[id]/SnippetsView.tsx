@@ -32,7 +32,7 @@ import { useJdApproved } from "./jdState";
 import { BackButton } from "./PipelineBoard";
 import Toast from "./Toast";
 import { useOpeningView } from "./view";
-import { jobFromAddress, useLive } from "@/lib/backend";
+import { door, jobFromAddress, useDoorMutation, useLive } from "@/lib/backend";
 import { refineSnippet, useSnippet, type SnipFields } from "./snippetLive";
 
 // The Snippets view (Figma 713:1721): the role as a 1080 x 1080 social card - made
@@ -49,7 +49,27 @@ import { refineSnippet, useSnippet, type SnipFields } from "./snippetLive";
 
 /** Placeholder: the opening's JD is approved (same as LinkedIn Job's). */
 
-type Snip = { level: number; colour: number; font: string; body: number; underline: boolean; bold: boolean; ink: number; version: number; line1: string; line2: string; sector: string; facts: string[]; bullets: string[]; email?: string; phone?: string };
+type Snip = { level: number; colour: number; font: string; body: number; underline: boolean; bold: boolean; ink: number; version: number; line1: string; line2: string; sector: string; facts: string[]; bullets: string[]; email?: string; phone?: string; moves?: Moves };
+
+// ---- Moving things on the card by hand (owner, 30 Nov 2026: "move things on the card
+// by hand (drag), not only reorder the requirement lines"). Each group keeps an offset in
+// the card's 660-wide space; the backgrounds (sector band, requirements panel) stay put.
+type Move = "logo" | "sector" | "title" | "facts" | "requirements" | "contact";
+type Moves = Partial<Record<Move, [number, number]>>;
+/** Each group's box as drawn with no offset, for keeping it inside the card. */
+const MOVE_BOX: Record<Move, [number, number, number, number]> = {
+  logo: [57, 22, 295, 93],
+  sector: [55, 145, 420, 34],
+  title: [57, 214, 560, 104],
+  facts: [57, 337, 508, 79],
+  requirements: [57, 445, 520, 160],
+  contact: [55, 625, 585, 22],
+};
+/** An offset kept so the whole group stays on the card. */
+function clampMove(m: Move, dx: number, dy: number): [number, number] {
+  const [x, y, w, h] = MOVE_BOX[m];
+  return [Math.round(Math.min(Math.max(dx, -x), 660 - x - w)), Math.round(Math.min(Math.max(dy, -y), 660 - y - h))];
+}
 
 const COLOURS = [
   { name: "mint", words: ["mint", "green"], hex: "#01fea3" },
@@ -197,6 +217,8 @@ type Where = { email?: [number, number]; phone?: [number, number] };
 function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement | null, who: Contact, where: Where = {}) {
   const k = 1080 / 660;
   const hex = COLOURS[s.colour].hex;
+  const mv = (m: Move) => s.moves?.[m] ?? [0, 0];
+  const shift = (m: Move) => ctx.translate(...mv(m));
   const f = (w: number, px: number) => `${w} ${px}px "${s.font}", "Poppins", sans-serif`;
   ctx.setTransform(k, 0, 0, k, 0, 0);
   ctx.clearRect(0, 0, 660, 660);
@@ -224,9 +246,6 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
   ctx.textAlign = "left";
   ctx.letterSpacing = "0px";
 
-  // Logo.
-  if (logo) ctx.drawImage(logo, 57, 22, 295, 93);
-
   // Sector band: deep at the left, easing out into the colour.
   // The stops are the design's measured easing (fast at first, flattening out).
   g = ctx.createLinearGradient(0, 0, 660, 0);
@@ -237,7 +256,10 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
   ctx.fillRect(0, 133, 660, 62);
   ctx.fillStyle = "#fff";
   ctx.font = f(500, 24);
-  ctx.fillText(s.sector, 55, 171);
+  ctx.fillText(s.sector, 55 + mv("sector")[0], 171 + mv("sector")[1]);
+
+  // Logo - after the band, so a logo moved down by hand stays on top of it.
+  if (logo) ctx.drawImage(logo, 57 + mv("logo")[0], 22 + mv("logo")[1], 295, 93);
 
   // Heading: the light line, then the bold one. Sized to the design's widths (its own
   // face is narrower than Poppins), baselines as measured.
@@ -247,6 +269,8 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
     ctx.font = f(wt, sz);
     while (sz > 20 && ctx.measureText(t).width > 560) ctx.font = f(wt, (sz -= 0.5));
   };
+  ctx.save();
+  shift("title");
   ctx.fillStyle = INKS[s.ink];
   fit(s.line1, s.bold ? 700 : 300, 42);
   ctx.fillText(s.line1, 57, 252);
@@ -254,8 +278,11 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
   fit(s.line2, s.bold ? 700 : 300, 52.7); // both lines follow the Bold button (owner's choice, 25 Nov 2026)
   ctx.fillText(s.line2, 57, 307);
   if (s.underline) ctx.fillRect(57, 313, ctx.measureText(s.line2).width, 2.5);
+  ctx.restore();
 
   // The four facts, white pills.
+  ctx.save();
+  shift("facts");
   ROLE.facts.forEach(([label], i) => {
     const x = i % 2 ? 316 : 57;
     const y = i < 2 ? 337 : 381;
@@ -275,6 +302,7 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
     while (fs > 7 && ctx.measureText(s.facts[i]).width > room) ctx.font = f(700, (fs -= 0.25));
     ctx.fillText(s.facts[i], x + at, y + 20.5);
   });
+  ctx.restore();
 
   // The requirements panel: deep at the left, the colour at the right.
   g = ctx.createLinearGradient(0, 0, 660, 0);
@@ -295,6 +323,8 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
     if (465 + (lines.flat().length - 1) * 25.7 * (size / (15 * 0.82)) <= 600) break;
   }
   ctx.font = f(400, size);
+  ctx.save();
+  shift("requirements");
   let y = 465;
   for (const item of lines) {
     item.forEach((l, n) => {
@@ -303,6 +333,7 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
       y += 25.7 * (size / (15 * 0.82));
     });
   }
+  ctx.restore();
 
   // The TA, at the foot.
   // Laid end to end by their widths (the gaps are the design's at the design's size), and
@@ -317,6 +348,8 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
   let ft = foot;
   while (ft > 8 && 55 + span(ft) > 640) ft -= 0.25;
   let fx = 55;
+  ctx.save();
+  shift("contact");
   parts.forEach(([t, wt, gap], n) => {
     ctx.font = f(wt, ft);
     ctx.fillText(t, fx, 641.5);
@@ -328,6 +361,7 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
     if (n === 3) where.phone = [fx + lead, w - lead];
     fx += w + gap * (ft / 15);
   });
+  ctx.restore();
   ctx.restore();
 }
 
@@ -348,6 +382,10 @@ const PARTS: { key: Part; name: string; box: [number, number, number, number]; c
   { key: "phone", name: "the phone number", box: [290, 620, 142, 30], can: "reword it (“to +94 77 123 4567”)" },
 ];
 const FACT_AT: Partial<Record<Part, number>> = { location: 0, company: 1, salary: 2, gender: 3 };
+/** Which group a part drags (the four facts move together, so do the email and phone). */
+const MOVE_OF: Partial<Record<Part, Move>> = {
+  sector: "sector", title: "title", location: "facts", company: "facts", salary: "facts", gender: "facts", requirements: "requirements", email: "contact", phone: "contact",
+};
 
 type Msg = { who: "you" | "aura"; text: string; tags?: Part[] };
 const HELP = "I can change the level, the colour, the font, the text size, underline the title, or reword it. Try “make it senior”, “make it orange”, “use Montserrat”, “bigger text” or “title to Senior Finance Manager”. You can also click a part of the card to pick it.";
@@ -485,6 +523,73 @@ export default function SnippetsView() {
   const [logo, setLogo] = useState<HTMLImageElement | null>(null);
   const thread = useRef<HTMLDivElement>(null);
 
+  // Moving parts by hand: press and drag a part (a plain click still picks it for the
+  // chat), or pick it and nudge it with the arrow keys (Shift = bigger steps).
+  const cardBox = useRef<HTMLDivElement>(null);
+  const [undoMoves, setUndoMoves] = useState<Moves[]>([]);
+  const drag = useRef<{ m: Move; x: number; y: number; base: [number, number]; scale: number; moved: boolean; before: Moves } | null>(null);
+  const dragged = useRef(false);
+  const moveTo = (m: Move, dx: number, dy: number) => setS((x) => ({ ...x, moves: { ...x.moves, [m]: clampMove(m, dx, dy) } }));
+  const startDrag = (m: Move, e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    drag.current = { m, x: e.clientX, y: e.clientY, base: s.moves?.[m] ?? [0, 0], scale: 660 / (cardBox.current?.clientWidth || 660), moved: false, before: s.moves ?? {} };
+  };
+  const onDrag = (e: React.PointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
+      d.moved = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    moveTo(d.m, d.base[0] + (e.clientX - d.x) * d.scale, d.base[1] + (e.clientY - d.y) * d.scale);
+  };
+  const endDrag = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d?.moved) return;
+    dragged.current = true;
+    setUndoMoves((u) => [...u.slice(-29), d.before]);
+  };
+  const nudge = (m: Move) => (e: React.KeyboardEvent<HTMLElement>) => {
+    const step = e.shiftKey ? 10 : 2;
+    const by = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, [number, number]>)[e.key];
+    if (!by) return;
+    // The arrows otherwise move between the opening's views.
+    e.preventDefault();
+    e.stopPropagation();
+    const [dx, dy] = s.moves?.[m] ?? [0, 0];
+    setUndoMoves((u) => [...u.slice(-29), s.moves ?? {}]);
+    moveTo(m, dx + by[0], dy + by[1]);
+  };
+  const undoMove = () => {
+    const prev = undoMoves.at(-1);
+    if (!prev) return;
+    setUndoMoves((u) => u.slice(0, -1));
+    setS((x) => ({ ...x, moves: prev }));
+  };
+  const resetMoves = () => {
+    setUndoMoves((u) => [...u.slice(-29), s.moves ?? {}]);
+    setS((x) => ({ ...x, moves: {} }));
+  };
+  const hasMoves = Object.values(s.moves ?? {}).some(([dx, dy]) => dx || dy);
+
+  // "+ Add your mobile" (meeting 26 Nov 2026): signed in with no mobile on record the card
+  // has none; it is saved once on your own record (ui/me:setPhone) and every snippet has it.
+  const savePhone = useDoorMutation(door.setPhone);
+  const [phoneBox, setPhoneBox] = useState<string | null>(null);
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  const addPhone = async () => {
+    if (phoneBox === null || phoneBusy) return;
+    setPhoneBusy(true);
+    const r = ((await (savePhone({ phone: phoneBox }) as Promise<{ ok: boolean; message: string; phone?: string }>).catch(() => undefined)) ?? { ok: false, message: "Could not save it. Try again." });
+    setPhoneBusy(false);
+    if (!r.ok) return say(r.message, undefined, true);
+    setS((x) => ({ ...x, phone: r.phone }));
+    setPhoneBox(null);
+    say(r.message);
+  };
+
   useEffect(() => {
     const img = new window.Image();
     img.onload = () => setLogo(img);
@@ -506,8 +611,8 @@ export default function SnippetsView() {
     return () => {
       off = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- who changes only with the person
-  }, [s, logo, me.first]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- who changes only with the person; JD_APPROVED: the canvas only exists once the JD is approved
+  }, [s, logo, me.first, JD_APPROVED]);
 
   useEffect(() => {
     thread.current?.scrollTo({ top: thread.current.scrollHeight });
@@ -610,26 +715,58 @@ export default function SnippetsView() {
       {/* The row is as tall as the card (41.25rem), so the chat fills what is left under the
           controls and scrolls inside itself instead of growing with the messages. */}
       <div className="flex items-start gap-[max(3.75rem,14px)] md:h-full md:max-h-[41.25rem] max-md:flex-col max-md:gap-6">
-        <div className="relative aspect-square w-full rounded-lg bg-surface md:h-full md:w-auto md:flex-none">
+        <div ref={cardBox} className="relative aspect-square w-full rounded-lg bg-surface md:h-full md:w-auto md:flex-none">
           <canvas ref={canvas} width={1080} height={1080} role="img" aria-label={`Social card: ${s.line1} ${s.line2}, ${s.sector}`} className="size-full rounded-lg" />
-          {/* Click a part to talk about it: it shows as a tag in the chat. Not in the PNG. */}
+          {/* The logo: drag it or nudge it with the arrows. Not in the PNG. */}
+          {(() => {
+            const [dx, dy] = s.moves?.logo ?? [0, 0];
+            const [x, y, w, h] = MOVE_BOX.logo;
+            return (
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label="The logo: drag it, or use the arrow keys, to move it"
+                title="Drag to move the logo"
+                onPointerDown={(e) => startDrag("logo", e)}
+                onPointerMove={onDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                onKeyDown={nudge("logo")}
+                style={{ left: `${((x + dx) / 660) * 100}%`, top: `${((y + dy) / 660) * 100}%`, width: `${(w / 660) * 100}%`, height: `${(h / 660) * 100}%` }}
+                className="absolute cursor-grab touch-none rounded-md outline-none transition-[background-color,box-shadow] hover:bg-brand/10 hover:ring-1 hover:ring-brand/25 focus-visible:bg-brand/10 focus-visible:ring-2 focus-visible:ring-brand/40 active:cursor-grabbing"
+              />
+            );
+          })()}
+          {/* Click a part to talk about it: it shows as a tag in the chat. Drag it, or pick it
+              and use the arrow keys, to move it. Not in the PNG. */}
           {PARTS.filter((p) => p.key !== "level").map((p) => (
             <button
               key={p.key}
               type="button"
               aria-pressed={sel.includes(p.key)}
-              aria-label={`${sel.includes(p.key) ? "Let go of" : "Pick"} ${p.name} to change it`}
-              title={`/${p.key} - click to change ${p.name} with AURA`}
-              onClick={() => toggle(p.key)}
+              aria-label={`${sel.includes(p.key) ? "Let go of" : "Pick"} ${p.name} to change it; drag or use the arrow keys to move it`}
+              title={`/${p.key} - click to change ${p.name} with AURA, drag to move it`}
+              onClick={() => {
+                // The click that ends a drag is not a pick.
+                if (dragged.current) return void (dragged.current = false);
+                toggle(p.key);
+              }}
+              onPointerDown={(e) => startDrag(MOVE_OF[p.key]!, e)}
+              onPointerMove={onDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={nudge(MOVE_OF[p.key]!)}
               style={(() => {
-                // The email and phone boxes follow the text as it was drawn.
+                // The email and phone boxes follow the text as it was drawn; every box
+                // follows its group when it has been moved.
                 const at = p.key === "email" ? foot.email : p.key === "phone" ? foot.phone : undefined;
                 const b = at ? [at[0] - 6, p.box[1], at[1] + 12, p.box[3]] : p.box;
-                return { left: `${(b[0] / 660) * 100}%`, top: `${(b[1] / 660) * 100}%`, width: `${(b[2] / 660) * 100}%`, height: `${(b[3] / 660) * 100}%` };
+                const [dx, dy] = s.moves?.[MOVE_OF[p.key]!] ?? [0, 0];
+                return { left: `${((b[0] + dx) / 660) * 100}%`, top: `${((b[1] + dy) / 660) * 100}%`, width: `${(b[2] / 660) * 100}%`, height: `${(b[3] / 660) * 100}%` };
               })()}
               className={
                 // No hard outline: a soft green wash and a small sparkle tag say "you can change this".
-                "group absolute rounded-md outline-none transition-[background-color,box-shadow] hover:bg-brand/10 hover:ring-1 hover:ring-brand/25 focus-visible:bg-brand/10 focus-visible:ring-2 focus-visible:ring-brand/40 " +
+                "group absolute touch-none rounded-md outline-none transition-[background-color,box-shadow] hover:bg-brand/10 hover:ring-1 hover:ring-brand/25 focus-visible:bg-brand/10 focus-visible:ring-2 focus-visible:ring-brand/40 " +
                 (sel.includes(p.key) ? "bg-brand/10 ring-2 ring-brand/30" : "")
               }
             >
@@ -646,9 +783,56 @@ export default function SnippetsView() {
               </span>
             </button>
           ))}
+          {/* No mobile on record (signed in): ask for it right where it belongs. Not in the PNG. */}
+          {live && !who.phone && foot.email && (() => {
+            const [dx, dy] = s.moves?.contact ?? [0, 0];
+            const left = ((foot.email[0] + foot.email[1] + 14 + dx) / 660) * 100;
+            return (
+              <div style={{ left: `${Math.min(left, 62)}%`, top: `${((618 + dy) / 660) * 100}%` }} className="absolute z-10 flex items-center gap-1.5">
+                {phoneBox === null ? (
+                  <button type="button" onClick={() => setPhoneBox("")} className="rounded-full bg-surface px-3 py-1 text-caption font-medium text-brand-strong shadow-float hover:bg-brand-tint">
+                    + Add your mobile
+                  </button>
+                ) : (
+                  <form
+                    className="flex items-center gap-1 rounded-full bg-surface p-1 shadow-float"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void addPhone();
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      value={phoneBox}
+                      onChange={(e) => setPhoneBox(e.target.value)}
+                      onKeyDown={(e) => e.key === "Escape" && setPhoneBox(null)}
+                      inputMode="tel"
+                      placeholder="+94 77 123 4567"
+                      aria-label="Your mobile number"
+                      className="w-[max(9rem,120px)] bg-transparent px-2 text-caption text-ink outline-none placeholder:text-ink-3"
+                    />
+                    <button type="submit" disabled={phoneBusy || !phoneBox.trim()} className="rounded-full bg-brand px-3 py-1 text-caption font-medium text-white hover:bg-brand-strong disabled:opacity-50">
+                      {phoneBusy ? "Saving…" : "Save"}
+                    </button>
+                  </form>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         <div className="flex min-w-0 flex-col gap-6 self-stretch md:max-w-[52.375rem] md:flex-1">
+          {(hasMoves || undoMoves.length > 0) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={CAPTION}>Moved by hand</span>
+              <button type="button" disabled={!undoMoves.length} onClick={undoMove} className="rounded-full px-3 py-1 text-small font-medium text-brand-strong hover:bg-surface-2 disabled:opacity-40">
+                Undo
+              </button>
+              <button type="button" disabled={!hasMoves} onClick={resetMoves} className="rounded-full px-3 py-1 text-small font-medium text-ink-2 hover:bg-surface-2 disabled:opacity-40">
+                Put everything back
+              </button>
+            </div>
+          )}
           <button type="button" onClick={() => (live ? void polish() : nextVersion())} disabled={busy} className="flex items-center gap-2.5 rounded-md bg-violet-soft px-4 py-3 text-left transition-colors hover:bg-surface-3">
             <svg viewBox="0 0 24 24" fill="currentColor" className="size-[max(1rem,14px)] shrink-0 text-violet" aria-hidden="true">
               <path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" />

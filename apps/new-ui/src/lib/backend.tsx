@@ -216,6 +216,7 @@ export const door = {
   report: makeFunctionReference<"query">("ui/adminView:report"),
   adminAsk: makeFunctionReference<"action">("ui/adminAsk:ask"),
   whoAmI: makeFunctionReference<"query">("ui/me:whoAmI"),
+  setPhone: makeFunctionReference<"mutation">("ui/me:setPhone"),
   board: makeFunctionReference<"query">("ui/pipeline:board"),
   move: makeFunctionReference<"mutation">("ui/pipeline:move"),
   shortlist: makeFunctionReference<"mutation">("ui/pipeline:shortlist"),

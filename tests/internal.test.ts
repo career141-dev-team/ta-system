@@ -37,6 +37,7 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/adminView:people",
   "ui/adminView:report",
   "ui/me:whoAmI",
+  "ui/me:setPhone",
   "ui/pipeline:board",
   "ui/pipeline:move",
   "ui/pipeline:shortlist",

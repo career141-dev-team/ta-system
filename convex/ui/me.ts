@@ -19,7 +19,8 @@
 // Once the person is known, the door calls the same internal rules the old
 // app calls, passing that person's own id. No rule is copied or rewritten.
 
-import { query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { mapUser } from "../../src/data/convex/map";
 import { assertJobAccess, isDeskWideUser, WORKS_THE_DESK } from "../ta/guard";
@@ -92,5 +93,35 @@ export const whoAmI = query({
       email: mapped.email,
       role: mapped.role,
     };
+  },
+});
+
+/** A mobile number as the People page takes it: 9 to 15 digits, a leading + kept. */
+export function cleanPhone(raw: string): string | null {
+  const t = raw.trim().replace(/\s+/g, " ").slice(0, 24);
+  const digits = t.replace(/\D/g, "");
+  if (digits.length < 9 || digits.length > 15) return null;
+  if (!/^\+?[\d\s()-]+$/.test(t)) return null;
+  return t;
+}
+
+/**
+ * Your own mobile, from the Snippets card's "+ Add your mobile" (meeting 26 Nov 2026):
+ * every snippet's foot line reads it (src/app/api/ui/snippet taPhone = users.phone), so
+ * a TA with none on record fills it once. Own record only - there is no user id to pass.
+ */
+export const setPhone = mutation({
+  args: { phone: v.string() },
+  handler: async (ctx, args) => {
+    let user: Doc<"users">;
+    try {
+      user = await uiUser(ctx);
+    } catch (error) {
+      return { ok: false as const, message: error instanceof NotSignedIn ? error.message : "Could not check who you are." };
+    }
+    const phone = cleanPhone(args.phone);
+    if (!phone) return { ok: false as const, message: "That does not look like a mobile number (9 to 15 digits)." };
+    await ctx.db.patch(user._id, { phone });
+    return { ok: true as const, message: "Your mobile is saved. Every snippet shows it now.", phone };
   },
 });
