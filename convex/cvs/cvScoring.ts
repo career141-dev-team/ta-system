@@ -5,6 +5,9 @@ import type { SearchRequirements } from "../lib/jdParser";
 import { jobLevelRank } from "../lib/roleLevel";
 import { employerMatch, describeEmployerHit, type EmployerHit, type JobLine } from "../lib/employers";
 import { occupationTitle, roleEvidence, type RoleEvidence, type SearchOccupation } from "../lib/searchRoleEvidence";
+// The distance maths only (no imports, no data); the place list itself stays
+// out of this shared module (30 Nov 2026).
+import { km } from "../lib/search/lkPlacesCore";
 
 function normalizeText(value: string): string {
   if (!value) return "";
@@ -501,8 +504,61 @@ const GEOGRAPHIC_CITY_TO_COUNTRY_MAP: Record<string, string> = {
 export interface LocationEvaluationResult {
   score: number;
   status: "match" | "region_match" | "different" | "not specified";
-  gate: "pass" | "region_pass" | "unspecified_pass" | "remote_pass" | "excluded_mismatch";
+  gate: "pass" | "region_pass" | "unspecified_pass" | "remote_pass" | "far_pass" | "excluded_mismatch";
   penalty: number;
+  /** Straight-line km to the nearest job place, when both are on the map (30 Nov 2026). */
+  distanceKm?: number;
+  /** The job place that distance is from. */
+  nearPlace?: string;
+}
+
+/** A place a job is for, with how far around it the job looks (none = the whole place). */
+export type JobPlace = { name: string; lat: number; lng: number; radiusKm?: number; district?: string };
+/** A candidate's place as stored on the candidate (candidates.place). */
+export type PersonPlace = { precision: string; lat?: number; lng?: number; name?: string; district?: string; country?: string };
+
+/** "Anywhere in Kandy" looks this far before it counts as outside. */
+const ANYWHERE_KM = 25;
+/** A place known only to its district is up to this far from the district seat. */
+const DISTRICT_SLACK_KM = 15;
+
+/**
+ * Location by distance (30 Nov 2026, owner: "we can't miss even one solid
+ * candidate"). Used when the job's places are on the map. Place only orders
+ * people - it never removes anyone - except a job the TA marked "only in X",
+ * and then only people we KNOW are outside it:
+ *  - inside the radius of any job place: pass, no penalty;
+ *  - outside: 0 to -15 up to three times the radius, -20 beyond;
+ *  - place not on file (or only "Sri Lanka" / a province): neutral pass;
+ *  - abroad, for a job in Sri Lanka: -30, kept (excluded only when strict).
+ */
+export function scorePlace(jobPlaces: JobPlace[], person: PersonPlace | null | undefined, strictLocation?: boolean): LocationEvaluationResult {
+  const p = person;
+  if (!p || p.lat === undefined || p.lng === undefined) {
+    if (p?.precision === "abroad")
+      return strictLocation
+        ? { score: 0, status: "different", gate: "excluded_mismatch", penalty: -30 }
+        : { score: 20, status: "different", gate: "far_pass", penalty: -30 };
+    return { score: 60, status: "not specified", gate: "unspecified_pass", penalty: 0 };
+  }
+  let best: { d: number; r: number; place: JobPlace } | null = null;
+  for (const jp of jobPlaces) {
+    let d = km(jp, { lat: p.lat, lng: p.lng });
+    if (p.precision === "district") d = Math.max(0, d - DISTRICT_SLACK_KM);
+    // "Anywhere in Kandy": the whole district counts as inside.
+    const r = jp.radiusKm ?? (jp.district && p.district === jp.district ? Math.max(d, ANYWHERE_KM) : ANYWHERE_KM);
+    if (!best || d - r < best.d - best.r) best = { d, r, place: jp };
+  }
+  if (!best) return { score: 60, status: "not specified", gate: "unspecified_pass", penalty: 0 };
+  const distanceKm = Math.round(best.d);
+  const nearPlace = best.place.name;
+  if (best.d <= best.r) return { score: 100, status: "match", gate: "pass", penalty: 0, distanceKm, nearPlace };
+  if (strictLocation) return { score: 0, status: "different", gate: "excluded_mismatch", penalty: -40, distanceKm, nearPlace };
+  // No distance set (an old job, or "anywhere in X"): the distance is shown and
+  // nothing is taken off - as before places were on the map.
+  if (best.place.radiusKm === undefined) return { score: 85, status: "region_match", gate: "region_pass", penalty: 0, distanceKm, nearPlace };
+  const penalty = best.d <= 3 * best.r ? -Math.round((15 * (best.d - best.r)) / (2 * best.r)) : -20;
+  return { score: Math.max(0, Math.round(100 - (best.d - best.r))), status: "region_match", gate: "far_pass", penalty, distanceKm, nearPlace };
 }
 
 export function evaluateLocationMatch(
@@ -520,9 +576,8 @@ export function evaluateLocationMatch(
 
   // 2. Unspecified Candidate Location
   if (!normCand) {
-    return strictLocation
-      ? { score: 30, status: "different", gate: "excluded_mismatch", penalty: -25 }
-      : { score: 60, status: "not specified", gate: "unspecified_pass", penalty: 0 };
+    // Not on file is never "far away", even for "only in X" (30 Nov 2026).
+    return { score: 60, status: "not specified", gate: "unspecified_pass", penalty: 0 };
   }
 
   // 3. Direct String Identity / Substring Match
@@ -558,7 +613,7 @@ export function evaluateLocationMatch(
   }
   if (!jobCountry) {
     for (const [key, country] of Object.entries(GEOGRAPHIC_CITY_TO_COUNTRY_MAP)) {
-      if (normJob.includes(key)) {
+      if (new RegExp(`\\b${key}\\b`).test(normJob)) {
         jobCountry = country;
         break;
       }
@@ -573,7 +628,7 @@ export function evaluateLocationMatch(
   }
   if (!candCountry) {
     for (const [key, country] of Object.entries(GEOGRAPHIC_CITY_TO_COUNTRY_MAP)) {
-      if (normCand.includes(key)) {
+      if (new RegExp(`\\b${key}\\b`).test(normCand)) {
         candCountry = country;
         break;
       }
@@ -606,8 +661,10 @@ export function evaluateLocationMatch(
     return { score: 0, status: "different", gate: "excluded_mismatch", penalty: -30 };
   }
 
-  // Fallback explicit mismatch
-  return { score: 0, status: "different", gate: "excluded_mismatch", penalty: -30 };
+  // A town this short list does not know (Wattala, Peradeniya, Homagama...) is
+  // not "another country": it used to be excluded here, dropping real local
+  // people (30 Nov 2026). Unknown = not on file.
+  return { score: 60, status: "not specified", gate: "unspecified_pass", penalty: 0 };
 }
 
 function scoreLocation(jobLocation: string | null, candidateLocation?: string | null): number {
@@ -649,6 +706,8 @@ export type ScoredCandidate = {
     employersText?: string;
     certifications?: string[];
     location?: string;
+    /** candidates.place - where the person is on the map (30 Nov 2026). */
+    place?: PersonPlace | null;
     skills?: string[];
     rawText?: string;
     summary?: string;
@@ -667,6 +726,8 @@ export type ScoredCandidate = {
   locationStatus: "match" | "region_match" | "different" | "not specified";
   locationGate?: string;
   locationPenalty?: number;
+  distanceKm?: number;
+  nearPlace?: string;
   matchedRequired: string[];
   missingRequired: string[];
   matchedPreferred: string[];
@@ -1060,6 +1121,8 @@ export function scoreCandidateAgainstRequirements(
     overrideSeniority?: string | null;
     overrideLocation?: string | null;
     strictLocation?: boolean;
+    /** The job's places on the map; with them, location is scored by distance (scorePlace). */
+    jobPlaces?: JobPlace[];
     domainPreference?: string | null;
     companyTypePreference?: string | null;
     requiredCertifications?: string[];
@@ -1138,7 +1201,10 @@ export function scoreCandidateAgainstRequirements(
   const targetIndustry = req.domainPreference || req.industry;
   const industryScore = scoreIndustry(targetIndustry, cv.industries ?? null);
   const targetLocation = req.overrideLocation || req.location;
-  const locEval = evaluateLocationMatch(targetLocation, cv.location, req.strictLocation);
+  // A TA's "only in X" wording names its own place, so it keeps the name rule.
+  const locEval = req.jobPlaces?.length && !req.overrideLocation
+    ? scorePlace(req.jobPlaces, cv.place, req.strictLocation)
+    : evaluateLocationMatch(targetLocation, cv.location, req.strictLocation);
   const locationScore = locEval.score;
   const locationStatus = locEval.status;
   const locationGate = locEval.gate;
@@ -1268,6 +1334,7 @@ export function scoreCandidateAgainstRequirements(
     locationStatus,
     locationGate,
     locationPenalty,
+    ...(locEval.distanceKm !== undefined ? { distanceKm: locEval.distanceKm, nearPlace: locEval.nearPlace } : {}),
     matchedRequired: skillScores.matchedRequired,
     missingRequired: skillScores.missingRequired,
     matchedPreferred: skillScores.matchedPreferred,

@@ -242,6 +242,7 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` or any 
 - 2026-11-20 (UX audit) The new UI's CV routes (`/api/ui/cv`, `/api/ui/cv-box`) no longer load every application on the desk when the one they need is not held: `src/lib/primeApplication.ts` reads the application alone and loads only its opening (falls back to the old whole-desk load if that read fails). The CV popup waited 8-12 s live before.
 - 2026-11-20 (D11 item 4) The new UI's green box: `src/app/api/ui/cv-box` reads what the CAREER141 box shows (boxContent; mayOpenCv, as the Prepared CV) and saves what AURA put in it through the old `saveReviewDetails` (designation, company, salaries, notice to the candidate, notes to the application; the old save replaces the TA's notes, so the held notes are sent back unchanged unless the box changed them - `src/lib/uiCvBox.ts`). `convex/ui/cvAgent.ts` `ui/cvAgent:ask` (Haiku, aiRuns "cv", $5 a day) changes the box in the TA's words or answers from the CV text; it saves nothing. Before this the box's text lived only on the screen.
 - 11 Nov 2026 (sweep-batches PR): the `bg-sept5-reextractor` cron registration was removed from `convex/crons.ts` (module kept).
+- 2026-11-30 `updateCandidateFields` schedules `candidates/place:one` when `location` or `rawText` changes, so the candidate's map place (`candidates.place`, `placeDistrict`) is re-read (code only, no AI); a nightly `candidate-place-sweep` cron catches every other write path. See database-search for how reverse match uses it.
 
 - 2026-10-29: preserve unread CVs/applicants, replace model rejection with fallback attempts and review, keep verified raw text until success, and suppress implicit scoring/advancement when filing unread uploads. Regression coverage: `tests/cvrecovery.test.ts`.
 
@@ -274,6 +275,7 @@ verified-commit: 89cc6f1
 verified-hash: 7829f9a2a4652eff494d4aed4a9fa28be111518d
 verified-date: 2026-11-03
 sources:
+  convex/candidates/place.ts
   src/components/HhUpload.tsx
   src/components/ScoopUpload.tsx
   convex/lib/jsonAnswer.ts

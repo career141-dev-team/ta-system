@@ -322,6 +322,7 @@ Repo hard rules that apply: never touch the live backend from a laptop (no `conv
 - 2026-11-28 Referral Search ticks carry across searches (TA feedback: they exported once per search): old app keeps them in the browser per opening and exports all at once (`picks`, `picksBySearch`); new UI keeps them per chat.
 - 2026-11-26 The new UI's Database chat asks the chip search first (`src/lib/chipSearchClient.ts` in `src/app/api/ui/database/route.ts`, plain-words mode only; Boolean unchanged). The chip search is its own service, `services/chip-search` (`server.ts`), on the app's Docker network as `http://chip-search:3311`: every candidate's search card in memory (94,830, ~0.8 GB), the Run 7 search `convex/lib/search/chipSearch.ts` (job title tier, then town / industry / level / specialist word / years, then a Haiku check of the top 60), three Haiku reads per search, $10/day cap (`CHIP_DAILY_USD`). Any failure answers null and the old engine runs; `C141_CHIP_SEARCH=off` switches it off. Cards: built once on the server (25-26 Nov, read-only export + Haiku batches), new candidates nightly by `build.ts` (`nightly.sh`, read-only export via `export.sql`, at most 3,000 a night; changed records keep their card). Measured on 200 blind-graded jobs: useful top 10 63%, years in range 99%. Old AURA's own Database page is unchanged. Test: `tests/chipsearchlive.test.ts`.
 - 2026-11-25 Reverse match: one person once (`dedupeByPerson`, same name and title) and a TA judge on the engine's best 40 (`convex/lib/taJudge.ts`, called in `matching/agent2.ts`): anonymous lines (title, employer, years, place, skills) to the text model, `n|score|reason` back; its score orders the list, under 50 leaves it, its reason leads the row; no answer = the engine's list stands. Engine scores sat at 93-100 on real openings and a product engineer headed the Garment Technologist list. Test: `tests/tajudge.test.ts`.
+- 2026-11-30 Reverse match by distance, nobody lost to place: `candidates.place` (+ `placeDistrict`) is read by code from `location`, else the CV's address line (`lib/search/candidatePlace.ts` placeFor/currentPlace over `lkPlaces.placeOfText`: commas, roads skipped, "Colombo 03", districts, provinces, abroad by whole word, one-letter typos of main towns); `candidates/place.ts` one / backfill (dryRun default, counts + unread texts in taSettings `placeBackfill:<runId>`, `report`) / nightly `sweep` cron. agent2 reads the job's places (`jobPlacesOf`: workLocations lat/lng/radiusKm, else names), adds a place leg (`matching/search:titleNear` on index `search_title_near` filtered by placeDistrict, up to 8 districts), scores with `cvScoring.scorePlace` (inside radius pass; outside 0 to -15 up to 3x, -20 beyond; no radius set = no penalty; not on file neutral; abroad -30 kept; strict excludes only known-outside), the 60 floor reads `scoreBeforePlace`, keyword-only people without a Convex embedding are scored on 0.3 instead of dropped, the judge sees the km and is told not to mark down for place; results carry `distanceKm`/`nearPlace` (Database CVs row "· 6 km from Kandy"). `evaluateLocationMatch` bugs fixed: an unknown town and strict-with-no-place are no longer excluded, short country keys match whole words only (Ukuwela is not the UK). Proof: `matching/placeCompare:run` (read only). Tests: `tests/placematch.test.ts`, `tests/lkplaces.test.ts`.
 
 - 2026-09-13 (pre-repo, in `dbMatch.ts` header): database matches agreed: nearest 300, hard rules, rules score; model review removed after a blind test of 184 CVs; MEANING_FLOOR 50 and CLOSE_IN_MEANING 0.75 set from a 704-profile blind test.
 - 2026-09-14 `7470f4f` new TA platform with search, matching and P1 safeguards.
@@ -372,10 +373,12 @@ With `ANTHROPIC_API_KEY` set (and `C141_LLM_PROVIDER` not `openrouter`) the Deep
 **Haiku only, and cached (5 Nov 2026, later):** with the key set, `askClaudeFirst`, `askBridge`, the CLI scoring (`claudeMatch`), CLI web search and the CV vision bridge all step aside (`hasToken()` is false, `haikuOnly()` in `src/lib/claudeSub.ts`), so every answer is `claude-haiku-5-5` on the API. `anthropicModelFor` ignores `C141_MODEL_*`; `C141_RESEARCH_PROVIDER` does not apply; the reference-CV parser drops its OpenRouter/OpenAI fallbacks; the jdParser drops NVIDIA. System prompts carry `cache_control` in both runtimes.
 
 <!-- skill-meta
-verified-commit: e94e1bee
-verified-hash: e55805370f8e5c0a60ddb71fd8a02a460ef4d543
-verified-date: 2026-11-29
+verified-commit: 1489d579
+verified-hash: 9d87e68f904d018a5674ec8f078e9680b4033566
+verified-date: 2026-11-30
 sources:
+  convex/lib/search/candidatePlace.ts
+  convex/matching/placeCompare.ts
   convex/lib/search/lkPlaces.ts
   src/lib/engineSearch.ts
   src/lib/scoring.ts

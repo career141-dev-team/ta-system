@@ -711,6 +711,15 @@ crons.interval(
   internal.aiCalls.voiceCalls.failStaleVoiceCallSessions,
 );
 
+// Candidate places (30 Nov 2026): re-read the place of everyone changed since
+// the last run, whichever path changed them. 21:40 UTC = 03:10 Colombo, quiet.
+crons.daily(
+  "candidate-place-sweep",
+  { hourUTC: 21, minuteUTC: 40 },
+  internal.candidates.place.sweep,
+  {}
+);
+
 crons.daily(
   "renew-graph-subscriptions",
   { hourUTC: 3, minuteUTC: 0 }, // Runs daily at 03:00 UTC

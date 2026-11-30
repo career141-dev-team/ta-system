@@ -584,6 +584,10 @@ export const updateCandidateFields = internalMutation({
     if (Object.keys(details.patch).length > 0) definedPatches.cvDetailsRead = details.held;
 
     await ctx.db.patch(targetId, definedPatches);
+    // A new location or CV text: read the person's place on the map again
+    // (candidates/place.ts; scheduled so the place list stays out of this module).
+    if (definedPatches.location !== undefined || definedPatches.rawText !== undefined)
+      await ctx.scheduler.runAfter(0, internal.candidates.place.one, { candidateId: targetId });
     // One CV file per person (2 Oct): a different file of someone we already hold
     // takes the old one's place on every opening, and the old file is removed.
     if (survivor && args.cvUploadId) await replaceHeldCv(ctx, survivor._id, survivor.cvUploadId, args.cvUploadId);

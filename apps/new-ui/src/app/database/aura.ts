@@ -32,6 +32,8 @@ export type Person = {
   career?: { period: string; title: string; company: string }[];
   /** The search could not confirm everything asked for this person (something is not on file). */
   unsure?: boolean;
+  /** How far from the job's place, from reverse match: "6 km from Kandy" (30 Nov 2026). */
+  away?: string;
 };
 
 export const POOL: Person[] = [

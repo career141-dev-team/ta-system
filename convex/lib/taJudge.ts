@@ -50,7 +50,7 @@ const clean = (s: unknown, max: number) => String(s ?? "").replace(/[\r\n|]+/g, 
 export function judgeLine(n: number, r: JudgeRow): string {
   const years = typeof r.years === "number" && Number.isFinite(r.years) ? `${Math.round(r.years * 10) / 10} yrs` : "years not stated";
   const skills = r.skills.map((s) => clean(s, 40)).filter(Boolean).slice(0, 6).join(", ");
-  return `${n}. ${clean(r.title, 80) || "title not stated"} at ${clean(r.company, 60) || "employer not stated"} · ${years} · ${clean(r.location, 50) || "place not stated"}${skills ? ` · ${skills}` : ""}`;
+  return `${n}. ${clean(r.title, 80) || "title not stated"} at ${clean(r.company, 60) || "employer not stated"} · ${years} · ${clean(r.location, 90) || "place not stated"}${skills ? ` · ${skills}` : ""}`;
 }
 
 export function judgePrompt(job: JudgeJob, lines: string[]): { system: string; user: string } {
@@ -67,6 +67,7 @@ ${lines.join("\n")}
 
 For every person, one line, nothing else:
 n|score|reason
+Place: judge the work, not the place. Never mark a person down because their place is not stated, or because it is inside the job's area; the distance in km is shown only so you can mention a long way off.
 score 0-100: 85+ = does this exact job at the right level now; 70-84 = close (similar title, one level off, or adjacent industry); 50-69 = possible but a stretch; under 50 = a TA would not put them forward.
 reason: under 15 words, what fits and what is missing.`,
   };

@@ -57,6 +57,7 @@ import type * as analytics from "../analytics.js";
 import type * as applications_applications from "../applications/applications.js";
 import type * as candidates_backfillLocation from "../candidates/backfillLocation.js";
 import type * as candidates_candidates from "../candidates/candidates.js";
+import type * as candidates_place from "../candidates/place.js";
 import type * as candidates_dedupLock from "../candidates/dedupLock.js";
 import type * as candidates_derivations from "../candidates/derivations.js";
 import type * as candidates_governance from "../candidates/governance.js";
@@ -217,6 +218,7 @@ import type * as mailIntake_setCvs from "../mailIntake/setCvs.js";
 import type * as mailIntake_shortlist from "../mailIntake/shortlist.js";
 import type * as mailIntake_sync from "../mailIntake/sync.js";
 import type * as matching_agent2 from "../matching/agent2.js";
+import type * as matching_placeCompare from "../matching/placeCompare.js";
 import type * as matching_queries from "../matching/queries.js";
 import type * as matching_reindexVectors from "../matching/reindexVectors.js";
 import type * as matching_search from "../matching/search.js";
@@ -404,6 +406,7 @@ declare const fullApi: ApiFromModules<{
   "applications/applications": typeof applications_applications;
   "candidates/backfillLocation": typeof candidates_backfillLocation;
   "candidates/candidates": typeof candidates_candidates;
+  "candidates/place": typeof candidates_place;
   "candidates/dedupLock": typeof candidates_dedupLock;
   "candidates/derivations": typeof candidates_derivations;
   "candidates/governance": typeof candidates_governance;
@@ -564,6 +567,7 @@ declare const fullApi: ApiFromModules<{
   "mailIntake/shortlist": typeof mailIntake_shortlist;
   "mailIntake/sync": typeof mailIntake_sync;
   "matching/agent2": typeof matching_agent2;
+  "matching/placeCompare": typeof matching_placeCompare;
   "matching/queries": typeof matching_queries;
   "matching/reindexVectors": typeof matching_reindexVectors;
   "matching/search": typeof matching_search;
@@ -698,6 +702,7 @@ declare const fullApi: ApiFromModules<{
   "applications/applications": typeof applications_applications;
   "candidates/backfillLocation": typeof candidates_backfillLocation;
   "candidates/candidates": typeof candidates_candidates;
+  "candidates/place": typeof candidates_place;
   "candidates/dedupLock": typeof candidates_dedupLock;
   "candidates/derivations": typeof candidates_derivations;
   "candidates/governance": typeof candidates_governance;
@@ -847,6 +852,7 @@ declare const fullApi: ApiFromModules<{
   "mailIntake/shortlist": typeof mailIntake_shortlist;
   "mailIntake/sync": typeof mailIntake_sync;
   "matching/agent2": typeof matching_agent2;
+  "matching/placeCompare": typeof matching_placeCompare;
   "matching/queries": typeof matching_queries;
   "matching/reindexVectors": typeof matching_reindexVectors;
   "matching/search": typeof matching_search;
