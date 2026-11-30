@@ -20,6 +20,9 @@ export type LivePerson = {
   career?: { period: string; title: string; company: string }[];
   /** The search could not confirm everything asked for this person. */
   unsure?: boolean;
+  /** What the record holds, for the shared filters (26 Nov); missing from an older backend. */
+  gender?: string | null;
+  qualification?: string | null;
 };
 export type LiveAnswer = { ok: true; total: number; rows: LivePerson[]; read: string | null; reply?: string | null; trail?: string[]; chips: string[]; refining: boolean; problem: string | null };
 
@@ -95,6 +98,8 @@ export function personOf(p: LivePerson, cv?: string): Person {
     ...(cv ? { cv } : {}),
     ...(p.career?.length ? { career: p.career } : {}),
     ...(p.unsure ? { unsure: true } : {}),
+    ...(p.gender ? { gender: p.gender } : {}),
+    ...(p.qualification ? { education: p.qualification } : {}),
   };
 }
 

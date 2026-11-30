@@ -11,14 +11,6 @@ export const EXPERIENCE: MenuOption[] = [
   { value: "10-99", label: "10 years or more" },
 ];
 
-export const NOTICE: MenuOption[] = [
-  { value: "", label: "Any notice" },
-  { value: "0-0", label: "Can start now" },
-  { value: "1-30", label: "Up to 1 month" },
-  { value: "31-90", label: "1 to 3 months" },
-  { value: "91-999", label: "Over 3 months" },
-];
-
 /** A "lo-hi" range from the menus above; empty means any. */
 export const inRange = (n: number, r: string) => {
   if (!r) return true;
@@ -29,3 +21,71 @@ export const inRange = (n: number, r: string) => {
 /** The filter pill's look (search box and the menus), on the design tokens. */
 export const FIELD_PILL =
   "flex h-[max(2.6rem,34px)] items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface px-[max(1.1rem,12px)] text-small";
+
+/* ---------- One filter set for every candidate list (meeting 26 Nov 2026) ----------
+ * Owner: "keep it the same for all the filters, don't reduce" - gender, education,
+ * location and one notice list on every screen. Nothing on file always passes: most
+ * records hold no gender or notice, and a filter that drops them empties the list
+ * without saying why (the search fault fixed 25 Nov). */
+
+export const GENDERS: MenuOption[] = [
+  { value: "", label: "Any gender" },
+  { value: "Female", label: "Female", hint: "and anyone with no gender on file" },
+  { value: "Male", label: "Male", hint: "and anyone with no gender on file" },
+];
+
+/** The owner's notice list (meeting 26 Nov): at most this many days; unknown passes. */
+export const NOTICES: MenuOption[] = [
+  { value: "", label: "Any notice" },
+  { value: "0-0", label: "Can start now" },
+  { value: "0-7", label: "1 week" },
+  { value: "0-14", label: "2 weeks" },
+  { value: "0-30", label: "1 month" },
+  { value: "0-60", label: "2 months" },
+  { value: "0-90", label: "3 months" },
+];
+
+/** A "lo-hi" band; empty = any; nothing on file passes. */
+export const inBand = (v: number | null | undefined, band: string) => {
+  if (!band) return true;
+  if (v == null || Number.isNaN(v)) return true;
+  const [lo, hi] = band.split("-").map(Number);
+  return v >= lo && v <= hi;
+};
+
+/** Each value once, however a CV spelled its case or spaces, sorted. */
+export const distinct = (values: (string | null | undefined)[]) => {
+  const seen = new Map<string, string>();
+  for (const v of values) {
+    const t = v?.trim().replace(/\s+/g, " ");
+    if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+};
+
+/** A pick list built from the rows: "Any …" first, then each value once. */
+export const choicesOf = (any: string, values: (string | null | undefined)[]): MenuOption[] => [
+  { value: "", label: any },
+  ...distinct(values).map((v) => ({ value: v, label: v })),
+];
+
+type Facts = { gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[] | null; location?: string | null };
+
+/** Everything that says what a person studied or holds: degree, school, certificates ("NDT"). */
+export const educationText = (p: Facts) => [p.qualification, p.education, ...(p.certifications ?? [])].filter(Boolean).join(" · ");
+
+/** The education values a list can offer (degrees and certificates on these rows). */
+export const educationChoices = (rows: Facts[]) => choicesOf("Any education", rows.flatMap((p) => [p.qualification, ...(p.certifications ?? [])]));
+
+const low = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
+
+/** Gender, education and location for one row, by the one rule. */
+export function factsMatch(p: Facts, f: { gender?: string; education?: string; location?: string }): boolean {
+  if (f.gender && p.gender && low(p.gender) !== low(f.gender)) return false;
+  if (f.education) {
+    const t = low(educationText(p));
+    if (t && !t.includes(low(f.education))) return false;
+  }
+  if (f.location && p.location && !low(p.location).includes(low(f.location))) return false;
+  return true;
+}

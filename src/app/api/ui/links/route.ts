@@ -66,6 +66,11 @@ export async function GET(req: NextRequest) {
   const nameOf = new Map(users.map((u) => [u.id, u.name]));
   const deskWide = new Set(users.filter(isDeskWide).map((u) => u.id));
   const location = workLocationView(opening, req.nextUrl.searchParams.get("location") ?? undefined);
+  // The linked people's own facts for the shared filters (gender, education, where
+  // they live, notice - meeting 26 Nov 2026): every linked candidate fetched in ONE
+  // batch, then read from memory - never one lookup per row (up to 2,000 rows).
+  const linked = [...new Set(repo.linkVault(openingId).map((r) => r.candidateId).filter((x): x is string => !!x))];
+  if (linked.length) await primeStore({ openingId, candidateIds: linked });
   const rows = scopeLinks(repo.linkVault(openingId), user, (id) => deskWide.has(id))
     .filter(({ row }) => inWorkLocation(row, location))
     .map(({ row: r }) => {
@@ -75,6 +80,7 @@ export async function GET(req: NextRequest) {
       const onPipeline = found && !movedBackToTables(found) && !awaitingShortlist(found) ? found : null;
       const { app, takenBy } = rowApplication(r, onPipeline, (id) => deskWide.has(id));
       const declined = [...(r.conversationLog ?? [])].reverse().find((l) => l.channel === "Not interested");
+      const person = r.candidateId ? repo.candidate(r.candidateId) : null;
       return {
         id: r.id,
         sheet: r.level ?? null,
@@ -94,6 +100,12 @@ export async function GET(req: NextRequest) {
         // The linked candidate, so the new UI's "View CV" opens their real CV through
         // /api/ui/cv?candidate= (which checks the reader may open it) - 23 Nov 2026.
         cvId: r.candidateId ?? null,
+        // Nothing on file when the row has no linked candidate: every filter lets it through.
+        gender: person?.gender ?? null,
+        qualification: [person?.educationDegree, person?.qualifications].filter(Boolean).join(" · ") || null,
+        education: person?.educationInstitution ?? null,
+        home: person?.location ?? r.capture?.location ?? null,
+        noticeDays: person?.noticePeriodDays ?? null,
         cvMatch: r.cvMatch && !r.cvMatch.decided ? { name: r.cvMatch.fullName, strength: r.cvMatch.strength, reasons: r.cvMatch.reasons } : null,
         addOn: !!r.isAddOn,
         pipeline: app ? STAGE_LABEL[app.stage as keyof typeof STAGE_LABEL] ?? app.stage : null,

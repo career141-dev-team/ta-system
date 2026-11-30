@@ -106,6 +106,10 @@ export interface CandidateLike {
   noticePeriodDays?: number;
   phone?: string;
   email?: string;
+  gender?: string;
+  educationDegree?: string;
+  educationInstitution?: string;
+  certifications?: string[];
 }
 
 /** One card on the board: only what the card draws, never the CV text or a score paragraph. */
@@ -115,7 +119,12 @@ export function toCard(
   missing: string[],
   me: string,
   ownerName: string | null,
+  /** A TA Lead, Director, Ops or admin: sees every candidate's contact (30 Nov 2026). */
+  seesAll = false,
 ) {
+  // Another recruiter's claim locks contact for a TA, as Scoops does
+  // (ui/opening:scoops); the desk-wide roles still see it.
+  const locked = !!app.ownerTaId && app.ownerTaId !== me && !seesAll;
   return {
     id: app.id,
     stage: app.stage,
@@ -125,8 +134,13 @@ export function toCard(
     location: candidate?.location ?? null,
     years: candidate?.totalExperienceYears ?? null,
     noticeDays: candidate?.noticePeriodDays ?? null,
-    phone: candidate?.phone ?? null,
-    email: candidate?.email ?? null,
+    phone: locked ? null : candidate?.phone ?? null,
+    email: locked ? null : candidate?.email ?? null,
+    // For the filters every list shares (meeting 26 Nov 2026).
+    gender: candidate?.gender ?? null,
+    qualification: candidate?.educationDegree ?? null,
+    education: candidate?.educationInstitution ?? null,
+    certifications: candidate?.certifications ?? [],
     channel: app.sourcingChannel,
     /** Whether the candidate has replied to the desk at all (the pipeline's stats). */
     replied: !!app.lastCandidateReplyAt,

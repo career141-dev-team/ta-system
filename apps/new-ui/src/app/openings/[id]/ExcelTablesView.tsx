@@ -11,7 +11,7 @@ import PillMenu, { type MenuOption } from "./PillMenu";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import WorkdayBlocked from "./WorkdayBlocked";
-import { FIELD_PILL } from "./filters";
+import { FIELD_PILL, GENDERS, NOTICES, choicesOf, educationChoices, factsMatch, inBand } from "./filters";
 import { useFilters } from "@/lib/filters";
 import { cvUrl, jobFromAddress, LIVE, useLive } from "@/lib/backend";
 import { actionFor, addedBucket, sendLink, sheetDate, sheetsOf, useLiveLinks, VIA_FROM, type LiveLinks, type LiveRow } from "./excelLive";
@@ -66,6 +66,12 @@ type Row = {
   profile?: Profile;
   /** Another TA shortlisted this person first: nothing to send to the pipeline. */
   shortlistedBy?: string;
+  /** The linked person's gender, degree/school, home town and notice, for the shared filters. */
+  gender?: string | null;
+  qualification?: string | null;
+  education?: string | null;
+  home?: string | null;
+  noticeDays?: number | null;
 };
 // own: false = a sheet only another TA's rows sit on (live) - not this person's to rename or delete.
 type Sheet = { n: number; date: string; name?: string; own?: boolean };
@@ -228,6 +234,11 @@ function liveRow(l: LiveRow, where: Map<string, string>): Row {
     notes: l.notes.map((n) => n.note),
     matches: l.cvMatch ? [{ name: l.cvMatch.name, detail: l.cvMatch.reasons.join(" · ") }] : undefined,
     shortlistedBy: l.shortlistedBy ?? undefined,
+    gender: l.gender,
+    qualification: l.qualification,
+    education: l.education,
+    home: l.home,
+    noticeDays: l.noticeDays,
   };
 }
 const keyOf = (url: string) => (url.match(LI)?.[1] ?? url).toLowerCase();
@@ -275,9 +286,9 @@ export default function ExcelTablesView() {
     // Every sheet, everyone's rows (that this person may see), any time - old AURA's
     // own start (lib/linkViews: by "", day ""). "me" + "today" hid every row added
     // before today, so jobs with 95 LinkedIn rows showed an empty table (20 Nov).
-    { interest: "all" as string, eyeOnly: false as boolean, addOnsOnly: false as boolean, q: "", by: "all" as string, added: "any" },
+    { interest: "all" as string, eyeOnly: false as boolean, addOnsOnly: false as boolean, q: "", by: "all" as string, added: "any", gender: "", education: "", home: "", notice: "" },
   );
-  const { eyeOnly, addOnsOnly, q, by, added } = kept;
+  const { eyeOnly, addOnsOnly, q, by, added, gender, education, home, notice: noticeBand } = kept;
   const interest = kept.interest as Interest | "all";
   const setInterest = (v: Interest | "all") => setKept({ interest: v });
   const setEyeOnly = (v: boolean | ((x: boolean) => boolean)) => setKept({ eyeOnly: typeof v === "function" ? v(eyeOnly) : v });
@@ -349,6 +360,9 @@ export default function ExcelTablesView() {
         (added === "week" && x.added !== "week" ? true : false)) &&
       (!eyeOnly || x.eye) &&
       (!addOnsOnly || x.addOn) &&
+      // A row with no linked person has nothing on file and passes (26 Nov).
+      factsMatch({ ...x, location: x.home }, { gender, education, location: home }) &&
+      inBand(x.noticeDays, noticeBand) &&
       words.every((w) =>
         `${x.name} ${x.title} ${x.company} ${x.phone ?? ""}`
           .toLowerCase()
@@ -813,6 +827,10 @@ export default function ExcelTablesView() {
             mark="tick"
             pillClass={FIELD_PILL + " text-ink-2"}
           />
+          <PillMenu key={`g-${gender}`} options={GENDERS} initial={gender} onChange={(v) => setKept({ gender: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
+          <PillMenu key={`e-${education}`} options={educationChoices(rows)} initial={education} onChange={(v) => setKept({ education: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
+          <PillMenu key={`h-${home}`} options={choicesOf("Any location", rows.map((x) => x.home))} initial={home} onChange={(v) => setKept({ home: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
+          <PillMenu key={`n-${noticeBand}`} options={NOTICES} initial={noticeBand} onChange={(v) => setKept({ notice: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
           {nFilters > 0 && (
             <button type="button" onClick={resetFilters} className="h-[max(2.4rem,33px)] shrink-0 rounded-full px-3 text-small font-medium text-brand-strong hover:bg-surface-2">
               Reset{nFilters > 1 ? ` (${nFilters})` : ""}

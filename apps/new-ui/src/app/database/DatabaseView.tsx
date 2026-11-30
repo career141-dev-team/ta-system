@@ -919,6 +919,7 @@ export default function DatabaseView() {
           })()}
           onSuggest={send}
           panel={panelOf(contextOf(thread?.turns ?? []).chips)}
+          cities={contextOf(thread?.turns ?? []).last.map((p) => p.city)}
           hasPeople={mode === "people"}
           onPanel={(p, said) => send(said, { panel: p })}
         />
@@ -1886,10 +1887,13 @@ function Composer({
   mode,
   onFile,
   panel,
+  cities,
   hasPeople,
   onPanel,
 }: {
   panel: Panel;
+  /** The places of the people listed now, for the Filters' Place row. */
+  cities?: string[];
   hasPeople: boolean;
   onPanel: (p: Panel, said: string) => void;
   value: string;
@@ -1920,7 +1924,7 @@ function Composer({
       {/* One row above the typing bar: the filters at the left, AURA's next steps at the right. */}
       {(hasPeople || (suggestions && suggestions.length > 0)) && (
         <div className="mx-auto mb-3 flex w-full max-w-[56rem] items-center gap-4">
-          {hasPeople && <FilterBar panel={panel} busy={busy} className="shrink-0" onApply={onPanel} />}
+          {hasPeople && <FilterBar panel={panel} cities={cities} busy={busy} className="shrink-0" onApply={onPanel} />}
           {/* One row at every width (28 Nov 2026: on a laptop the next steps fell to a second line
               and pushed the talk up): they slide sideways when there is no room. */}
           {suggestions && suggestions.length > 0 && (

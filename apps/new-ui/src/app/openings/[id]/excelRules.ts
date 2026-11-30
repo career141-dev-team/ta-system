@@ -27,6 +27,12 @@ export type LiveRow = {
   createdAt: number;
   workLocationId: string | null;
   notes: { id: string; note: string; mine: boolean }[];
+  /** The linked person's facts for the shared filters (26 Nov); missing from an older backend. */
+  gender?: string | null;
+  qualification?: string | null;
+  education?: string | null;
+  home?: string | null;
+  noticeDays?: number | null;
 };
 export type LiveLinks = {
   rows: LiveRow[];
