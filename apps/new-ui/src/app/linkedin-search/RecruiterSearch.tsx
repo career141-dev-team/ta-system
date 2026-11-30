@@ -116,7 +116,7 @@ function Search({ store }: { store: string }) {
   const [location, setLocation] = useState("");
   const [said, setSaid] = useState<Record<string, string>>({});
   const [showChats, setShowChats] = useState(false);
-  const mic = useSpeech((t) => setText((x) => (x ? x + " " : "") + t));
+  const mic = useSpeech(text, setText);
   const table = useLiveLinks(job || null, live && !!job);
   const locations = table.data?.locations ?? [];
   const inTable = new Set((table.data?.rows ?? []).map((r) => bare(String((r as { linkedinUrl?: string }).linkedinUrl ?? ""))));

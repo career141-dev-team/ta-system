@@ -92,6 +92,7 @@ export const addPost = mutation({
     channel: v.optional(v.string()),
     live: v.optional(v.boolean()),
     link: v.optional(v.string()),
+    referee: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<Done> => {
     const jobId = ctx.db.normalizeId("jobs", args.openingId);
@@ -135,6 +136,7 @@ export const addPost = mutation({
       routingEmailAlias: `jobs+${slug}-${siblings.length + 1}${now.toString(36).slice(-3)}@career141.com`,
       assignedTaId: owner as Id<"users">,
       externalUrl: link,
+      referee: args.referee ?? false,
       postedAt: args.live ? now : null,
       status: args.live ? "live" : "draft",
       cvCountToday: 0,
@@ -155,6 +157,7 @@ export const updatePost = mutation({
     recruiterId: v.optional(v.string()),
     link: v.optional(v.string()),
     publicLink: v.optional(v.string()),
+    referee: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<Done> => {
     const p = await postFor(ctx, args.postId);
@@ -181,6 +184,7 @@ export const updatePost = mutation({
       if (url && !(/linkedin\.com\/(?:comm\/)?jobs\/view\//i.test(url) && linkedinJobId(url))) return refused(BAD_PUBLIC);
       patch.publicUrl = url || null;
     }
+    if (args.referee !== undefined) patch.referee = args.referee;
     await ctx.db.patch(p.postId, patch);
     const changed = "externalUrl" in patch && patch.externalUrl !== (p.post.externalUrl ?? null);
     await sideEffects(ctx, p.post.openingId, p.postId, p.user._id, (patch.externalUrl as string | null) ?? null, changed);
@@ -349,6 +353,7 @@ export const list = query({
         code: p.campaignCode ?? null,
         link: p.externalUrl ?? "",
         publicLink: p.publicUrl ?? "",
+        referee: p.referee ?? false,
         ownerId: (p.assignedTaId ?? null) as string | null,
         owner: p.assignedTaId ? nameOf.get(p.assignedTaId as string) ?? "" : "",
         today: p.cvCountToday ?? 0,

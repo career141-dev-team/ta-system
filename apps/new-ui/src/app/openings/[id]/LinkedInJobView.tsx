@@ -169,6 +169,8 @@ const STATUS_CHIP: Record<Status, string> = {
   draft: "bg-surface-2 text-ink-2",
   closed: "bg-surface-2 text-ink-3",
 };
+// The same violet as the opening's own RefereeBadge.
+const REFEREE_CHIP = CHIP + " bg-violet-soft text-violet";
 const FADE_OUT = { opacity: 0 };
 
 const count = (p: Post, t: Tab) => p.applicants[t].length + p.more[t];
@@ -177,7 +179,7 @@ const count = (p: Post, t: Tab) => p.applicants[t].length + p.more[t];
  *  posts') applicants on the right, each to be shortlisted or marked not a fit. */
 type DoorPosts = Answer<{
   me: string;
-  posts: { id: string; title: string; status: Status; channel: string; aliases: string[]; city: string; country: string; code: string | null; link: string; publicLink: string; owner: string; today: number }[];
+  posts: { id: string; title: string; status: Status; channel: string; aliases: string[]; city: string; country: string; code: string | null; link: string; publicLink: string; referee?: boolean; owner: string; today: number }[];
 }>;
 type DoorApps = Answer<{
   me: string;
@@ -218,7 +220,7 @@ export default function LinkedInJobView() {
         realPosts.posts.map((p) => ({
           id: p.id, title: p.title, aliases: p.aliases, city: p.city, country: p.country, owner: p.owner,
           channel: (["linkedin", "facebook", "email_campaign"].includes(p.channel) ? p.channel : "linkedin") as Channel,
-          code: p.code ?? undefined, recruiterLink: p.link, publicLink: p.publicLink, status: p.status, today: p.today,
+          code: p.code ?? undefined, recruiterLink: p.link, publicLink: p.publicLink, referee: p.referee, status: p.status, today: p.today,
           more: ZERO(), applicants: old.find((o) => o.id === p.id)?.applicants ?? NONE(),
         })),
       );
@@ -464,8 +466,8 @@ export default function LinkedInJobView() {
       // ponytail: the dialog picks the owner by name and the backend wants a person's id,
       // so changing who owns a post stays in AURA until the dialog lists real people.
       const call = isNew
-        ? doAdd({ openingId: job, title: p.title, channel: p.channel, live: p.status === "live", link: p.recruiterLink })
-        : doUpdate({ postId: p.id, title: p.title, city: p.city, country: p.country, aliases: p.aliases, link: p.recruiterLink, publicLink: p.publicLink });
+        ? doAdd({ openingId: job, title: p.title, channel: p.channel, live: p.status === "live", link: p.recruiterLink, referee: p.referee })
+        : doUpdate({ postId: p.id, title: p.title, city: p.city, country: p.country, aliases: p.aliases, link: p.recruiterLink, publicLink: p.publicLink, referee: p.referee });
       return void saved(call, p.title, isNew ? " added" : " saved");
     }
     if (isNew) {
@@ -528,6 +530,7 @@ export default function LinkedInJobView() {
                   onClick={() => choose(p.id)}
                   dot={DOT[p.status]}
                   title={p.title}
+                  referee={p.referee}
                   sub={`${p.city ? `${p.city} · ` : ""}posted by ${p.owner}`}
                   chip={p.status === "live" ? `${count(p, "new")} new applicants` : STATUS_LABEL[p.status]}
                   chipClass={p.status === "live" ? "bg-info-soft text-info" : STATUS_CHIP[p.status]}
@@ -835,7 +838,7 @@ export default function LinkedInJobView() {
 }
 
 /** One card in the Posts list (the design's card, with a status dot). */
-function PostCard({ on, onClick, dot, title, sub, chip, chipClass, extra }: { on: boolean; onClick: () => void; dot: string; title: string; sub: string; chip: string; chipClass: string; extra?: ReactNode }) {
+function PostCard({ on, onClick, dot, title, sub, chip, chipClass, extra, referee }: { on: boolean; onClick: () => void; dot: string; title: string; sub: string; chip: string; chipClass: string; extra?: ReactNode; referee?: boolean }) {
   return (
     <button
       type="button"
@@ -848,8 +851,9 @@ function PostCard({ on, onClick, dot, title, sub, chip, chipClass, extra }: { on
         {title}
       </span>
       <span className="text-small text-ink-3">{sub}</span>
-      <span className="flex items-center gap-2">
+      <span className="flex flex-wrap items-center gap-2">
         <span className={CHIP + " " + chipClass}>{chip}</span>
+        {referee && <span className={REFEREE_CHIP}>Referee opening</span>}
         {extra}
       </span>
     </button>
@@ -896,6 +900,7 @@ function PostHeader({
         )}
         <h3 className="text-h2 text-ink">{post.title}</h3>
         <span className={CHIP + " " + STATUS_CHIP[post.status]}>{STATUS_LABEL[post.status]}</span>
+        {post.referee && <span className={REFEREE_CHIP}>Referee opening</span>}
         <div className="flex gap-3 sm:ml-auto">
           <button type="button" disabled={!!statusWhy} title={statusWhy || undefined} onClick={() => onStatus(toLive ? "live" : "paused")} className={GHOST}>
             {post.status === "live" ? "Pause" : post.status === "closed" ? "Reopen" : post.status === "draft" ? "Go live" : "Resume"}
@@ -1052,9 +1057,6 @@ function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObje
   const JD_APPROVED = useJdApproved();
   const [title, setTitle] = useState(post?.title ?? "");
   const [referee, setReferee] = useState(post?.referee ?? false);
-  // ponytail: the backend's posts do not keep a referee flag yet, so on a real opening
-  // the switch would look saved and be lost. Sample build only until it is stored.
-  const showReferee = !useLive();
   const channel: Channel = post?.channel ?? "linkedin";
   const liveNow = JD_APPROVED;
   useGSAP(
@@ -1155,7 +1157,6 @@ function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObje
               {channel === "facebook" ? "Put it in the ad's pre-filled WhatsApp message." : "Ask applicants to put it in the email subject."}
             </p>
           )}
-          {showReferee && (
           <label className="mt-1 flex cursor-pointer items-center gap-3 rounded-md bg-surface-2 px-3 py-2.5 text-body text-ink">
             <input type="checkbox" checked={referee} onChange={(e) => setReferee(e.target.checked)} className="peer sr-only" />
             <span
@@ -1172,7 +1173,6 @@ function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObje
               <span className="text-small">{referee ? "On — also hunt referees from this post" : "Off — candidates only"}</span>
             </span>
           </label>
-          )}
           {!isNew && (
             <>
               {field("aliases", "Also known as · old or boosted titles, comma between", post?.aliases.join(", "), "SAP Lead, S/4 Lead")}

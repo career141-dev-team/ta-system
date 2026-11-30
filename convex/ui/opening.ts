@@ -158,6 +158,8 @@ export const scoops = query({
     const people = await Promise.all(
       rows.map(async (a) => {
         const c = await ctx.db.get(a.candidateId);
+        // The collision lock binds TAs and TA Support only (src/lib/auth.ts): desk-wide roles act past a claim.
+        const claimLocked = !!a.ownerTaId && a.ownerTaId !== o.user._id && !isDeskWideUser(o.user);
         // The dated job history is on candidateResumes (see matches below).
         const resume = c ? await ctx.db.query("candidateResumes").withIndex("by_candidateId", (q) => q.eq("candidateId", c._id)).first() : null;
         const jobs = recentJobs((resume?.jobHistory?.length ? resume.jobHistory : c?.jobHistory) ?? []);
@@ -169,9 +171,10 @@ export const scoops = query({
           // The JD match (cvs/cvScoringActions); absent until the JD is approved.
           score: a.aiMatchScore ?? a.taMatchScore ?? null,
           linkedinUrl: c?.linkedinUrl ?? null,
-          // Another recruiter's claim locks contact, so it is not sent to export either.
-          phone: a.ownerTaId && a.ownerTaId !== o.user._id ? null : c?.phone ?? null,
-          email: a.ownerTaId && a.ownerTaId !== o.user._id ? null : c?.email ?? null,
+          claimLocked,
+          // Another recruiter's claim locks contact for a TA (owner, 26 Nov); leads and admins see it.
+          phone: claimLocked ? null : c?.phone ?? null,
+          email: claimLocked ? null : c?.email ?? null,
           sentBy: (a.scoopFromUserId ?? a.scoopByUserId ?? null) as string | null,
         };
       }),
