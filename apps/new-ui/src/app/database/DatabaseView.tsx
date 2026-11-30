@@ -21,6 +21,7 @@ import {
 } from "./aura";
 import { POOL, filterReply, panelOf } from "./aura";
 import FilterBar, { PILL } from "./FilterBar";
+import TickBar from "../openings/[id]/TickBar";
 import { petSay } from "@/lib/pet";
 import { zip } from "@/lib/zip";
 import { candidateCall, cvHeaders, cvUrl, door, OLD_SERVER, queryOnce, useDoorMutation, useDoorQuery, useLive } from "@/lib/backend";
@@ -919,6 +920,7 @@ export default function DatabaseView() {
           })()}
           onSuggest={send}
           panel={panelOf(contextOf(thread?.turns ?? []).chips)}
+          cities={contextOf(thread?.turns ?? []).last.map((p) => p.city)}
           hasPeople={mode === "people"}
           onPanel={(p, said) => send(said, { panel: p })}
         />
@@ -1545,10 +1547,12 @@ function Results({
 }) {
   const shown = open ? people : people.slice(0, 4);
   const compact = !!picked;
-  // Tick people, then download their CVs together (owner 28 Nov 2026).
+  // Tick people, then download their CVs together (owner 28 Nov 2026), export them or
+  // add them to an opening (PR 3, 30 Nov 2026) - so everyone can be ticked, and
+  // Download takes only the ticked people with a CV file.
   const [ticked, setTicked] = useState<string[]>([]);
-  const withCv = people.filter((p) => p.cv);
-  const all = withCv.length > 0 && withCv.every((p) => ticked.includes(p.id));
+  const withCv = people.filter((p) => p.cv && ticked.includes(p.id));
+  const all = people.length > 0 && people.every((p) => ticked.includes(p.id));
   const toggle = (id: string) => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
   // "See all" / "Show fewer" changes the list in place: the one switch, not a jump.
   const list = useRef<HTMLUListElement>(null);
@@ -1562,20 +1566,28 @@ function Results({
   );
   return (
     <div className="flex flex-col gap-[max(0.6rem,6px)]">
-      {withCv.length > 0 && (
+      {people.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 text-small">
           <label className="flex items-center gap-2 text-ink-2">
-            <input type="checkbox" checked={all} onChange={() => setTicked(all ? [] : withCv.map((p) => p.id))} className="size-[max(1.3rem,20px)] cursor-pointer accent-[var(--color-brand)]" />
-            {all ? "Untick all" : `Tick all ${withCv.length}`}
+            <input type="checkbox" checked={all} onChange={() => setTicked(all ? [] : people.map((p) => p.id))} className="size-[max(1.3rem,20px)] cursor-pointer accent-[var(--color-brand)]" />
+            {all ? "Untick all" : `Tick all ${people.length}`}
           </label>
+          {ticked.length > 0 && (
+            <TickBar
+              candidateIds={ticked}
+              from="database"
+              sample={() => ({ title: "Database", columns: ["Name", "Phone", "Email", "LinkedIn", "Current designation", "Current company"], rows: people.filter((p) => ticked.includes(p.id)).map((p) => [p.name, "", "", "", p.title, p.company]) })}
+              onClear={() => setTicked([])}
+            />
+          )}
           <button
             type="button"
-            disabled={!ticked.length || busy}
-            onClick={() => onDownload(people.filter((p) => ticked.includes(p.id)))}
+            disabled={!withCv.length || busy}
+            onClick={() => onDownload(withCv)}
             className="ml-auto flex h-[max(2.4rem,33px)] items-center gap-2 rounded-full bg-brand px-4 text-small font-medium text-white transition-colors hover:bg-brand-strong disabled:opacity-40"
           >
             <DownloadIcon />
-            {ticked.length ? `Download ${ticked.length} CV${ticked.length === 1 ? "" : "s"}` : "Tick people to download CVs"}
+            {withCv.length ? `Download ${withCv.length} CV${withCv.length === 1 ? "" : "s"}` : "Tick people to download CVs"}
           </button>
         </div>
       )}
@@ -1607,11 +1619,10 @@ function Results({
               <input
                 type="checkbox"
                 checked={ticked.includes(p.id)}
-                disabled={!p.cv}
                 onChange={() => toggle(p.id)}
-                aria-label={p.cv ? `Tick ${p.name}` : `${p.name} has no CV file on record`}
-                title={p.cv ? `Tick ${p.name} to download the CV` : "No CV file on record"}
-                className="absolute left-4 top-1/2 z-10 size-[max(1.3rem,20px)] -translate-y-1/2 cursor-pointer accent-[var(--color-brand)] disabled:cursor-not-allowed disabled:opacity-30"
+                aria-label={`Tick ${p.name}`}
+                title={p.cv ? `Tick ${p.name}` : `Tick ${p.name} (no CV file on record, so no CV download)`}
+                className="absolute left-4 top-1/2 z-10 size-[max(1.3rem,20px)] -translate-y-1/2 cursor-pointer accent-[var(--color-brand)]"
               />
               <button
                 type="button"
@@ -1886,10 +1897,13 @@ function Composer({
   mode,
   onFile,
   panel,
+  cities,
   hasPeople,
   onPanel,
 }: {
   panel: Panel;
+  /** The places of the people listed now, for the Filters' Place row. */
+  cities?: string[];
   hasPeople: boolean;
   onPanel: (p: Panel, said: string) => void;
   value: string;
@@ -1920,7 +1934,7 @@ function Composer({
       {/* One row above the typing bar: the filters at the left, AURA's next steps at the right. */}
       {(hasPeople || (suggestions && suggestions.length > 0)) && (
         <div className="mx-auto mb-3 flex w-full max-w-[56rem] items-center gap-4">
-          {hasPeople && <FilterBar panel={panel} busy={busy} className="shrink-0" onApply={onPanel} />}
+          {hasPeople && <FilterBar panel={panel} cities={cities} busy={busy} className="shrink-0" onApply={onPanel} />}
           {/* One row at every width (28 Nov 2026: on a laptop the next steps fell to a second line
               and pushed the talk up): they slide sideways when there is no room. */}
           {suggestions && suggestions.length > 0 && (

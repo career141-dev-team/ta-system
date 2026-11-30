@@ -27,7 +27,7 @@ import { cachedEngineSearch, deskCriteria, engineSearch, incompleteProblem, quic
 import { conversationText, describe, parseBoolean, parseConversation } from "@/lib/query";
 import { keywordRetrieve } from "@/lib/retrieve";
 import { currentUser } from "@/lib/session";
-import { personOf, readSearchBody, ROWS } from "@/lib/uiDatabase";
+import { personOf, educationAsked, byEducation, readSearchBody, ROWS } from "@/lib/uiDatabase";
 import { uiCors } from "@/lib/uiCors";
 import { safeErrorMessage } from "@/lib/userError";
 
@@ -90,6 +90,7 @@ export async function POST(req: NextRequest) {
   // the chat, so every search in the project keeps them; the TA's own later words still win.
   const said = guide ? `${guide}\n${q}` : q;
   const want = genderAsked(said);
+  const edu = educationAsked(said);
   const askedLimit = limitAsked(said, ROWS);
   const cap = askedLimit ?? ROWS;
   const turns = guide ? [`Project guidelines (keep them for every search here): ${guide}`, ...q.split("\n")] : q.split("\n");
@@ -153,20 +154,21 @@ export async function POST(req: NextRequest) {
       found = [...found.filter(named), ...found.filter((x) => !named(x))];
       // "unsure": the agent could not confirm everything asked for this person (something is not on
       // file). They come after the confirmed people whatever their score, so the screen says why.
-      const rows = found.slice(0, cap).map(({ a, c }) => ({ ...personOf(c, a.fit, a.reason), ...(a.tier === "unconfirmed" ? { unsure: true } : {}) }));
+      const ed = byEducation(found.map(({ a, c }) => ({ ...personOf(c, a.fit, a.reason), ...(a.tier === "unconfirmed" ? { unsure: true } : {}) })), edu);
+      const rows = ed.rows.slice(0, cap);
       // The chat shows plain text: a model's **bold** or `code` marks would show as symbols.
       const plain = (s: string) => s.replace(/\*\*|__|`/g, "").trim();
       if (rows.length || agentAns.reply) {
         return answer(req, {
           ok: true,
-          total: askedLimit ? rows.length : Math.max(rows.length, agentAns.total),
+          total: askedLimit || edu ? rows.length : Math.max(rows.length, agentAns.total),
           rows,
           read: agentAns.read || null,
           reply: agentAns.reply ? plain(agentAns.reply) : null,
           trail: agentAns.trail?.length ? agentAns.trail.slice(0, 12) : undefined,
           chips: [],
           refining: false,
-          problem: null,
+          problem: ed.note,
         });
       }
     } catch {
@@ -212,9 +214,10 @@ export async function POST(req: NextRequest) {
       // Records with no name (a CV read, no name saved) go to the end, never on top.
       const named = (x: (typeof found)[number]) => realName(x.c.fullName);
       found = [...found.filter(named), ...found.filter((x) => !named(x))];
-      const rows = found.slice(0, cap).map(({ h, c }) => personOf(c, chipScore(h.score), h.aiWhy || h.why.join(" · ")));
-      if (rows.length) {
-        return answer(req, { ok: true, total: askedLimit ? rows.length : chip.total, rows, read: chipReadLine(chip) || null, chips: [], refining: false, problem: null });
+      const ed = byEducation(found.map(({ h, c }) => personOf(c, chipScore(h.score), h.aiWhy || h.why.join(" · "))), edu);
+      const rows = ed.rows.slice(0, cap);
+      if (rows.length || ed.note) {
+        return answer(req, { ok: true, total: askedLimit || edu ? rows.length : chip.total, rows, read: chipReadLine(chip) || null, chips: [], refining: false, problem: ed.note });
       }
     } catch {
       // The records could not be read: the old engine below answers instead.
@@ -254,15 +257,20 @@ export async function POST(req: NextRequest) {
     floor: 0,
   });
   if (engine) results.sort((a, b) => (hits.get(a.candidate.id)?.at ?? Infinity) - (hits.get(b.candidate.id)?.at ?? Infinity));
-  const rows = results.slice(0, ROWS).map((r) => {
-    const h = hits.get(r.candidate.id);
-    return personOf(r.candidate, h ? h.score : null, h?.reason ?? "");
-  });
+  const ed = byEducation(
+    results.slice(0, edu ? ROWS * 3 : ROWS).map((r) => {
+      const h = hits.get(r.candidate.id);
+      return personOf(r.candidate, h ? h.score : null, h?.reason ?? "");
+    }),
+    edu,
+  );
+  const rows = ed.rows.slice(0, ROWS);
+  if (ed.note && !problem) problem = ed.note;
   if (engine?.incomplete?.length) problem = incompleteProblem(engine.incomplete);
   else if (!problem && !total) problem = "Nothing in the database matched that search.";
   return answer(req, {
     ok: true,
-    total,
+    total: edu ? rows.length : total,
     rows,
     read: engine?.interpretation?.interpretation || null,
     chips: describe(criteria).map((c) => c.label),

@@ -106,18 +106,29 @@ export interface CandidateLike {
   noticePeriodDays?: number;
   phone?: string;
   email?: string;
+  gender?: string;
+  educationDegree?: string;
+  educationInstitution?: string;
+  certifications?: string[];
 }
 
 /** One card on the board: only what the card draws, never the CV text or a score paragraph. */
 export function toCard(
-  app: { id: string; stage: string; ownerTaId: string | null; isAddOn: boolean; backupForApplicationId: string | null; sourcingChannel: string | null; setNumber: number | null; lastStageChangedAt?: number; lastCandidateReplyAt?: number | null },
+  app: { id: string; candidateId?: string; stage: string; ownerTaId: string | null; isAddOn: boolean; backupForApplicationId: string | null; sourcingChannel: string | null; setNumber: number | null; lastStageChangedAt?: number; lastCandidateReplyAt?: number | null },
   candidate: CandidateLike | null,
   missing: string[],
   me: string,
   ownerName: string | null,
+  /** A TA Lead, Director, Ops or admin: sees every candidate's contact (30 Nov 2026). */
+  seesAll = false,
 ) {
+  // Another recruiter's claim locks contact for a TA, as Scoops does
+  // (ui/opening:scoops); the desk-wide roles still see it.
+  const locked = !!app.ownerTaId && app.ownerTaId !== me && !seesAll;
   return {
     id: app.id,
+    // The person, for the tick bar's export and "Add to opening" (PR 3, 30 Nov 2026).
+    candidateId: app.candidateId ?? null,
     stage: app.stage,
     name: candidate?.fullName?.trim() || "Name not on record",
     title: candidate?.currentJobTitle ?? null,
@@ -125,8 +136,13 @@ export function toCard(
     location: candidate?.location ?? null,
     years: candidate?.totalExperienceYears ?? null,
     noticeDays: candidate?.noticePeriodDays ?? null,
-    phone: candidate?.phone ?? null,
-    email: candidate?.email ?? null,
+    phone: locked ? null : candidate?.phone ?? null,
+    email: locked ? null : candidate?.email ?? null,
+    // For the filters every list shares (meeting 26 Nov 2026).
+    gender: candidate?.gender ?? null,
+    qualification: candidate?.educationDegree ?? null,
+    education: candidate?.educationInstitution ?? null,
+    certifications: candidate?.certifications ?? [],
     channel: app.sourcingChannel,
     /** Whether the candidate has replied to the desk at all (the pipeline's stats). */
     replied: !!app.lastCandidateReplyAt,

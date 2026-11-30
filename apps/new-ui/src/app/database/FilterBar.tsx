@@ -28,11 +28,13 @@ const YEARS = [0, 3, 5, 8];
  *  what it did in the chat and shows the same chips the words make, so either way works. */
 export default function FilterBar({
   panel,
+  cities,
   busy,
   className,
   onApply,
 }: {
   panel: Panel;
+  cities?: string[];
   busy: boolean;
   className: string;
   onApply: (p: Panel, said: string) => void;
@@ -45,7 +47,10 @@ export default function FilterBar({
     setSeen(panel);
     setD(panel);
   }
-  const n = [panel.city, panel.notice !== null, panel.years > 0, panel.strong].filter(Boolean).length;
+  const n = [panel.city, panel.notice !== null, panel.years > 0, panel.strong, panel.gender, panel.education].filter(Boolean).length;
+  // The places of the people listed (live: real towns), else the sample list.
+  const places = [...new Set((cities ?? []).map((c) => c.trim()).filter(Boolean))].sort().slice(0, 12);
+  const CITY_LIST = places.length ? places : CITIES;
   const chip = (on: boolean) =>
     "rounded-full px-3 py-1.5 text-small transition-colors " + (on ? "bg-brand text-white" : "bg-surface-2 text-ink-2 hover:bg-surface-3");
   const said = (p: Panel) =>
@@ -55,6 +60,9 @@ export default function FilterBar({
       p.notice !== null && (p.notice === 0 ? "can start now" : `notice up to ${p.notice} month${p.notice > 1 ? "s" : ""}`),
       p.years > 0 && `${p.years}+ years`,
       p.strong && "strong fit",
+      // Said as words the search reads for every role (genderAsked, educationAsked on the server).
+      p.gender && `${p.gender.toLowerCase()} only`,
+      p.education && `Education: ${p.education}`,
       p.sort !== "match" && SORTS.find((s) => s.value === p.sort)?.label.toLowerCase(),
     ]
       .filter(Boolean)
@@ -98,7 +106,7 @@ export default function FilterBar({
             <button type="button" className={chip(!d.city)} onClick={() => setD((x) => ({ ...x, city: "" }))}>
               Anywhere
             </button>
-            {CITIES.map((c) => (
+            {CITY_LIST.map((c) => (
               <button key={c} type="button" className={chip(d.city === c)} onClick={() => setD((x) => ({ ...x, city: c }))}>
                 {c}
               </button>
@@ -120,6 +128,23 @@ export default function FilterBar({
               </button>
             ))}
           </div>
+          <p className="mb-2 mt-4 text-caption font-medium uppercase text-ink-3">Gender</p>
+          <div className="flex flex-wrap gap-1.5">
+            {(["", "Female", "Male"] as const).map((g) => (
+              <button key={g || "any"} type="button" className={chip(d.gender === g)} onClick={() => setD((x) => ({ ...x, gender: g }))}>
+                {g || "Any"}
+              </button>
+            ))}
+          </div>
+          <p className="mb-1 mt-1 text-caption text-ink-3">People with no gender on file stay in.</p>
+          <p className="mb-2 mt-4 text-caption font-medium uppercase text-ink-3">Education</p>
+          <input
+            value={d.education}
+            onChange={(e) => setD((x) => ({ ...x, education: e.target.value.replace(/[,.;]/g, " ").slice(0, 60) }))}
+            placeholder="e.g. NDT, CIMA, BSc"
+            aria-label="Education"
+            className="h-[max(2.4rem,33px)] w-full rounded-sm border border-border bg-surface px-3 text-small text-ink outline-none focus:border-brand"
+          />
           <p className="mb-2 mt-4 text-caption font-medium uppercase text-ink-3">Fit</p>
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className={chip(!d.strong)} onClick={() => setD((x) => ({ ...x, strong: false }))}>

@@ -15,6 +15,7 @@ import { mutation, query } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { directorReviewBlockers } from "../ta/stages";
+import { isDeskWideUser } from "../ta/guard";
 import { projectApplication } from "../ta/model/projections";
 import { isGone } from "../../src/lib/bin";
 import { mayReadOpening, NotSignedIn, uiUser } from "./me";
@@ -71,6 +72,7 @@ export const board = query({
     const limit = cardLimit(args.limit);
     const wanted = BOARD_STAGES.filter((s) => !args.stages || args.stages.includes(s));
     const me = user._id as string;
+    const seesAll = isDeskWideUser(user);
 
     // ponytail: newest-created first inside a column (the index's own order);
     // the old app sorts by last stage change. Add a [jobId, currentStage,
@@ -113,11 +115,14 @@ export const board = query({
             // codes read it as Email, so give the board its own source to filter on.
             const scoop = !!a.scoopReceivedAt || !!a.scoopFromUserId || a.sourceChannel === "scoop";
             return toCard(
-              { ...p, stage, sourcingChannel: scoop ? "SCOOPS" : p.sourcingChannel },
+              // lastCandidateReplyAt is not in the projection: without it every card
+              // read "not replied" on live data (30 Nov 2026).
+              { ...p, candidateId: a.candidateId as string, stage, sourcingChannel: scoop ? "SCOOPS" : p.sourcingChannel, lastCandidateReplyAt: a.lastCandidateReplyAt ?? null },
               candidate,
               stage === "ta_follow_up" || stage === "ai_follow_up" ? directorReviewBlockers(a, candidate) : [],
               me,
               p.ownerTaId ? owners.get(p.ownerTaId) ?? null : null,
+              seesAll,
             );
           }),
         );

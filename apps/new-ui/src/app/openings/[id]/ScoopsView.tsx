@@ -7,14 +7,14 @@ import { useEffect, useRef, useState } from "react";
 import { DUR, EASE, gsap, useExit, useGSAP, swapIn, useSwap } from "@/lib/gsap";
 import { BackButton, LinkedInIcon } from "./PipelineBoard";
 import { Ring } from "./DatabaseCvsView";
-import { xlsx } from "@/lib/xlsx";
 import CvPages, { warmPdf } from "./CvPages";
 import PillMenu, { type MenuOption } from "./PillMenu";
 import { useFilters } from "@/lib/filters";
 import { NoResults } from "@/app/FilterBits";
 import Toast from "./Toast";
+import TickBar from "./TickBar";
 import { sendToPipeline } from "./pipelineInbox";
-import { EXPERIENCE, inRange } from "./filters";
+import { EXPERIENCE, GENDERS, NOTICES, educationText, inBand, inRange } from "./filters";
 import WorkdayBlocked from "./WorkdayBlocked";
 import { useWorkdayGate } from "@/lib/workday";
 import { useLiftMenu } from "./liftMenu";
@@ -39,10 +39,15 @@ type Scoop = {
   years: number;
   /** A few skills for the row (placeholder until the CV is read). */
   skills?: string[];
-  /** Notice period in days; 0 = can start now. */
+  /** The person (the row's id is the application), for Export / Add to opening. */
+  candidateId?: string;
+  /** Notice period in days; 0 = can start now; NaN = not on file (never read as 0). */
   notice: number;
   gender?: string;
+  /** Degree, school and certificates as one text, so "NDT" finds a certificate too. */
   education?: string;
+  /** The degree and certificates on file, for the Education pick list. */
+  quals?: string[];
   /** The match against the job description, 0-100; absent until scored. */
   score?: number;
   linkedin?: string;
@@ -92,15 +97,9 @@ const WHO: MenuOption[] = [
   { value: "today", label: "Sent today" },
 ];
 
-type Filters = { q: string; exp: string; who: string; gender: string; education: string; location: string };
-const NO_FILTERS: Filters = { q: "", exp: "", who: "", gender: "", education: "", location: "" };
-const GENDERS: MenuOption[] = [
-  { value: "", label: "Any gender" },
-  { value: "Female", label: "Female", hint: "and anyone with no gender on file" },
-  { value: "Male", label: "Male", hint: "and anyone with no gender on file" },
-];
+type Filters = { q: string; exp: string; who: string; gender: string; education: string; location: string; notice: string };
+const NO_FILTERS: Filters = { q: "", exp: "", who: "", gender: "", education: "", location: "", notice: "" };
 const tidy = (v?: string) => v?.trim().replace(/\s+/g, " ") ?? "";
-const same = (a: string | undefined, b: string) => tidy(a).toLowerCase() === tidy(b).toLowerCase();
 /** "Any ..." and each value the list holds once, however a CV spelled its case or
  *  spaces; a kept filter stays listed. */
 const choices = (any: string, values: (string | undefined)[], kept: string): MenuOption[] => {
@@ -122,7 +121,8 @@ function matches(s: Scoop, f: Filters) {
   if (!inRange(s.years, f.exp)) return false;
   // Nothing on file passes: most records hold no gender (the search fault fixed 25 Nov).
   if (f.gender && s.gender && s.gender.toLowerCase() !== f.gender.toLowerCase()) return false;
-  if (f.education && !same(s.education, f.education)) return false;
+  if (f.education && s.education && !s.education.toLowerCase().includes(tidy(f.education).toLowerCase())) return false;
+  if (!inBand(s.notice, f.notice)) return false;
   // "Colombo" also finds "Colombo 03".
   if (f.location && !(s.location ?? "").toLowerCase().includes(f.location.toLowerCase())) return false;
   if (f.who === "open") return !s.mine && !s.lockedBy;
@@ -155,7 +155,7 @@ type DoorStatus = Answer<{ uploads: { id: string; state: "reading" | "done" | "h
 type DoorScoops = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null }[];
 }>;
 const first = (n?: string) => n?.split(" ")[0];
 const dayWords = (t: number) => {
@@ -189,10 +189,11 @@ export default function ScoopsView() {
     if (real?.ok)
       setList(
         real.people.map((p) => ({
-          id: p.id, cv: cvUrl({ app: p.id }), name: p.name, title: p.title ?? "", company: p.company ?? "", location: p.location ?? "",
-          years: p.years ?? 0, notice: p.noticeDays ?? 0, sentDay: dayWords(p.addedAt),
+          id: p.id, candidateId: p.candidateId, cv: cvUrl({ app: p.id }), name: p.name, title: p.title ?? "", company: p.company ?? "", location: p.location ?? "",
+          years: p.years ?? 0, notice: p.noticeDays ?? Number.NaN, sentDay: dayWords(p.addedAt),
           sentBy: p.sentBy ? first(real.names[p.sentBy]) : undefined,
-          gender: p.gender ?? undefined, education: p.qualification ?? p.education ?? undefined,
+          gender: p.gender ?? undefined, education: educationText(p) || undefined,
+          quals: [p.qualification, ...(p.certifications ?? [])].filter((v): v is string => !!v),
           score: p.score == null ? undefined : Math.round(p.score),
           linkedin: p.linkedinUrl ?? undefined, phone: p.phone ?? undefined, email: p.email ?? undefined,
           mine: !!p.ownerId && p.ownerId === real.me,
@@ -346,21 +347,16 @@ export default function ScoopsView() {
     setNotice((n) => ({ bold, rest, warn, n: (n?.n ?? 0) + 1 }));
   };
   const shown = list.filter((s) => matches(s, applied));
-  // The ticked scoops that may be exported (never another TA's claim).
+  // The ticked scoops for the tick bar's Export / Add to opening (PR 3, 30 Nov 2026):
+  // signed in the server builds the file and keeps the claim lock; signed out the
+  // sample rows below (never another TA's claim).
   const exporting = list.filter((s) => picked.includes(s.id) && !s.lockedBy);
-  const exportExcel = () => {
-    if (!exporting.length) return;
-    const rows = exporting.map((s) => [s.name, s.phone ?? "", s.email ?? "", profileUrl(s.linkedin) ?? ""]);
-    const url = URL.createObjectURL(
-      new Blob([xlsx("Scoops", ["Name", "Phone", "Email", "LinkedIn link"], rows)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
-    );
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `Scoops - ${new Date().toISOString().slice(0, 10)}.xlsx`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-    say(" exported to Excel", `${rows.length} candidate${rows.length === 1 ? "" : "s"}`);
-  };
+  const tickedPeople = list.filter((s) => picked.includes(s.id)).map((s) => s.candidateId ?? s.id);
+  const sampleExport = () => ({
+    title: "Scoops",
+    columns: ["Name", "Phone", "Email", "LinkedIn", "Current designation", "Current company"],
+    rows: exporting.map((s) => [s.name, s.phone ?? "", s.email ?? "", profileUrl(s.linkedin) ?? "", s.title, s.company]),
+  });
   const current = shown.find((s) => s.id === chosen) ?? shown[0];
   const open = list.filter((s) => !s.mine && !s.lockedBy).length;
 
@@ -664,17 +660,16 @@ export default function ScoopsView() {
         {CAN_ACT && (
           <div className="ml-auto flex items-center gap-[max(0.9rem,8px)]">
             {mode === "list" && !selecting && picked.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPicked([]);
-                    setSurePicked(false);
-                  }}
-                  className="h-[max(2.6rem,34px)] rounded-full px-[max(1rem,12px)] text-[max(0.9625rem,13.5px)] text-ink-2 hover:bg-surface-2 hover:text-ink"
-                >
-                  Clear
-                </button>
+              <TickBar
+                candidateIds={tickedPeople}
+                from="scoops"
+                openingId={job}
+                sample={sampleExport}
+                onClear={() => {
+                  setPicked([]);
+                  setSurePicked(false);
+                }}
+              >
                 <button
                   type="button"
                   disabled={!pickable.length}
@@ -685,15 +680,6 @@ export default function ScoopsView() {
                   className="flex h-[max(2.6rem,34px)] items-center rounded-full bg-brand px-[max(1.3rem,14px)] text-[max(0.9625rem,13.5px)] font-medium text-white transition-colors hover:bg-brand-strong disabled:pointer-events-none disabled:opacity-50"
                 >
                   Shortlist · {pickable.length}
-                </button>
-                {/* The same export as the ⋮ menu, where the ticks are. */}
-                <button
-                  type="button"
-                  disabled={!exporting.length}
-                  onClick={exportExcel}
-                  className="h-[max(2.6rem,34px)] rounded-full border border-border-strong bg-surface px-[max(1.3rem,14px)] text-[max(0.9625rem,13.5px)] font-medium text-ink hover:bg-surface-2 disabled:pointer-events-none disabled:opacity-50"
-                >
-                  Export · {exporting.length}
                 </button>
                 <button
                   type="button"
@@ -708,7 +694,7 @@ export default function ScoopsView() {
                   <Bin />
                   {surePicked ? `Press again to delete ${picked.length}` : `Delete · ${picked.length}`}
                 </button>
-              </>
+              </TickBar>
             )}
             {mode === "list" && selecting && (
               <>
@@ -759,8 +745,6 @@ export default function ScoopsView() {
                 setSelecting(k);
               }}
               onDelete={() => remove(current ? [current.id] : [])}
-              exportCount={exporting.length}
-              onExport={exportExcel}
             />
           </div>
         )}
@@ -900,8 +884,9 @@ export default function ScoopsView() {
             <PillMenu options={EXPERIENCE} initial={applied.exp} onChange={(exp) => setFilters({ exp })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             <PillMenu options={WHO} initial={applied.who} onChange={(who) => setFilters({ who })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             <PillMenu options={GENDERS} initial={applied.gender} onChange={(gender) => setFilters({ gender })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-            <PillMenu options={choices("Any education", list.map((s) => s.education), applied.education)} initial={applied.education} onChange={(education) => setFilters({ education })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
+            <PillMenu options={choices("Any education", list.flatMap((s) => s.quals ?? [s.education]), applied.education)} initial={applied.education} onChange={(education) => setFilters({ education })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             <PillMenu options={choices("Any location", list.map((s) => s.location), applied.location)} initial={applied.location} onChange={(location) => setFilters({ location })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
+            <PillMenu options={NOTICES} initial={applied.notice} onChange={(notice) => setFilters({ notice })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             {nFilters > 0 && (
               <button type="button" onClick={resetFilters} className="h-[max(2.6rem,34px)] rounded-full px-3 text-[max(0.9625rem,13.5px)] font-medium text-brand-strong hover:bg-surface-2">
                 Reset{nFilters > 1 ? ` (${nFilters})` : ""}
@@ -1189,7 +1174,7 @@ function ShortlistedChip({ s }: { s: Scoop }) {
  *  one being read), which asks once more before it goes. `what` names what Delete
  *  takes; empty = nothing to take yet. `refused` = another TA's scoop: Delete says
  *  why straight away instead of asking. */
-function MoreMenu({ listMode, what, refused, onSelect, onDelete, exportCount, onExport }: { listMode: boolean; what: string; refused: boolean; onSelect: (k: "shortlist" | "delete") => void; onDelete: () => void; exportCount: number; onExport: () => void }) {
+function MoreMenu({ listMode, what, refused, onSelect, onDelete }: { listMode: boolean; what: string; refused: boolean; onSelect: (k: "shortlist" | "delete") => void; onDelete: () => void }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
   const [sure, setSure] = useState(false);
   const pick = (fn: () => void) => () => {
@@ -1217,23 +1202,6 @@ function MoreMenu({ listMode, what, refused, onSelect, onDelete, exportCount, on
       </button>
       {shown && (
         <div ref={panel} role="menu" className="absolute right-0 top-full z-30 mt-2 w-[max(17rem,230px)] rounded-md border border-border bg-surface p-1.5 shadow-float">
-          <button
-            type="button"
-            role="menuitem"
-            disabled={!exportCount}
-            onClick={pick(onExport)}
-            className={MENU_ITEM + " mb-1 border-b border-border pb-2.5 enabled:hover:bg-success-soft disabled:cursor-default"}
-          >
-            <span className={"flex size-[max(2.25rem,30px)] shrink-0 items-center justify-center rounded-sm " + (exportCount ? "bg-success-soft text-success" : "bg-surface-2 text-ink-3")}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-[60%]" aria-hidden="true">
-                <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6ZM14 3v6h6M9 12l6 6M15 12l-6 6" />
-              </svg>
-            </span>
-            <span className="min-w-0">
-              <span className={"block font-medium " + (exportCount ? "text-ink" : "text-ink-3")}>Export to Excel{exportCount ? ` · ${exportCount}` : ""}</span>
-              <span className="block text-caption text-ink-3">{exportCount ? "Phone, email and LinkedIn link" : "Tick candidates first"}</span>
-            </span>
-          </button>
           {listMode ? (
             <>
               <button type="button" role="menuitem" onClick={pick(() => onSelect("shortlist"))} className={MENU_ITEM + " text-ink hover:bg-surface-2"}>

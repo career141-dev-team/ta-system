@@ -67,6 +67,19 @@ const card = toCard(
 eq("locked by the other TA's first name", card.lockedBy, "Hasini");
 eq("not mine", card.mine, false);
 eq("missing details carried", card.missing, ["expected salary"]);
+// Another TA's claim locks contact for a TA; a lead or admin still sees it (30 Nov 2026).
+const contact = { fullName: "Nimali Perera", phone: "+94 77 123 4567", email: "n@example.com", gender: "Female", educationDegree: "BSc", certifications: ["NDT Level 2"] };
+const claimed = { id: "a2", stage: "ta_follow_up", ownerTaId: "u2", isAddOn: false, backupForApplicationId: null, sourcingChannel: "L", setNumber: 1, lastCandidateReplyAt: 5 };
+const asTa = toCard(claimed, contact, [], "u1", "Hasini Fernando");
+eq("a TA does not see another TA's claimed candidate's phone", asTa.phone, null);
+eq("...or email", asTa.email, null);
+const asLead = toCard(claimed, contact, [], "u1", "Hasini Fernando", true);
+eq("a lead or admin still sees the phone", asLead.phone, "+94 77 123 4567");
+eq("...and the email", asLead.email, "n@example.com");
+eq("your own claim shows contact", toCard({ ...claimed, ownerTaId: "u1" }, contact, [], "u1", null).phone, "+94 77 123 4567");
+eq("a reply on file reads as replied", asTa.replied, true);
+eq("filters get gender and education", [asTa.gender, asTa.qualification, asTa.certifications[0]], ["Female", "BSc", "NDT Level 2"]);
+eq("the board passes the reply time to the card", /lastCandidateReplyAt: a\.lastCandidateReplyAt/.test(read("convex/ui/pipeline.ts")), true);
 eq("no CV text or scores on a card", Object.keys(card).some((k) => /cvText|explanation|embedding/i.test(k)), false);
 
 // ── Only writes whose rules live in the backend ───────────────────────────

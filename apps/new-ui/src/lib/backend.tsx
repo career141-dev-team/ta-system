@@ -134,6 +134,16 @@ export async function candidateCall(body: Record<string, unknown>, letter?: File
   return { ok: !!got?.ok, message: got?.message ?? "Could not reach the TA System. Check your connection and try again." };
 }
 
+/** Ticked people as Excel rows, built and logged on the server (PR 3, 30 Nov 2026):
+ *  at most 100, another TA's claim left out, every export in the activity log. */
+export async function exportPeople(body: { from: "pipeline" | "scoops" | "database-cvs" | "database"; openingId?: string | null; candidateIds: string[] }) {
+  const url = `${OLD_SERVER}/api/ui/export`;
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(await cvHeaders(url)) }, body: JSON.stringify(body) }).catch(() => null);
+  const got = (await res?.json().catch(() => null)) as { ok?: boolean; message?: string; columns?: string[]; rows?: string[][]; note?: string | null; title?: string } | null;
+  if (!got?.ok || !got.columns || !got.rows) return { ok: false as const, message: got?.message ?? "Could not reach the TA System. Check your connection and try again." };
+  return { ok: true as const, columns: got.columns, rows: got.rows, note: got.note ?? null, title: got.title ?? "People" };
+}
+
 /** One candidate's offers (to name the offer a placement is for). */
 export async function candidateOffers(openingId: string, appId: string): Promise<{ id: string; status: string }[] | null> {
   const url = `${OLD_SERVER}/api/ui/candidate?${new URLSearchParams({ opening: openingId, app: appId })}`;
@@ -206,6 +216,7 @@ export const door = {
   report: makeFunctionReference<"query">("ui/adminView:report"),
   adminAsk: makeFunctionReference<"action">("ui/adminAsk:ask"),
   whoAmI: makeFunctionReference<"query">("ui/me:whoAmI"),
+  setPhone: makeFunctionReference<"mutation">("ui/me:setPhone"),
   board: makeFunctionReference<"query">("ui/pipeline:board"),
   move: makeFunctionReference<"mutation">("ui/pipeline:move"),
   shortlist: makeFunctionReference<"mutation">("ui/pipeline:shortlist"),
@@ -338,7 +349,8 @@ export type DoorCard = {
   id: string; stage: string; name: string; title: string | null; company: string | null;
   location: string | null; years: number | null; noticeDays: number | null; phone: string | null;
   email: string | null; channel: string | null; replied: boolean; setNumber: number | null; addOn: boolean;
-  backup: boolean; linkedinUrl?: string | null; owned: boolean; mine: boolean; lockedBy: string | null; missing: string[];
+  backup: boolean; linkedinUrl?: string | null; candidateId?: string | null; owned: boolean; mine: boolean; lockedBy: string | null; missing: string[];
+  gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[];
 };
 export type DoorBoard = Answer<{
   opening: { id: string; title: string };

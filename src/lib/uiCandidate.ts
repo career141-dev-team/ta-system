@@ -16,10 +16,16 @@ export const FORM_ACTIONS = {
   addjob: ["appId", "openingId", "destinationId"],
   // Database CVs "Shortlist": the old AddToOpening form.
   shortlistMatch: ["candidateId", "openingId"],
+  // "Add N to opening" on the tick bar (meeting 26 Nov, PR 3): the old addManyToOpening,
+  // which runs addToOpening for each - claim lock, duplicates, reinstate, set number.
+  shortlistMany: ["candidateId", "openingId"],
   approveJd: ["openingId", "jdMarkdown"],
   rereadJd: ["openingId"],
 } as const;
 export type FormAction = keyof typeof FORM_ACTIONS;
+
+/** Fields that may repeat (a list from the tick bar), with how many at most. */
+const MANY: Partial<Record<FormAction, { field: string; max: number }>> = { shortlistMany: { field: "candidateId", max: 100 } };
 
 /** Written through the shared writers, with the phone app's body rules. */
 export const WRITER_ACTIONS = ["interview", "closing"] as const;
@@ -39,6 +45,14 @@ export function readBody(body: unknown): { ok: true; value: Parsed } | { ok: fal
     for (const [k, v] of Object.entries(b)) {
       if (k === "do") continue;
       if (!allowed.includes(k)) return { ok: false, message: `The form had a field it should not: ${k.slice(0, 40)}.` };
+      const many = MANY[what as FormAction];
+      if (many?.field === k && Array.isArray(v)) {
+        const list = [...new Set(v)];
+        if (!list.length || !list.every((x) => typeof x === "string" && x.length > 0 && x.length < 64)) return { ok: false, message: "Tick at least one person." };
+        if (list.length > many.max) return { ok: false, message: `At most ${many.max} people at a time. You ticked ${list.length}.` };
+        for (const x of list) fields.push([k, x as string]);
+        continue;
+      }
       if (typeof v !== "string" || v.length > 50_000) return { ok: false, message: "A field on the form was not readable." };
       fields.push([k, v]);
     }

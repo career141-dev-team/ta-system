@@ -49,6 +49,10 @@ export type UiPerson = {
   career?: UiCareerRole[];
   /** The agent could not confirm everything asked for this person: something is not on file. */
   unsure?: boolean;
+  /** For the filters every list shares (meeting 26 Nov 2026): what the record holds. */
+  gender?: string | null;
+  qualification?: string | null;
+  noticeDays?: number | null;
 };
 
 const noticeOf = (c: Candidate) =>
@@ -82,6 +86,34 @@ export function personOf(c: Candidate, score: number | null, why: string): UiPer
     score: score == null ? null : Math.round(score),
     why,
     hasCv: !!c.cvFileName && !c.cvFileMissing,
+    gender: c.gender ?? null,
+    // Degree, qualifications and school as one text, so an "Education: NDT" chip finds any of them.
+    qualification: [c.educationDegree, c.qualifications, c.educationInstitution].filter(Boolean).join(" · ") || null,
+    noticeDays: c.noticePeriodDays ?? null,
     ...(career ? { career } : {}),
   };
+}
+
+/** The chat's Education chip, sent as words ("Education: NDT", 26 Nov 2026); the last one
+ *  said wins, "Education: any" clears it. null = not asked. */
+export function educationAsked(said: string): string | null {
+  const all = [...said.matchAll(/\beducation:\s*([^\n,.;]+)/gi)].map((m) => m[1].trim());
+  const last = all.at(-1);
+  return !last || /^(any|anything|none)$/i.test(last) ? null : last.slice(0, 60);
+}
+
+/** Every search path for a TA (chip search, first agent, old engine) reads the chat's words
+ *  its own way, and none of them is sure to read an education chip. So the route narrows
+ *  what it shows itself: people whose degree/school holds the word stay, people with
+ *  nothing on file stay (most records), the rest go - and the screen is told when it
+ *  could not be checked, never left to guess (owner, 30 Nov 2026). */
+export function byEducation(rows: UiPerson[], word: string | null): { rows: UiPerson[]; note: string | null } {
+  if (!word) return { rows, note: null };
+  const w = word.toLowerCase();
+  const kept = rows.filter((p) => !p.qualification || p.qualification.toLowerCase().includes(w));
+  const onFile = kept.filter((p) => p.qualification).length;
+  if (rows.length && !kept.length) return { rows: kept, note: `Nobody found has "${word}" in their education on file.` };
+  if (kept.length && !onFile) return { rows: kept, note: `Education could not be checked: these people have no education on file, so "${word}" is not confirmed.` };
+  if (kept.length > onFile) return { rows: kept, note: `${kept.length - onFile} of these have no education on file, so "${word}" is not confirmed for them.` };
+  return { rows: kept, note: null };
 }
