@@ -5,6 +5,7 @@
  * refusal in words instead of throwing.
  */
 import fs from "node:fs";
+import { cleanDictation } from "../convex/ui/dictationRules";
 import path from "node:path";
 import { cardLimit, inWords, scoopFileRefusal, uploadFault, recentJobs, normalizeQuestions, strategyRowsToSubmit, matchableEmail, moveRefusal, toCard, openingCard, withEdits, BOARD_STAGES, BACKEND_STAGES, daysOpen, columnCount } from "../convex/ui/rules";
 import { fillDecision, targetOf } from "../convex/lib/placementCount";
@@ -31,6 +32,11 @@ for (const f of files) {
   const checked = (src.match(/await (uiUser|openFor|forOpening|manager|postFor|who)\(ctx|=> act\(ctx|ctx\.runQuery\(api\.ui\.me\.whoAmI/g) ?? []).length;
   if (publicFns) eq(`${f}: every public function asks uiUser first`, checked >= publicFns, true);
 }
+eq("dictation: punctuation and a grammar fix are kept", cleanDictation("hello i needs a finance manager in colombo", { text: "Hello, I need a finance manager in Colombo." }), "Hello, I need a finance manager in Colombo.");
+eq("dictation: an answer to the words is thrown away", cleanDictation("what is the salary for this role", { text: "The salary for this role depends on experience and is usually negotiated." }), null);
+eq("dictation: a changed figure is thrown away", cleanDictation("offer 150000 with 30 days notice", { text: "Offer 160,000 with 30 days notice." }), null);
+eq("dictation: a thousands comma is not a change", cleanDictation("offer 150000 with 30 days notice", { text: "Offer 150,000 with 30 days notice." }), "Offer 150,000 with 30 days notice.");
+eq("dictation: no answer at all", cleanDictation("hello there", null), null);
 eq("unverified email is never matched", matchableEmail({ tokenIdentifier: "t", subject: "s", email: "a@b.com", emailVerified: false }), null);
 eq("email matched lower-cased", matchableEmail({ tokenIdentifier: "t", subject: "s", email: " Asma@Career141.com " }), "asma@career141.com");
 
@@ -151,6 +157,7 @@ eq("posts: a moved CV says where it came from", moveOut.includes("movedFrom:"), 
 
 const addLink = read("convex/ui/manage.ts").split("export const addLinkedin")[1].split("export const notForJob")[0];
 eq("linkedin: needs opening.act and respects another TA's claim", addLink.includes('"opening.act"') && addLink.includes("app.ownerTaId !== o.user._id"), true);
+eq("scoops: a claim hides contact from a TA, never from desk-wide roles", (() => { const b = read("convex/ui/opening.ts").split("export const scoops = query")[1].split("export const postApplicants")[0]; return b.includes("openFor(ctx") && b.includes("a.ownerTaId !== o.user._id && !isDeskWideUser(o.user)") && b.includes("phone: claimLocked ? null") && b.includes("email: claimLocked ? null"); })(), true);
 eq("linkedin: only a profile link, never over one already there", addLink.includes("if (!slug) return refused") && addLink.includes("if (profileSlug(c.linkedinUrl)) return refused"), true);
 
 // The Openings list (ui/openings:list).

@@ -286,7 +286,7 @@ function LinkedInSearchWorkspace({ item, cb }: { item: StrategyItem; cb: Workspa
   const [prompt, setPrompt] = useState("");
   const [searches, setSearches] = useState(INITIAL_LI_SEARCHES);
   const [openSearchId, setOpenSearchId] = useState<string | null>(null);
-  const mic = useSpeech((t) => setPrompt((x) => (x ? x + " " : "") + t));
+  const mic = useSpeech(prompt, setPrompt);
 
   const runSearch = (queryText?: string) => {
     const q = (queryText ?? prompt).trim();

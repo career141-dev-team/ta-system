@@ -32,7 +32,7 @@ Candidate rows can add a candidate to another active or draft job assigned to th
 
 ## AURA's Job Description view
 
-The header shows the "Confidential" badge (`ConfidentialBadge`, `ui/opening:summary` `confidential`) on a confidential opening. The JD chat box has a mic (`useSpeech`, the browser's speech-to-text): words fill the box and nothing is sent until the TA presses Send.
+The header shows the "Confidential" badge (`ConfidentialBadge`, `ui/opening:summary` `confidential`) on a confidential opening. The JD chat box has a mic (`useSpeech`, the browser's speech-to-text): words fill the box as they are said (interim results), and after stop they are punctuated and grammar-fixed once (`ui/dictation:tidy`, Haiku, signed in, logged in `aiRuns` as "dictation" within the daily AI allowance; `dictationRules.cleanDictation` throws away an answer that strays or changes a figure), with Undo (`SpeechUndo.tsx`). A box edited or sent meanwhile is left alone. Nothing is sent until the TA presses Send. Every AURA mic uses the same `lib/useSpeech.ts`.
 
 ## Moving CVs (AURA's LinkedIn Job, `apps/new-ui/.../LinkedInJobView.tsx` + `MoveDialog.tsx`)
 
@@ -40,7 +40,7 @@ The header shows the "Confidential" badge (`ConfidentialBadge`, `ui/opening:summ
 - Another post (`ui/posts:moveCvs` with `applicationIds`; omitted = all): same opening, from a paused post into a live one, stage kept.
 - Another opening (`ui/posts:moveToOpening`): needs manage on both openings, an active destination and a live post (asked only when there are several). The application itself moves (same row), arrives as `new_cvs` with `movedFrom` {opening and post titles, by, at} shown on its row, and opening-specific scores, answers and rejection are cleared. Only unowned rows in new_cvs / matched_candidates / rejected move; someone already on the destination is left where they are. Pause is not required. The Move button waits for Start workday like Shortlist; Escape leaves tick mode.
 
-The LinkedIn Job filters (gender, age, notice, industry or employer, location, qualification, education) keep people with nothing on file for that filter, and the Fit filter shows only once some applicant has a score (posts carry none yet, so real rows show "years / notice not on file" instead of made-up ticks). The post form's Referee switch shows only in the sample build: the backend does not store it yet.
+The LinkedIn Job filters (gender, age, notice, industry or employer, location, qualification, education) keep people with nothing on file for that filter, and the Fit filter shows only once some applicant has a score (posts carry none yet, so real rows show "years / notice not on file" instead of made-up ticks). The post form's Referee opening switch is stored on the post (`jobPosts.referee`, via `ui/posts:addPost` / `updatePost`, read by `ui/posts:list`); a referee post shows a "Referee opening" chip on its card and header. It is a label only: it changes no routing or messages, and is separate from the opening's own referee mark.
 
 ## AURA's Pipeline reply counts
 
@@ -273,9 +273,9 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - 2026-11-29 New opening knows every place in Sri Lanka (radius step 2): a city found in the list (`apps/new-ui/src/lib/places.ts` over `public/lk-places.json`, the backend's `lkPlacesCore.ts` copied by `scripts/build-lk-places.ts --copy`) shows "· 15 km" in its pill (a small menu: 5-50 km / Anywhere, a line naming the towns covered); "+ Add a city" lists places with their district; AURA asks only for a shared or unknown name; "within 20 km" in the brief or a correction sets it. Saved as `workLocations[].lat/lng/radiusKm` through `createFields`. Nothing reads the distance yet (steps 3-4).
 
 <!-- skill-meta
-verified-commit: 7e927c08
+verified-commit: 1489d579
 verified-hash: e70ed99668266672fdeeb77d1aa5b34204e49203
-verified-date: 2026-11-29
+verified-date: 2026-11-30
 sources:
   convex/ta/openings.ts
   convex/ta/openingAccess.ts

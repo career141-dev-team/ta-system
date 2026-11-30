@@ -869,7 +869,9 @@ export default function PipelineBoard() {
           of the view's name notch, and row two wraps (13 Nov 2026). */}
       <div data-intro className="flex items-center px-[max(1.5rem,14px)] pt-[max(1.4rem,14px)] max-md:pt-11">
         <BackButton />
-        <ConfidentialBadge />
+        <span className="ml-[max(0.9rem,8px)] empty:hidden">
+          <ConfidentialBadge />
+        </span>
         {/* Reply stats for the follow-up columns: who answered, who is still waiting.
             In this row, not one of its own, so the board keeps its height on a laptop. */}
         {/* Meeting 26 Nov: "In follow-up: 30 sent · 2 replied · 28 pending" - Replied and

@@ -350,7 +350,7 @@ export default function NewOpening({
                   className="min-h-[max(7rem,90px)] w-full resize-none bg-transparent text-h3 font-medium text-ink outline-none [field-sizing:content] placeholder:font-normal placeholder:text-ink-3"
                 />
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <Speak onText={(t) => setText((x) => (x ? x + " " : "") + t)} />
+                  <Speak value={text} onChange={setText} />
                   <label className="flex cursor-pointer items-center gap-2 rounded-full bg-surface py-2 pl-3.5 pr-4 text-small font-medium text-ink-2 hover:text-ink">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4" aria-hidden="true">
                       <path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7" />
@@ -973,8 +973,8 @@ function AuraMark({ breathing = false, size = "size-10" }: { breathing?: boolean
  *  the person presses stop (26 Nov 2026, owner: a brief cut off in the middle - this used
  *  its own one-phrase recorder that ended at the first pause and was rebuilt on every
  *  render; now the shared useSpeech, as the other chat boxes). */
-function Speak({ onText }: { onText: (t: string) => void }) {
-  const { ok, on, toggle } = useSpeech(onText);
+function Speak({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { ok, on, toggle } = useSpeech(value, onChange);
   return (
     <button
       type="button"

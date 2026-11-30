@@ -220,7 +220,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
     return () => list.forEach(clearTimeout);
   }, []);
   const [draft, setDraft] = useState("");
-  const mic = useSpeech((t) => setDraft((x) => (x ? x + " " : "") + t));
+  const mic = useSpeech(draft, setDraft);
   const seq = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
 

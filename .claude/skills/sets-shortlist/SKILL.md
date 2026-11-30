@@ -61,6 +61,8 @@ Because owner + stage are written in one Convex transaction, a second claimer is
 
 `moveStage` (`ta/applications.ts`): role set is `["director","primary_recruiter"]` for `director_shortlist`/`client_review`, else `WORKS_THE_DESK`; `assertWorkdayScope`; `follow_up` with an owner who is another TA and `isTaOnOwnDesk(user)` returns `{success:false, ownerTaId}`; otherwise `assertNotAnotherTasCandidate` throws "Another recruiter has claimed this candidate."; then `executeStageTransition`; then, for director_shortlist/client_review, `recordShortlistDecision(confirmed:true, note "Moved by <name>[: reason]")`.
 
+One exception to the claim (30 Nov 2026): `removingScoop` (passed only by `ui/manage:removeFromOpening`, AURA's Scoops Delete) lets any team member move a flagged scoop to Dropped out even when another TA owns it. See /scoop.
+
 Backup (`convex/lib/backup.ts`): `backupPrimary(apps, selfId)` returns the first other application at stage `offer`, else `interview` (`BACKED_UP_STAGES`). Used by `claimForTa` (live) and `store.shortlist` (local store, same function). Manual toggle: `actions.ts:toggleBackup` -> `repo.setBackup(appId,on)`; refuses with "Could not mark as a backup - nobody on this role is at interview or offer yet." when on and no primary. Add-on by hand: `toggleAddOn` -> `repo.setAddOn` (sets `isAddOn`, `addedOnAt`; toast says lead is notified - the notification itself is not in that function, unverified). EOD columns read these via `effortBucket` in `src/lib/eod.ts` (order: backUp, scoop, addOns, then source).
 
 ### 2. Sets
