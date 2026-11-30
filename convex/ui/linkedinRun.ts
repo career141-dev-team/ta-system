@@ -17,7 +17,7 @@ import { answerToEdits, checkForm } from "../linkedinSearch/check";
 import { extractForm, refineForm } from "../linkedinSearch/form";
 import type { Store } from "../linkedinSearch/store";
 import type { CheckQuestion, Llm, StandardForm } from "../linkedinSearch/types";
-import { anthropicOn, getAnthropicClient } from "../lib/llm";
+import { aiOn, getAuraClient } from "../lib/llm";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { costOf } from "./auraRules";
 import { WIDEN, type RunKind } from "./linkedinRules";
@@ -67,9 +67,9 @@ function convexStore(ctx: ActionCtx, runId: Id<"liRuns">): Store {
 
 /** Claude Haiku reads a pasted JD; without it the engine's word rules run alone. */
 function haiku(ctx: ActionCtx, userId: Id<"users">): Llm | undefined {
-  if (!anthropicOn()) return undefined;
+  if (!aiOn()) return undefined;
   return async ({ system, user, maxTokens }) => {
-    const res = await getAnthropicClient(20_000).chat.completions.create({
+    const res = await getAuraClient(20_000).chat.completions.create({
       model: "claude-haiku-5-5",
       max_tokens: maxTokens ?? 700,
       response_format: { type: "json_object" },

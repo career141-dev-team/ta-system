@@ -12,7 +12,7 @@ import { v } from "convex/values";
 import { action } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { anthropicOn, getAnthropicClient } from "../lib/llm";
+import { aiOn, getAuraClient } from "../lib/llm";
 import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { AI_DAY_LIMIT_USD, costOf } from "./auraRules";
@@ -43,7 +43,7 @@ export const ask = action({
     const me = (await ctx.runQuery(api.ui.me.whoAmI, {})) as { ok: true; id: string; role: string } | { ok: false; message: string };
     if (!me.ok) return refused(me.message);
     if (me.role !== "admin") return refused("Only an admin can look into another person's work.");
-    if (!anthropicOn()) return refused("AURA's AI is not switched on yet. Ask your admin to add the Anthropic key.");
+    if (!aiOn()) return refused("AURA's AI is not switched on yet. Ask your admin to add an AI key.");
 
     let id = args.personId;
     if (!id) {
@@ -69,7 +69,7 @@ export const ask = action({
     const log = (i: number, o: number, ok: boolean, error?: string) =>
       ctx.runMutation(internal.ui.auraLedger.record, { userId, feature: "admin", day, inputTokens: i, outputTokens: o, costUsd: costOf(i, o), ok, ...(error ? { error: error.slice(0, 300) } : {}) });
     try {
-      const res = await getAnthropicClient(TIMEOUT_MS).chat.completions.create({
+      const res = await getAuraClient(TIMEOUT_MS).chat.completions.create({
         model: "claude-haiku-5-5",
         max_tokens: 700,
         response_format: { type: "json_object" },

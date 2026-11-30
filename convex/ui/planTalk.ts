@@ -15,7 +15,7 @@ import { action } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { makeFunctionReference } from "convex/server";
-import { anthropicOn, getAnthropicClient } from "../lib/llm";
+import { aiOn, getAuraClient } from "../lib/llm";
 import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { AI_DAY_LIMIT_USD, costOf } from "./auraRules";
@@ -73,7 +73,7 @@ export const change = action({
 
     if (got === null) {
       // Only what the rules cannot read costs a model call.
-      if (!anthropicOn()) return refused("I could not read that change. Try “I need 15 more minutes”, “move this to 2:30” or “stop reminding me for 30 minutes”.");
+      if (!aiOn()) return refused("I could not read that change. Try “I need 15 more minutes”, “move this to 2:30” or “stop reminding me for 30 minutes”.");
       const day = colomboDayStart(now);
       const spent = (await ctx.runQuery(internal.ui.auraLedger.spentToday, { day })) as number;
       if (spent >= AI_DAY_LIMIT_USD) return refused("AURA has used today's AI allowance. Try “move this to 2:30” or “I need 15 more minutes”.");
@@ -84,7 +84,7 @@ export const change = action({
       const log = (i: number, o: number, ok: boolean, error?: string) =>
         ctx.runMutation(internal.ui.auraLedger.record, { userId, feature: "plan", day, inputTokens: i, outputTokens: o, costUsd: costOf(i, o), ok, ...(error ? { error: error.slice(0, 300) } : {}) });
       try {
-        const res = await getAnthropicClient(TIMEOUT_MS).chat.completions.create({
+        const res = await getAuraClient(TIMEOUT_MS).chat.completions.create({
           model: "claude-haiku-5-5",
           max_tokens: 200,
           response_format: { type: "json_object" },

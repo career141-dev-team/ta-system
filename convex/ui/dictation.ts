@@ -10,7 +10,7 @@ import { v } from "convex/values";
 import { action } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { anthropicOn, getAnthropicClient } from "../lib/llm";
+import { aiOn, getAuraClient } from "../lib/llm";
 import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { AI_DAY_LIMIT_USD, costOf } from "./auraRules";
@@ -26,14 +26,14 @@ export const tidy = action({
     if (!me.ok) return refused(me.message);
     const said = args.text.trim();
     if (!said || said.length > DICTATION_LIMIT) return refused("Nothing to tidy, or too long to tidy in one go.");
-    if (!anthropicOn()) return refused("AURA's AI is not switched on.");
+    if (!aiOn()) return refused("AURA's AI is not switched on.");
     const day = colomboDayStart(Date.now());
     const spent = (await ctx.runQuery(internal.ui.auraLedger.spentToday, { day })) as number;
     if (spent >= AI_DAY_LIMIT_USD) return refused("AURA has used today's AI allowance for the desk.");
     const record = (i: number, o: number, ok: boolean, error?: string) =>
       ctx.runMutation(internal.ui.auraLedger.record, { userId: me.id as Id<"users">, feature: "dictation", day, inputTokens: i, outputTokens: o, costUsd: costOf(i, o), ok, ...(error ? { error: error.slice(0, 300) } : {}) });
     try {
-      const res = await getAnthropicClient(12_000).chat.completions.create({
+      const res = await getAuraClient(12_000).chat.completions.create({
         model: "claude-haiku-5-5",
         max_tokens: 2000,
         response_format: { type: "json_object" },
