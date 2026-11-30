@@ -68,6 +68,19 @@ ok("no key: no name reading, nobody dropped", (await genderByName(["Nimali Perer
   ok("nobody removed, nothing lost", r.removed.length === 0 && r.final.length === 3);
 }
 
+// 30 Nov 2026: who fails a strict part ("hospital only") is kept apart as a near match.
+{
+  const { createSearch } = await import("../convex/lib/search/chipSearch");
+  const card = (id: string, company: string) => ({ id, searchable: true, title: "Accountant", roles: ["accountant"], level: 1, years: 4, place: null, gender: null,
+    jobs: [{ title: "Accountant", company, companyTypes: [], end: "present" }], quals: [], skills: [], languages: [], companyTypesNow: [], companyTypesEver: [], cvDate: "2026-10-01", text: "accountant" });
+  const fake = async (system: string) => (/industryOnly/.test(system) ? JSON.stringify({ job: "Accountant", industryOnly: true, industry: ["hospital"] }) : null);
+  const r = await createSearch([card("h", "City Hospital"), card("t", "Tea Traders")], fake)(["accountant, hospital only"], { inspect: false });
+  console.log("near matches");
+  ok("only the hospital one matches, the other is near with why",
+    r.hits.map((h: any) => h.card.id).join() === "h" && r.near.map((h: any) => h.card.id).join() === "t" && /industry/.test(r.near[0].why.join()),
+    JSON.stringify({ hits: r.hits.map((h: any) => h.card.id), near: r.near.map((h: any) => [h.card.id, h.why]) }));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
 

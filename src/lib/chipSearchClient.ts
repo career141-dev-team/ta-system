@@ -11,6 +11,8 @@ export type ChipAnswer = {
   total: number;
   removed: number;
   hits: ChipHit[];
+  /** People who miss something asked, for filling a short list (30 Nov 2026). */
+  near?: ChipHit[];
   job: string[];
   not: string[];
   industry: string[];

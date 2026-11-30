@@ -34,6 +34,9 @@ const HURRY_MS = 35_000;
 // search answered with 750 people all scored 6).
 const TOTAL_MS = 52_000;
 const SHOWN_MAX = 60;
+// How far near matches fill a list when no number was asked, and the most one may score.
+const NEAR_FILL = 10;
+const NEAR_FIT = 39;
 const FINAL_MAX = 5000;
 const CV_READ_MAX = 3000;
 
@@ -46,7 +49,7 @@ How to work:
 - Work out what the recruiter requires from what they mean, however they phrase it. A place, a gender, an industry, a qualification, an age, "with an email": if they asked for it, it is a condition in your query, not a preference. Place names mean Sri Lanka unless they say otherwise.
 - Use the query tool. Count first, then fetch. Job titles are written many ways, so match titles with several LIKE patterns or the role column, and check the count looks sane.
 - A null means the fact is not on file. It is neither yes nor no. When a condition leaves people out only because the fact is missing, count them and say so in your reply.
-- Too few or none: say so plainly. Then find what is nearest by loosening one condition at a time (a town to its district, a district to its province), say which condition you loosened, and offer it. Never fill the list with people who fail something that was asked.
+- Fewer than the number asked for (10 when no number is given) meet everything: say so plainly, then find the nearest others by loosening one condition at a time (a town to its district, a district to its province, a related title or industry) and hand them in near until the number is reached, each with a low fit and a reason saying what they miss. Never put them in candidates, and never loosen a gender.
 - Before you answer with people, read their cards with read_people and judge each against the request. Leave out anyone who does not fit. When what was asked is in no column, search the CV text if the tables list it, and read the CV before you rely on a match.
 - A question that needs a number or a comparison, not a list, is answered in reply with no candidates.
 - Every query that lists people selects people.id: the people you show are given by their id, never by name.
@@ -77,6 +80,11 @@ const TOOLS = [
         reply: { type: "string", description: "What you tell the recruiter: what you found, what is not on file, what you loosened if anything." },
         searched: { type: "string", description: "What was searched, in plain words, e.g. 'Accountant · Eastern Province · female · with email: 14'." },
         final_sql: { type: "string", description: "One SELECT returning the id column of everyone who meets all that was asked. Leave out when the answer is not a list of people." },
+        near: {
+          type: "array",
+          description: "Only when fewer than asked meet everything: the closest others from your queries or card reads, best first. fit under 40; reason says what they miss.",
+          items: { type: "object", properties: { id: { type: "string" }, fit: { type: "number" }, reason: { type: "string" } }, required: ["id", "reason"] },
+        },
         candidates: {
           type: "array",
           description: `The people to show, best first, at most ${SHOWN_MAX}. Always given: an empty list only when the answer is a number or a comparison with no one to list.`,
@@ -264,6 +272,18 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
             }
             for (const id of allowed) add(id, picked.length ? 55 : 70);
           } else if (reply0 && lastPeople.length) for (const x of lastPeople) add(x.id, x.fit);
+        }
+        // Near matches (30 Nov 2026): people who miss something, after the matches at a low score.
+        // final_sql leaves them out by design, so a query or card read must have returned them.
+        for (const item of Array.isArray(inp.near) ? inp.near : []) {
+          const r = (item ?? {}) as Record<string, unknown>;
+          const id = String(r.id ?? "").trim();
+          if (picked.length >= (input.limit ?? NEAR_FILL) || dedup.has(id) || !byId.has(id) || !seen.has(id)) continue;
+          const gender = gWord(genders[id] ?? byId.get(id)?.gender);
+          if (input.wantGender && gender && gender !== input.wantGender) continue;
+          dedup.add(id);
+          const fit = Number.isFinite(Number(r.fit)) ? Math.max(1, Math.min(NEAR_FIT, Math.round(Number(r.fit)))) : 20;
+          picked.push({ id, tier: "unconfirmed", fit, reason: String(r.reason ?? "").trim().slice(0, 180), gender });
         }
         // Confirmed people first, and inside each group the best score first (29 Nov 2026, live: the agent handed
         // its ten in the order it read them, 75, 75, 78, 82, 68 down the screen). Equal scores keep the agent's order.

@@ -28,7 +28,7 @@ import { cachedEngineSearch, deskCriteria, engineSearch, incompleteProblem, quic
 import { conversationText, describe, parseBoolean, parseConversation } from "@/lib/query";
 import { keywordRetrieve } from "@/lib/retrieve";
 import { currentUser } from "@/lib/session";
-import { personOf, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
+import { personOf, asNear, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
 import { uiCors } from "@/lib/uiCors";
 import { safeErrorMessage } from "@/lib/userError";
 
@@ -203,7 +203,7 @@ export async function POST(req: NextRequest) {
       }
     : undefined;
   const chip = await chipSearch(turns, narrow);
-  if (chip && chip.hits.length) {
+  if (chip && (chip.hits.length || chip.near?.length)) {
     try {
       const pool = chip.hits.slice(0, ROWS * 3);
       await primeStore({ candidateIds: pool.map((h) => h.id) });
@@ -219,8 +219,29 @@ export async function POST(req: NextRequest) {
       found = [...found.filter(named), ...found.filter((x) => !named(x))];
       const ed = byEducation(found.map(({ h, c }) => personOf(c, chipScore(h.score), h.aiWhy || h.why.join(" · "))), edu);
       const rows = ed.rows.slice(0, cap);
+      // 30 Nov 2026: fewer than asked (10 when no number) - fill with the nearest others, marked and
+      // scored low. A gender asked for is never loosened.
+      const short = (askedLimit ?? 10) - rows.length;
+      if (short > 0 && chip.near?.length) {
+        const spare = chip.near.slice(0, short * 4);
+        await primeStore({ candidateIds: spare.map((h) => h.id) });
+        const shown = new Set<string>(rows.map((r) => r.id));
+        let extra = spare
+          .map((h) => ({ h, c: repo.candidate(h.id) }))
+          .filter((x): x is { h: ChipHit; c: NonNullable<typeof x.c> } => !!x.c && reachable(x.c) && !shown.has(x.h.id));
+        if (want) {
+          const mine = want === "female" ? "f" : "m";
+          const known = extra.map((x) => fm(x.h.gender) ?? fm(String(x.c.gender ?? "").toLowerCase()));
+          const ask = extra.map((x, i) => (known[i] ? "" : x.c.fullName ?? ""));
+          const byName = ask.some(Boolean) ? await genderByName(ask) : [];
+          // Only people recorded or clearly named as asked: filling must not bring the other gender in.
+          extra = extra.filter((_, i) => (known[i] ?? byName?.[i]) === mine);
+        }
+        const near = byEducation(extra.map(({ h, c }) => asNear(personOf(c, chipScore(h.score), h.aiWhy || h.why.join(" · ")))), edu);
+        rows.push(...near.rows.slice(0, short));
+      }
       if (rows.length || ed.note) {
-        return answer(req, { ok: true, total: askedLimit || edu ? rows.length : chip.total, rows: await withCvs(rows), read: chipReadLine(chip) || null, chips: [], refining: false, problem: ed.note });
+        return answer(req, { ok: true, total: askedLimit || edu ? rows.length : Math.max(rows.length, chip.total), rows: await withCvs(rows), read: chipReadLine(chip) || null, chips: [], refining: false, problem: ed.note });
       }
     } catch {
       // The records could not be read: the old engine below answers instead.

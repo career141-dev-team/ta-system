@@ -271,12 +271,19 @@ export function createSearch(cards: any[], ask: Ask) {
       // Specialist word (SAP, Oracle, AML...): in the title now counts most, in skills or the CV next; missing loses points.
       const kf = !job.key.length ? 0 : hasKey(nowText) ? 50 : hasKey(`${(p.skills ?? []).join(" | ")} ${cvText}`.toLowerCase()) ? 25 : -40;
       return { h, p, th, len, rh, other, ind, indOff, pl, lf, kf, yf: yfit(p.years), qf: qfit(p.quals), ex: exactNow(h.id, jobExact), here: pl > 0 };
-    }).filter((x: any) => !x.other && x.yf >= 0 && x.qf >= 0 && ((!roleChip && !nameWords.length) || x.th || x.rh));
+    }).filter((x: any) => !x.other && ((!roleChip && !nameWords.length) || x.th || x.rh));
+    // 30 Nov 2026 (owner asked 10, got 4): who fails a strict part is kept apart with what they miss,
+    // for the chat to fill a short list with, at a low score. Never mixed into the matches.
+    const outside: any[] = scored.filter((x: any) => x.yf < 0 || x.qf < 0);
+    scored = scored.filter((x: any) => x.yf >= 0 && x.qf >= 0);
     // 27 Nov 2026: "from healthcare or hospitality only" let unknown-industry companies through
     // because indOff was only true when nowTypes was non-empty. Require x.ind strictly when any match.
     if (job.industryOnly) {
       const inIndustry = scored.filter((x: any) => x.ind);
-      if (inIndustry.length > 0) scored = inIndustry;
+      if (inIndustry.length > 0) {
+        outside.push(...scored.filter((x: any) => !x.ind));
+        scored = inIndustry;
+      }
     }
     // The job title decides the tier (exact job > job title now > did it before > related role); town, industry, level and years order people inside it.
     const rank = (x: any) => (x.ex ? 200 : x.th === 2 ? 150 + 5 * Math.min(x.len, 3) : x.th === 1 ? 60 : 0) + (x.rh ? 10 : 0) + x.pl + (x.ind ? 40 : x.indOff ? -15 : 0) + x.lf + x.kf + x.yf + x.qf + 0.3 * x.h.score;
@@ -294,6 +301,17 @@ export function createSearch(cards: any[], ask: Ask) {
         x.ind ? "right industry" : x.indOff ? "other industry" : null, x.lf === 25 ? "right level" : x.lf < 0 ? "level off" : null,
         x.yf === 25 ? "years in range" : x.yf === 10 ? "years close" : x.yf === 5 ? "years not on file" : null, x.qf === 20 ? "qualified as asked" : null].filter(Boolean),
     }));
+    for (const x of outside) x.rank = rank(x);
+    // Up to 60 of them, one person once.
+    const near: any[] = outside.sort((a: any, b: any) => b.rank - a.rank).filter((x: any) => {
+      const keys = [x.p.personKey, x.p.titleKey].filter(Boolean);
+      if (keys.some((k: string) => seen.has(k))) return false;
+      keys.forEach((k: string) => seen.add(k)); return true;
+    }).slice(0, 60).map((x: any) => ({
+      card: x.p, score: Math.round(x.rank),
+      why: [x.qf < 0 ? "other qualification" : null, x.yf < 0 ? "years outside the range" : null,
+        job.industryOnly && !x.ind ? "not in the asked industry" : null].filter(Boolean),
+    }));
     const ms = performance.now() - t0;
     // How many hold this job now: under 10 means the data is thin, so the page says so.
     const holders = hits.filter((h: any) => h.why[0] === "exact job title now" || h.why[0] === "job title now").length;
@@ -309,7 +327,7 @@ export function createSearch(cards: any[], ask: Ask) {
     let final = hits, removed: any[] = [], checked = 0;
     if (opts.inspect !== false) ({ final, removed, checked } = await checkAll(all, hits));
     return {
-      hits: final, removed, checked, all: hits, dups, ms, ai: read.ai && jobRaw != null, holders, missing,
+      hits: final, removed, checked, near, all: hits, dups, ms, ai: read.ai && jobRaw != null, holders, missing,
       job: names, not: job.not, industry: [...job.industry, ...job.types], level: job.level, mustQuals: job.mustQuals, years: yc ? [yc.min, yc.max] : null,
       chips: chips.filter((c: any) => c.field !== "years"), roles: rolesKept,
     };

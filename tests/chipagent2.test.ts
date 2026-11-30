@@ -192,6 +192,27 @@ console.log("the third live run's faults: out of time with people in hand; the a
   ok("the agent's own list comes best score first, confirmed people still before unconfirmed", fits.length > 1 && fits.every((f, i) => i === 0 || fits[i - 1] >= f) && r3?.candidates[r3.candidates.length - 1].tier !== "confirmed", JSON.stringify(r3?.candidates));
 }
 
+console.log("a short list is filled with near matches");
+{
+  const m = scripted([
+    () => ({ content: [tool("query", { sql: "select id from people where province='Eastern'" })] }),
+    () => ({ content: [tool("finish", { reply: "Two match; the rest miss something.", searched: "Eastern · female: 2", final_sql: EASTERN_F,
+      candidates: [{ id: "batti-f", fit: 90, reason: "r" }, { id: "ampara-f", fit: 80, reason: "r" }],
+      near: [{ id: "katt-m", fit: 95, reason: "a man" }, { id: "kandy-f", fit: 30, reason: "never queried" }] })] }),
+    ]);
+  const r = await createQueryAgent(cards, direct, "", m.call)({ turns: ["eastern female, show 10"], limit: 10, wantGender: "female" });
+  ok("the other gender and a person never queried stay out of near", r?.candidates.map((c) => c.id).join() === "batti-f,ampara-f", JSON.stringify(r?.candidates));
+  const m2 = scripted([
+    () => ({ content: [tool("query", { sql: "select id from people where province='Eastern'" })] }),
+    () => ({ content: [tool("finish", { reply: "Two match; one is near.", searched: "x", final_sql: EASTERN_F,
+      candidates: [{ id: "batti-f", fit: 90, reason: "r" }, { id: "ampara-f", fit: 80, reason: "r" }],
+      near: [{ id: "katt-m", fit: 95, reason: "Kattankudy, other role" }] })] }),
+  ]);
+  const r2 = await createQueryAgent(cards, direct, "", m2.call)({ turns: ["eastern accountants, show 10"], limit: 10 });
+  const last = r2?.candidates[r2.candidates.length - 1];
+  ok("a near match comes last, unconfirmed, scored under 40", r2?.candidates.length === 3 && last?.id === "katt-m" && last.tier === "unconfirmed" && last.fit === 39, JSON.stringify(r2?.candidates));
+}
+
 console.log("the chat: what it searched, and the search before");
 {
   const m = scripted([

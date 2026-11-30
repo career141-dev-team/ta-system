@@ -1623,7 +1623,7 @@ function Results({
             <li key={p.id} className="group relative">
               {unsureStarts && (
                 <p className="border-b border-border bg-surface-2 px-5 py-1.5 text-caption text-ink-3">
-                  Not everything you asked is on file for the people below
+                  Near matches: the people below miss, or have no record of, something you asked
                 </p>
               )}
               <input

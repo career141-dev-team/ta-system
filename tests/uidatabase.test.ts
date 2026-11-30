@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Candidate } from "../src/data/types";
-import { MAX_TURNS, byEducation, educationAsked, markCvs, personOf, readSearchBody } from "../src/lib/uiDatabase";
+import { MAX_TURNS, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf } from "../src/lib/uiDatabase";
 
 let n = 0;
 const ok = (l: string, f: () => void) => { f(); n++; console.log(`  ok   ${l}`); };
@@ -39,6 +39,15 @@ ok("one person: their CV counts only when the file is there", () => {
   assert.deepEqual(p, { id: "c1", name: "Nimal Perera", title: "Accountant", company: "Hayleys", city: "Colombo", years: 6, notice: "Immediate", score: 82, why: "Six years in audit", hasCv: true, gender: null, qualification: null, noticeDays: 0 });
   assert.equal(personOf({ ...c, cvFileMissing: true }, null, "").hasCv, false);
   assert.equal(personOf({ ...c, noticePeriodDays: 30, noticePeriod: null }, null, "").notice, "30 days");
+});
+
+ok("a whole address shows as its town, and a near match never scores like a match", () => {
+  assert.equal(townOf("No. 39, Isipathana Mawatha, Colombo 05"), "Colombo 05");
+  assert.equal(townOf("18/1/4, Karunathilake Road, Nugegoda, Sri Lanka"), "Nugegoda, Sri Lanka");
+  assert.equal(townOf("Batticaloa"), "Batticaloa");
+  assert.equal(townOf(null), "");
+  assert.deepEqual(asNear({ score: 88 }), { score: 39, unsure: true });
+  assert.deepEqual(asNear({ score: null }), { score: 20, unsure: true });
 });
 
 ok("CV buttons follow what really opens, and stay as they were when that cannot be asked", () => {
@@ -83,7 +92,7 @@ ok("education chip: read from the words, applied for every role, said on screen"
   assert.match(byEducation([rows[2]], "NDT").note ?? "", /could not be checked/);
   assert.deepEqual(byEducation(rows, null), { rows, note: null });
   // The route narrows on every path a TA's search can take (the query agent is admin-only).
-  assert.equal((route.match(/byEducation\(/g) ?? []).length, 3, "agent, chip search, old engine");
+  assert.equal((route.match(/byEducation\(/g) ?? []).length, 4, "agent, chip search, its near matches, old engine");
   assert.ok(route.includes("problem: ed.note"), "the reason reaches the screen");
   assert.ok(route.includes("const want = genderAsked(said);"), "gender words read for every role");
 });

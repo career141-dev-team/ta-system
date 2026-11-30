@@ -354,6 +354,9 @@ function answer(r: any, max = 200) {
     total: r.hits.length,
     removed: r.removed.length,
     hits: r.hits.slice(0, max).map((h: any) => ({ id: h.card.id, score: h.score, why: h.why, ai: h.ai ?? null, aiWhy: h.aiWhy ?? "", gender: h.card.gender ?? null })),
+    // Near matches for a short list: those the AI check turned down first (their title fits), then
+    // those outside a strict part of the request.
+    near: [...r.removed, ...(r.near ?? [])].slice(0, 60).map((h: any) => ({ id: h.card.id, score: h.score, why: h.aiWhy ? [h.aiWhy] : h.why, ai: h.ai ?? null, aiWhy: h.aiWhy ?? "", gender: h.card.gender ?? null })),
     job: r.job,
     not: r.not,
     industry: r.industry,
@@ -398,7 +401,7 @@ const server = http.createServer(async (req, res) => {
       const cached = agentCache.get(cacheKey);
       if (cached && Date.now() - cached.at < AGENT_CACHE_MS) return send(res, 200, cached.r);
       const before = lastSearch.get(turns.slice(0, -1).join("\n"));
-      const r2 = v2 ? await agent2!({ turns, currentIds, genders, names, limit, last: before && Date.now() - before.at < LAST_MS ? before.last : null }) : null;
+      const r2 = v2 ? await agent2!({ turns, currentIds, genders, names, wantGender, limit, last: before && Date.now() - before.at < LAST_MS ? before.last : null }) : null;
       if (r2?.last) {
         if (lastSearch.size > 500) lastSearch.clear();
         lastSearch.set(key, { at: Date.now(), last: r2.last });
