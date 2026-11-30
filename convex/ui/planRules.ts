@@ -250,6 +250,11 @@ export function readChange(text: string, tasks: TalkTask[], nowMin: number): Rea
   }
   if (/\b(complete|finish|done)\b.*\bby\b/.test(low) && at !== null) return withTask((task) => ({ op: "set_end", key: task.key, atMin: at }));
   if (/\b(done|finished|completed)\b/.test(low)) return withTask((task) => ({ op: "done", key: task.key }));
+  // "Add the mid day email at 12:00" (30 Nov 2026, owner): every plan already holds the
+  // Midday and End of day emails, so naming one with a time moves it - adding made a second.
+  const email = /\bmid\s*-?\s*day\b/.test(low) ? "midday_email" : /\b(eod|end\s+of\s+(the\s+)?day)\b/.test(low) ? "eod_email" : null;
+  const emailTask = email && at !== null ? tasks.find((x) => x.kind === email && OPEN(x)) : undefined;
+  if (emailTask && at !== null) return { change: { op: "move", key: emailTask.key, atMin: at } };
   if (/^(please\s+)?add\b|\burgent\b|\bcame up\b/.test(low)) {
     const title = /^(please\s+)?add\b/.test(low)
       ? t.replace(/^(please\s+)?add\s+(a|an)?\s*/i, "").replace(/\s+(at|for|by)\s+\d.*$/i, "").trim()
