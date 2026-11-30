@@ -179,7 +179,7 @@ export const removeFromOpening = mutation({
         return { ok: true, message: "Deleted from this job. The candidate and their CV stay in the database." };
       }
       const r: { ownerTaId?: string } = await ctx.runMutation(internal.ta.applications.moveStage, {
-        actorId: o.user._id, applicationId: appId, stage: "dropped_out", reason: "Removed from the opening",
+        actorId: o.user._id, applicationId: appId, stage: "dropped_out", reason: "Removed from the opening", removingScoop: true,
       });
       if (r?.ownerTaId) return refused("Another recruiter has claimed this candidate.");
     } catch (error) {
@@ -192,7 +192,7 @@ export const removeFromOpening = mutation({
 /**
  * A TA types in the LinkedIn profile a CV did not carry. It goes on the
  * candidate, and like ta/candidates:rememberLinkedin it never replaces a profile
- * already there. opening.act, and another recruiter's claim locks it.
+ * already there. opening.act; another recruiter's claim does not stop it (30 Nov 2026).
  */
 export const addLinkedin = mutation({
   args: { applicationId: v.string(), url: v.string() },
@@ -204,7 +204,6 @@ export const addLinkedin = mutation({
     if (!o.ok) return o;
     const verdict = can(o.mapped, "opening.act", { openingId: o.jobId as string, assignment: o.assignment });
     if (!verdict.ok) return refused(verdict.message);
-    if (app.ownerTaId && app.ownerTaId !== o.user._id) return refused("Another recruiter has claimed this candidate.");
     const slug = profileSlug(args.url.slice(0, 300));
     if (!slug) return refused("Paste a LinkedIn profile link, like https://www.linkedin.com/in/name.");
     const c = await ctx.db.get(app.candidateId);

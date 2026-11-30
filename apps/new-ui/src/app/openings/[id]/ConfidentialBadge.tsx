@@ -29,7 +29,7 @@ function Badge({ editable }: { editable: boolean }) {
 
   if (!canSwitch) {
     if (!on) return null;
-    return <span className="rounded-full bg-surface-2 px-3.5 py-1 text-small font-medium text-ink-2">Confidential</span>;
+    return <span className="rounded-full bg-info-soft px-3.5 py-1 text-small font-medium text-info">Confidential</span>;
   }
 
   const flip = async () => {

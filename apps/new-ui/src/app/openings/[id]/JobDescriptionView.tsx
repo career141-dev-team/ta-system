@@ -138,7 +138,7 @@ function JdScreen({ live }: { live?: LiveJdData }) {
   const canWrite = live ? !!(jdChat.got?.ok && jdChat.got.canWrite) : CAN_WRITE;
   const [ask, setAsk] = useState("");
   // Speak the change instead of typing it: the words land in the box to be checked, then sent.
-  const mic = useSpeech((t) => setAsk((x) => ((x ? x + " " : "") + t).slice(0, ASK_MAX)));
+  const mic = useSpeech(ask, setAsk, ASK_MAX);
   const [reading, setReading] = useState(false);
   const [readAt, setReadAt] = useState("");
   const [busy, setBusy] = useState(false);

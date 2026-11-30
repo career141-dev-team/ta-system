@@ -1905,7 +1905,7 @@ function Composer({
   const file = useRef<HTMLInputElement>(null);
   // The shared recorder (26 Nov 2026): this one ended at the first pause and kept one
   // phrase, so a spoken JD was cut off in the middle. Now it listens until stop.
-  const mic = useSpeech((t) => onChange((box.current?.value ? box.current.value + " " : "") + t));
+  const mic = useSpeech(value, onChange);
   const { ok: speech, on: listening } = mic;
   // AURA's next steps change with each answer: the one switch, not a blink.
   const next = useRef<HTMLDivElement>(null);

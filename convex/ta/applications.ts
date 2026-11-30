@@ -385,6 +385,8 @@ export const moveStage = internalMutation({
     applicationId: v.string(),
     stage: v.string(),
     reason: v.optional(v.string()),
+    /** Set only by the Scoops screen's Delete (ui/manage:removeFromOpening). */
+    removingScoop: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const user = await requireActor(ctx, args.actorId);
@@ -416,7 +418,10 @@ export const moveStage = internalMutation({
         return { success: false, ownerTaId: app.ownerTaId as string, stage: toTaStage(app.currentStage) };
       }
     }
-    assertNotAnotherTasCandidate(user, app);
+    // Anyone working the opening may take a scoop off it, whoever claimed it
+    // (30 Nov 2026). Only that: every other move still respects the claim.
+    const scoopRemoval = !!args.removingScoop && target === "unresponsive" && !!(app.scoopReceivedAt || app.scoopFromUserId);
+    if (!scoopRemoval) assertNotAnotherTasCandidate(user, app);
     await placeInOnlyLocation(ctx, app);
 
     const result = await executeStageTransition(ctx, {

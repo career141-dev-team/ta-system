@@ -95,6 +95,8 @@ const ALLOWED_PUBLIC = new Set<string>([
   // The lead/Director/Ops home chat and the Strategy plan chat with Haiku (20 Nov, D11 item 5).
   "ui/homeAsk:home",
   "ui/homeAsk:plan",
+  // Voice typing: punctuation and grammar after the mic stops (30 Nov), saves no text.
+  "ui/dictation:tidy",
   "ui/lead:desk",
   "ui/homes:director",
   "ui/homes:ops",

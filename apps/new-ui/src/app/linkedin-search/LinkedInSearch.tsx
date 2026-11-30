@@ -57,7 +57,7 @@ export default function LinkedInSearch() {
   const [prev, setPrev] = useState<View | null>(null);
   const [thread, setThread] = useState<Msg[]>([]);
   const [text, setText] = useState("");
-  const mic = useSpeech((t) => setText((x) => (x ? x + " " : "") + t));
+  const mic = useSpeech(text, setText);
   const [busy, setBusy] = useState<Ask | null>(null);
   const [error, setError] = useState("");
   const [toast, setToast] = useState<Toast | null>(null);

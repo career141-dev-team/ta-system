@@ -17,6 +17,7 @@ import Board from "./Board";
 import Overview from "./Overview";
 import AuraPet from "./AuraPet";
 import ViewingBanner from "./ViewingBanner";
+import SpeechUndo from "./SpeechUndo";
 import PlanReminders from "./PlanReminders";
 import { THEME_BOOT } from "@/lib/theme";
 import { Backend } from "@/lib/backend";
@@ -51,6 +52,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               Convex client; outside it a click crashed the page (20 Nov). */}
           <AuraPet />
           <ViewingBanner />
+          <SpeechUndo />
         </Backend>
         <Overview />
       </body>

@@ -46,13 +46,15 @@ type Scoop = {
   /** The match against the job description, 0-100; absent until scored. */
   score?: number;
   linkedin?: string;
-  /** Contact details, for the Excel export; not sent for another TA's claim. */
+  /** Contact details, for the Excel export. */
   phone?: string;
   email?: string;
   /** I shortlisted this person: the row stays, marked "Shortlisted by you". */
   mine?: boolean;
   /** Another TA shortlisted this person first (the collision lock): their first name. */
   lockedBy?: string;
+  /** That claim also shuts me out of contact (TA, TA Support). */
+  claimLocked?: boolean;
 };
 
 const SCOOPS: Scoop[] = [
@@ -60,7 +62,7 @@ const SCOOPS: Scoop[] = [
   { id: "s2", cv: "/cvs/s2.pdf", score: 81, gender: "Male", education: "BSc Management", linkedin: "linkedin.com/in/sample-kasun", phone: "+94 70 000 0002", email: "kasun@example.com", name: "Kasun Perera", title: "Production Supervisor", location: "Gampaha", company: "Brandix Lanka Ltd", sentBy: "Shehan", sentDay: "today", years: 9, skills: ["Line balancing","Team leadership","Apparel"], notice: 60 },
   { id: "s3", cv: "/cvs/s3.pdf", score: 92, gender: "Female", education: "MBA", linkedin: "linkedin.com/in/sample-ishara", phone: "+94 70 000 0003", email: "ishara@example.com", name: "Ishara Fernando", title: "Assistant Manager, Production", location: "Colombo", company: "MAS Holdings", sentBy: "Rashmi", sentDay: "yesterday", years: 11, skills: ["Production","Costing","SAP"], notice: 90, mine: true },
   { id: "s4", cv: "/cvs/s4.pdf", score: 67, gender: "Male", education: "Diploma in Planning", linkedin: "linkedin.com/in/sample-tharindu", phone: "+94 70 000 0004", email: "tharindu@example.com", name: "Tharindu Silva", title: "Planning Executive", location: "Kandy", company: "Hirdaramani Group", sentBy: "Rashmi", sentDay: "yesterday", years: 4, skills: ["Planning","Merchandising","Excel"], notice: 30 },
-  { id: "s5", cv: "/cvs/s5.pdf", score: 74, gender: "Female", education: "BSc Engineering", linkedin: "linkedin.com/in/sample-dilani", phone: "+94 70 000 0005", email: "dilani@example.com", name: "Dilani Jayasinghe", title: "Quality Assurance Lead", location: "Negombo", company: "Teejay Lanka PLC", sentBy: "Dinesh", sentDay: "2 days ago", years: 5, skills: ["Quality assurance","Textiles","ISO 9001"], notice: 0, lockedBy: "Hasini" },
+  { id: "s5", cv: "/cvs/s5.pdf", score: 74, gender: "Female", education: "BSc Engineering", linkedin: "linkedin.com/in/sample-dilani", phone: "+94 70 000 0005", email: "dilani@example.com", name: "Dilani Jayasinghe", title: "Quality Assurance Lead", location: "Negombo", company: "Teejay Lanka PLC", sentBy: "Dinesh", sentDay: "2 days ago", years: 5, skills: ["Quality assurance","Textiles","ISO 9001"], notice: 0, lockedBy: "Hasini", claimLocked: true },
   { id: "s6", cv: "/cvs/s6.pdf", score: 59, gender: "Male", education: "BSc Management", linkedin: "linkedin.com/in/sample-ruwan", phone: "+94 70 000 0006", email: "ruwan@example.com", name: "Ruwan Bandara", title: "Assistant Manager, Production", location: "Colombo", company: "Croydon Kowloon Designs", sentDay: "2 days ago", years: 2, skills: ["Production","Training","Apparel"], notice: 0 },
 ];
 
@@ -155,7 +157,7 @@ type DoorStatus = Answer<{ uploads: { id: string; state: "reading" | "done" | "h
 type DoorScoops = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null }[];
+  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null; claimLocked?: boolean }[];
 }>;
 const first = (n?: string) => n?.split(" ")[0];
 const dayWords = (t: number) => {
@@ -197,6 +199,7 @@ export default function ScoopsView() {
           linkedin: p.linkedinUrl ?? undefined, phone: p.phone ?? undefined, email: p.email ?? undefined,
           mine: !!p.ownerId && p.ownerId === real.me,
           lockedBy: p.ownerId && p.ownerId !== real.me ? first(real.names[p.ownerId]) ?? "another TA" : undefined,
+          claimLocked: p.claimLocked,
         })),
       );
   }
@@ -346,13 +349,13 @@ export default function ScoopsView() {
     setNotice((n) => ({ bold, rest, warn, n: (n?.n ?? 0) + 1 }));
   };
   const shown = list.filter((s) => matches(s, applied));
-  // The ticked scoops that may be exported (never another TA's claim).
-  const exporting = list.filter((s) => picked.includes(s.id) && !s.lockedBy);
+  // Every ticked scoop may be exported, whoever shortlisted it.
+  const exporting = list.filter((s) => picked.includes(s.id));
   const exportExcel = () => {
     if (!exporting.length) return;
-    const rows = exporting.map((s) => [s.name, s.phone ?? "", s.email ?? "", profileUrl(s.linkedin) ?? ""]);
+    const rows = exporting.map((s) => [s.name, s.phone ?? "", s.email ?? "", profileUrl(s.linkedin) ?? "", s.title, s.company]);
     const url = URL.createObjectURL(
-      new Blob([xlsx("Scoops", ["Name", "Phone", "Email", "LinkedIn link"], rows)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+      new Blob([xlsx("Scoops", ["Candidate name", "Contact number", "Email address", "LinkedIn profile link", "Current designation", "Current company"], rows)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
     );
     const a = document.createElement("a");
     a.href = url;
@@ -584,10 +587,8 @@ export default function ScoopsView() {
   const pick = () => fileInput.current?.click();
 
   // ⋮ > Delete: takes scoops off this job's scoops (asked once more in the menu),
-  // with Undo. Another TA's shortlisted scoop stays - their claim (the lock).
+  // with Undo. Any role may delete any scoop, claimed or not (30 Nov 2026).
   const remove = (ids: string[]) => {
-    const locked = list.find((s) => ids.includes(s.id) && s.lockedBy);
-    if (locked) return say(` shortlisted ${locked.name} first, so this scoop stays on the job.`, locked.lockedBy, true);
     if (gate) return say(gate + " Start it on Today, then delete scoops.", undefined, true);
     const rows = list.flatMap((s, at) => (ids.includes(s.id) ? [{ s, at }] : []));
     if (!rows.length) return;
@@ -628,10 +629,9 @@ export default function ScoopsView() {
   const finish = () => {
     if (!selecting || !count || done) return;
     const ids = selecting === "shortlist" ? pickable : [...picked];
-    const blocked = !!gate || (selecting === "delete" && ids.some((id) => list.find((s) => s.id === id)?.lockedBy));
     if (selecting === "shortlist") shortlist(ids);
     else remove(ids);
-    if (!blocked) setDone(selecting);
+    if (!gate) setDone(selecting);
   };
 
   // Still reading this opening: a skeleton of the view, never an empty list that looks final (19 Nov).
@@ -752,7 +752,6 @@ export default function ScoopsView() {
             <MoreMenu
               listMode={mode === "list"}
               what={current ? "this scoop" : ""}
-              refused={!!current?.lockedBy}
               onSelect={(k) => {
                 setPicked([]);
                 setDone(null);
@@ -773,7 +772,8 @@ export default function ScoopsView() {
             <div
               data-scoop-top
               className={
-                "mt-[max(1.8rem,12px)] flex flex-wrap items-center gap-x-[max(1.2rem,10px)] gap-y-3 rounded-md border-[1.5px] border-dashed px-[max(2rem,12px)] py-[max(1.9rem,12px)] transition-colors " +
+                // z-25: the "Sent by" menu opens over the filter row (z-20), under the header's menu (z-30).
+                "relative z-25 mt-[max(1.8rem,12px)] flex flex-wrap items-center gap-x-[max(1.2rem,10px)] gap-y-3 rounded-md border-[1.5px] border-dashed px-[max(2rem,12px)] py-[max(1.9rem,12px)] transition-colors " +
                 (dragging ? "border-solid border-brand-leaf bg-brand-soft" : "border-brand bg-brand-tint")
               }
             >
@@ -923,7 +923,7 @@ export default function ScoopsView() {
                 {CAN_ACT && (
                   <input
                     type="checkbox"
-                    disabled={selecting === "shortlist" ? !free(s) : !!s.lockedBy}
+                    disabled={selecting === "shortlist" && !free(s)}
                     checked={picked.includes(s.id)}
                     aria-label={`Select ${s.name}`}
                     onChange={() => setPicked((p) => (p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id]))}
@@ -968,7 +968,7 @@ export default function ScoopsView() {
                     >
                       <LinkedInIcon className="size-[max(1.5rem,20px)]" />
                     </a>
-                  ) : CAN_ACT && !s.lockedBy ? (
+                  ) : CAN_ACT ? (
                     <button
                       type="button"
                       onClick={() => setLinking((id) => (id === s.id ? null : s.id))}
@@ -986,7 +986,7 @@ export default function ScoopsView() {
                     </span>
                   )}
                   <RowAction s={s} onShortlist={() => shortlist([s.id])} />
-                  {CAN_ACT && !s.lockedBy && (
+                  {CAN_ACT && (
                     // Delete asks once more on the row itself; the second press takes it off the job.
                     <button
                       type="button"
@@ -1120,8 +1120,8 @@ export default function ScoopsView() {
                     <div className="ml-auto flex min-w-0 items-center gap-[max(1rem,10px)]">
                       {/* Another TA got there first: the TA System's collision lock (4.2). */}
                       {current.lockedBy && (
-                        <p className="min-w-0 truncate text-[max(0.8625rem,12.5px)] text-ink-2" title={`Shortlisted by ${current.lockedBy}. You cannot contact.`}>
-                          Shortlisted by <b className="font-semibold text-ink">{current.lockedBy}</b>. You cannot contact.
+                        <p className="min-w-0 truncate text-[max(0.8625rem,12.5px)] text-ink-2" title={`Shortlisted by ${current.lockedBy}.${current.claimLocked ? " You cannot contact." : ""}`}>
+                          Shortlisted by <b className="font-semibold text-ink">{current.lockedBy}</b>.{current.claimLocked && " You cannot contact."}
                         </p>
                       )}
                       {current.mine ? (
@@ -1187,9 +1187,8 @@ function ShortlistedChip({ s }: { s: Scoop }) {
 
 /** The round ⋮ beside the counts: Upload CVs, and Delete (the ticked scoops, or the
  *  one being read), which asks once more before it goes. `what` names what Delete
- *  takes; empty = nothing to take yet. `refused` = another TA's scoop: Delete says
- *  why straight away instead of asking. */
-function MoreMenu({ listMode, what, refused, onSelect, onDelete, exportCount, onExport }: { listMode: boolean; what: string; refused: boolean; onSelect: (k: "shortlist" | "delete") => void; onDelete: () => void; exportCount: number; onExport: () => void }) {
+ *  takes; empty = nothing to take yet. */
+function MoreMenu({ listMode, what, onSelect, onDelete, exportCount, onExport }: { listMode: boolean; what: string; onSelect: (k: "shortlist" | "delete") => void; onDelete: () => void; exportCount: number; onExport: () => void }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
   const [sure, setSure] = useState(false);
   const pick = (fn: () => void) => () => {
@@ -1231,7 +1230,7 @@ function MoreMenu({ listMode, what, refused, onSelect, onDelete, exportCount, on
             </span>
             <span className="min-w-0">
               <span className={"block font-medium " + (exportCount ? "text-ink" : "text-ink-3")}>Export to Excel{exportCount ? ` · ${exportCount}` : ""}</span>
-              <span className="block text-caption text-ink-3">{exportCount ? "Phone, email and LinkedIn link" : "Tick candidates first"}</span>
+              <span className="block text-caption text-ink-3">{exportCount ? "Contacts, LinkedIn, role and company" : "Tick candidates first"}</span>
             </span>
           </button>
           {listMode ? (
@@ -1249,7 +1248,7 @@ function MoreMenu({ listMode, what, refused, onSelect, onDelete, exportCount, on
               type="button"
               role="menuitem"
               disabled={!what}
-              onClick={refused || sure ? pick(onDelete) : () => setSure(true)}
+              onClick={sure ? pick(onDelete) : () => setSure(true)}
               className={MENU_ITEM + (what ? " text-danger hover:bg-danger-soft" : " cursor-default text-ink-3")}
             >
               {!what ? "Delete" : sure ? `Press again to delete ${what}` : `Delete ${what}`}

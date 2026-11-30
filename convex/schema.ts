@@ -2877,6 +2877,8 @@ export default defineSchema({
     /** The job's public page (linkedin.com/jobs/view/N) that a candidate can
      *  open - externalUrl is usually the Recruiter link, which they cannot. */
     publicUrl: v.optional(v.union(v.string(), v.null())),
+    /** Hire from the referee table through this post (AURA's switch). */
+    referee: v.optional(v.boolean()),
     postedAt: v.optional(v.union(v.number(), v.null())),
     status: v.union(
       v.literal("draft"), v.literal("live"),
