@@ -10,6 +10,10 @@ import { synthesizeJobRequirements } from "../lib/jobSynthesizer";
 import { candidateVectorPayload, upsertCandidateVector, queryCandidateVectors } from "../lib/qdrant";
 import { cvFileMissing } from "../../src/lib/cvMissing";
 import { applyJudge, dedupeByPerson, judgeLine, judgePrompt, readJudge, JUDGE_POOL, type JudgeJob } from "../lib/taJudge";
+import { districtsWithin } from "../lib/search/lkPlaces";
+import { currentPlace, jobPlacesOf } from "../lib/search/candidatePlace";
+
+
 
 /** The TA judge's call; the engine's list stands when it does not answer. */
 async function judgeMatches(rows: any[], info: Map<string, any>, job: JudgeJob, tokenLogs: any[]): Promise<any[]> {
@@ -480,6 +484,31 @@ Return ONLY valid JSON matching this schema:
         }
       }
 
+      // 3b. The place leg (30 Nov 2026): people with the job's title living in
+      // the districts around its places, found even when meaning search ranks
+      // them below its top 1,000. Empty until candidate places are filled.
+      // The place-match switch (matching/placeCompare isOn/setMode): off =
+      // location scored exactly as before 30 Nov 2026, no place leg.
+      const placeOn: boolean = await ctx.runQuery(internal.matching.placeCompare.isOn, {}).catch(() => false);
+      const jobPlaces = placeOn ? jobPlacesOf(job) : [];
+      const nearIds = new Set<string>();
+      if (jobPlaces.length) {
+        const districts = [...new Set(jobPlaces.flatMap((jp) => districtsWithin(jp, Math.min(jp.radiusKm ?? 25, 50))))].slice(0, 8);
+        const titles = [...new Set([synthesized.primaryRoleTitle, job.title].filter((t) => t && t.trim()))].slice(0, 2);
+        const near = await Promise.all(
+          titles.flatMap((query) => districts.map((district) =>
+            ctx.runQuery(internal.matching.search.titleNear, { query, district, limit: 100 }).catch(() => []),
+          )),
+        );
+        for (const batch of near)
+          for (const hit of batch) {
+            const id = hit.candidateId.toString();
+            nearIds.add(id);
+            if (!dedupedKeywordsMap.has(id)) dedupedKeywordsMap.set(id, { candidateId: hit.candidateId, score: hit.score });
+          }
+        console.log(`[reverse-match] place leg: ${jobPlaces.map((p) => p.name).join(", ")} -> ${districts.length} districts, ${nearIds.size} people`);
+      }
+
       // 3. Perform Vector Search across all candidates using Qdrant (top 1,000 vectors with Convex fail-open fallback)
       const vectorResultsMap = new Map<string, number>();
       try {
@@ -628,6 +657,11 @@ Return ONLY valid JSON matching this schema:
               candidate: cand,
               vectorScore: similarity,
             });
+          } else if (placeOn) {
+            // Found by title or place but no embedding held in Convex (new ones
+            // live in Qdrant only): they used to be dropped unseen (30 Nov 2026).
+            // Scored on the "loosely related" baseline; the floor still applies.
+            enrichedCandidates.push({ candidate: cand, vectorScore: 0.3 });
           }
         }
       }
@@ -752,6 +786,7 @@ Return ONLY valid JSON matching this schema:
             email: cv.email,
             phone: cv.phone,
             location: cv.location,
+            place: currentPlace(cv),
             currentTitle: cv.currentTitle || cv.currentJobTitle,
             currentJobTitle: cv.currentJobTitle || cv.currentTitle,
             currentEmployer: cv.currentEmployer,
@@ -799,6 +834,8 @@ Return ONLY valid JSON matching this schema:
             education: job.educationLevel ?? null,
             languages: job.languagesRequired ?? [],
             location: job.location,
+            jobPlaces,
+            legacyPlace: !placeOn,
             industry: synthesized.targetDomain || job.clientIndustry,
             seniority: job.seniorityLevel,
             summary: job.jobDescription,
@@ -806,6 +843,14 @@ Return ONLY valid JSON matching this schema:
             currentRolePenalty,
             roleFamilyMatch: classRes.roleFamilyMatch,
           }, index);
+
+          // The judge sees the distance (30 Nov 2026) and is told not to mark
+          // anyone down for a place inside the job's area or not on file.
+          if (scored.distanceKm !== undefined) {
+            const j = judgeInfo.get(cvIdStr);
+            const inside = scored.locationGate === "pass" ? ", inside the job's area" : "";
+            if (j) j.location = `${j.location || cvPayload.place?.name || ""} (${scored.distanceKm} km from ${scored.nearPlace}${inside})`.trim();
+          }
 
           // Calibrated for openai/text-embedding-3-small (1,024 dims in Qdrant):
           // Baseline floor: 0.30 (loosely related), Target high: 0.60+ (very close semantic match)
@@ -936,6 +981,11 @@ Return ONLY valid JSON matching this schema:
             locationStatus: scored.locationStatus,
             locationGate: scored.locationGate,
             locationPenalty: scored.locationPenalty,
+            distanceKm: scored.distanceKm,
+            nearPlace: scored.nearPlace,
+            // The same score without the distance penalty: the floor reads this,
+            // so a far place orders a person lower but never removes them.
+            scoreBeforePlace: Math.min(100, matchScore + Math.round(-(Math.min(0, scored.locationPenalty ?? 0)) * 0.55)),
           };
         });
 
@@ -945,7 +995,7 @@ Return ONLY valid JSON matching this schema:
       // Filter Gate: Filter match scores >= 60%
       const safetyFloor = 60;
       let validMatches = matchResults.filter(r => {
-        if (r.overallScore < safetyFloor) return false;
+        if ((r.locationGate === "far_pass" ? r.scoreBeforePlace ?? r.overallScore : r.overallScore) < safetyFloor) return false;
         if (r.currentRoleGate === "excluded_overqualified" && !appliedCandidateIds.has(r.cvId)) {
           return false; // Hard exclude new candidates whose current role level exceeds job target rank
         }

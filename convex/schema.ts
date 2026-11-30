@@ -557,6 +557,9 @@ export default defineSchema({
       locationGate: v.optional(v.string()),
       locationPenalty: v.optional(v.number()),
       locationStatus: v.optional(v.string()),
+      // Straight-line km to the nearest job place, and its name (30 Nov 2026).
+      distanceKm: v.optional(v.number()),
+      nearPlace: v.optional(v.string()),
       skillsGate: v.optional(v.string()),
       skillsPenalty: v.optional(v.number()),
     }))),
@@ -1084,6 +1087,25 @@ export default defineSchema({
         country: v.union(v.string(), v.null()),
       })
     ),
+    // Where the person is on the map (30 Nov 2026, reverse match by distance):
+    // read by code from `location` (or the CV's address line / LinkedIn capture)
+    // with the Sri Lanka place list (convex/candidates/place.ts placeOfText).
+    // `from` is the text it was read from, so a changed location is re-read.
+    // precision "none" = not on file: never treated as far away.
+    place: v.optional(v.object({
+      precision: v.string(),
+      lat: v.optional(v.number()),
+      lng: v.optional(v.number()),
+      name: v.optional(v.string()),
+      district: v.optional(v.string()),
+      province: v.optional(v.string()),
+      country: v.optional(v.string()),
+      source: v.string(),
+      from: v.string(),
+      at: v.number(),
+    })),
+    // The place's district on its own, so the title search can be narrowed to it.
+    placeDistrict: v.optional(v.string()),
     linkedinUrl: v.optional(v.string()),
     currentJobTitle: v.optional(v.string()),
     currentEmployer: v.optional(v.string()),
@@ -1272,6 +1294,12 @@ export default defineSchema({
     })
     .searchIndex("search_title", {
       searchField: "currentJobTitle",
+    })
+    // Reverse match's place leg (30 Nov 2026): people with the job's title who
+    // live in the districts around it, even when meaning search ranks them low.
+    .searchIndex("search_title_near", {
+      searchField: "currentJobTitle",
+      filterFields: ["placeDistrict"],
     })
     .searchIndex("search_summary", {
       searchField: "summary",

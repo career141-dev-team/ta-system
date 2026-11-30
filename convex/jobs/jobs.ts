@@ -973,6 +973,8 @@ export const saveReverseMatchResults = internalMutation({
         locationGate: v.optional(v.string()),
         locationPenalty: v.optional(v.number()),
         locationStatus: v.optional(v.string()),
+        distanceKm: v.optional(v.number()),
+        nearPlace: v.optional(v.string()),
       })
     ),
     status: v.union(v.literal("done"), v.literal("error"), v.literal("running")),
@@ -1008,6 +1010,8 @@ export const saveReverseMatchResults = internalMutation({
         locationGate: r.locationGate,
         locationPenalty: r.locationPenalty,
         locationStatus: r.locationStatus,
+        distanceKm: r.distanceKm,
+        nearPlace: r.nearPlace,
       })),
     };
 

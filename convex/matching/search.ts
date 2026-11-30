@@ -128,6 +128,27 @@ export const searchCandidates = internalQuery({
 });
 
 /**
+ * People with this title who live in one district (30 Nov 2026): reverse
+ * match's place leg, so a local person meaning search ranks low is still
+ * scored. Reads the `search_title_near` index (title, filtered by the
+ * candidate's placeDistrict). Merged records and lost CVs are left out.
+ */
+export const titleNear = internalQuery({
+  args: { query: v.string(), district: v.string(), limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    if (!args.query.trim() || !args.district.trim()) return [];
+    const limit = Math.min(args.limit ?? 100, 200);
+    const rows = await ctx.db
+      .query("candidates")
+      .withSearchIndex("search_title_near", (q) => q.search("currentJobTitle", args.query).eq("placeDistrict", args.district))
+      .take(limit);
+    return rows
+      .filter((c) => !c.mergedInto && !cvFileMissing(c))
+      .map((c) => ({ candidateId: c._id, score: 100 }));
+  },
+});
+
+/**
  * Candidates by company, now or before (9 Oct).
  *
  * Two indexes: `search_employers_all` over every employer (employersText) and

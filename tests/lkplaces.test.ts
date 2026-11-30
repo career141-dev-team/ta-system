@@ -80,5 +80,38 @@ ok("apps/new-ui lkPlacesCore.ts = the backend's (run build-lk-places.ts --copy)"
 const json = JSON.parse(fs.readFileSync("apps/new-ui/public/lk-places.json", "utf8"));
 ok("the browser's list = the backend's", json.rows.split("\n").length === all.length && json.districts.length === 25);
 
-console.log(`\n${pass} passed, ${fail} failed`);
+// 30 Nov 2026: a candidate's place read from free text (placeOfText).
+{
+  const { placeOfText } = await import("../convex/lib/search/lkPlaces");
+  const t = (s: string) => placeOfText(s);
+  const c: [string, string, string?][] = [
+    ["Kandy, Sri Lanka", "town", "Kandy"],
+    ["Colombo 03", "town", "Colombo"],
+    ["No 5, Temple Rd, Nugegoda", "town", "Nugegoda"],
+    ["Kandy Road, Kadawatha", "town", "Kadawatha"],
+    ["Peradeniya, Kandy", "town", "Peradeniya"],
+    ["Wattala", "town", "Wattala"],
+    ["Ukuwela", "town", "Ukuwela"],
+    ["No. 45/2, Main Street, Matara 81000", "town", "Matara"],
+    ["Colombo, Western Province, Sri Lanka", "town", "Colombo"],
+    ["Kurunegla", "town", "Kurunegala"],
+    ["Gampaha District", "district", "Gampaha"],
+    ["Western Province", "province"],
+    ["Sri Lanka", "country"],
+    ["Dubai, UAE", "abroad"],
+    ["London, UK", "abroad"],
+    ["", "none"],
+    ["asdfgh qwerty", "none"],
+  ];
+  console.log("candidate places from text");
+  for (const [s, precision, name] of c) {
+    const p = t(s);
+    ok(`"${s}" -> ${precision}${name ? ` ${name}` : ""}`, p.precision === precision && (!name || p.name === name), JSON.stringify(p));
+  }
+  ok("Dubai is AE, not a Sri Lankan village", t("Dubai, UAE").country === "AE");
+  ok("a town has a position", typeof t("Wattala").lat === "number");
+}
+
+console.log(`
+${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
