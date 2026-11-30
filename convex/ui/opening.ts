@@ -173,6 +173,10 @@ export const scoops = query({
           phone: a.ownerTaId && a.ownerTaId !== o.user._id ? null : c?.phone ?? null,
           email: a.ownerTaId && a.ownerTaId !== o.user._id ? null : c?.email ?? null,
           sentBy: (a.scoopFromUserId ?? a.scoopByUserId ?? null) as string | null,
+          // Where the scoop is now, and whether they answered the follow-up (meeting 26 Nov):
+          // the same "replied" the Pipeline counts (lastCandidateReplyAt).
+          stage: a.currentStage as string,
+          replied: !!a.lastCandidateReplyAt,
         };
       }),
     );

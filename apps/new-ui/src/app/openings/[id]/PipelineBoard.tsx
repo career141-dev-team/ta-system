@@ -25,6 +25,7 @@ import { GENDERS, NOTICES, choicesOf, educationChoices, factsMatch, inBand } fro
 import { NoResults } from "@/app/FilterBits";
 import { LIVE, door, jobFromAddress, STAGE_KEYS, useDoorMutation, useDoorQuery, useLive, type DoorBoard, type DoorCard, type DoorDone, type DoorOpenings, cvUrl, candidateCall, candidateOffers } from "@/lib/backend";
 import ConfidentialBadge from "./ConfidentialBadge";
+import { useLiftMenu } from "./liftMenu";
 
 // The CV preview is its own download, fetched while the screen is idle (OpeningView).
 const CvPreview = dynamic(() => import("./CvPreview"), { ssr: false });
@@ -83,6 +84,8 @@ type Card = Person & {
   /** Years of experience and notice period in days, for the two filters. */
   yearsN: number;
   noticeDays: number;
+  /** Follow-up stopped by hand: nothing is sent until it is resumed (meeting 26 Nov). */
+  stopped?: boolean;
   /** The person (the card's id is the application), for the List view's ticks (PR 3). */
   candidateId?: string;
   /** Gender, education and the raw place on file, for the shared filters (26 Nov). */
@@ -150,6 +153,7 @@ const fromDoor = (c: DoorCard): Card => ({
   backup: c.backup,
   linkedin: c.linkedinUrl ?? undefined,
   candidateId: c.candidateId ?? undefined,
+  stopped: !!c.stopped,
   gender: c.gender,
   qualification: c.qualification,
   education: c.education,
@@ -286,7 +290,7 @@ export default function PipelineBoard() {
   // as left) and Reset puts them all back - src/lib/filters.ts.
   const { f, set, reset, active } = useFilters(
     "pipeline:" + (typeof window === "undefined" ? "" : (jobFromAddress() ?? "demo")),
-    { mode: "board" as "board" | "list", q: "", source: "", notice: "", marks: "", gender: "", education: "", location: "" },
+    { mode: "board" as "board" | "list", q: "", source: "", notice: "", marks: "", gender: "", education: "", location: "", reply: "" },
     ["mode"],
   );
   const { mode, q, source, notice, marks, gender, education, location } = f;
@@ -477,6 +481,22 @@ export default function PipelineBoard() {
     menuFor.current = null;
     setMenuOpen(false);
   }, []);
+  // Stop / resume follow-up for one candidate (meeting 26 Nov). Stop = take the
+  // conversation over and clear what was scheduled, so the assistant sends and answers
+  // nothing; Resume = hand it back (the next reminder within a day). The same buttons
+  // the follow-up chat has (ui/followUp:act).
+  const followUp = useDoorMutation(door.followUpAct);
+  const setStopped = async (card: Card, stage: string, on: boolean) => {
+    closeMenu();
+    if (!live) {
+      setBoard((b) => ({ ...b, [stage]: b[stage].map((c) => (c.id === card.id ? { ...c, stopped: on } : c)) }));
+      return tell(card.name, on ? " - follow-up stopped (sample). Nothing more is sent." : " - follow-up resumed (sample).");
+    }
+    const act = (what: "takeOver" | "stop" | "handBack") =>
+      (followUp({ applicationId: card.id, do: what }) as Promise<{ ok: boolean; message: string }>).catch(() => ({ ok: false, message: "Could not reach the TA System. Try again." }));
+    const r = on ? await act("takeOver").then((t) => (t.ok ? act("stop") : t)) : await act("handBack");
+    setToast((t) => ({ bold: card.name, rest: ` - ${on && r.ok ? "follow-up stopped. Nothing more is sent until you resume it." : r.message}`, warn: !r.ok, n: (t?.n ?? 0) + 1 }));
+  };
   // A second press on the same ⋮ closes it.
   const openMenu = useCallback((card: Card, stage: string, el: HTMLElement) => {
     if (menuFor.current === card.id) {
@@ -820,7 +840,7 @@ export default function PipelineBoard() {
   });
 
   const query = searched.trim().toLowerCase();
-  const filtering = !!(query || source || notice || marks || gender || education || location);
+  const filtering = !!(query || source || notice || marks || gender || education || location || f.reply);
   // ponytail: filters the sample cards in the browser; with the backend each
   // filter is part of the column's indexed, paged query instead.
   const match = useCallback(
@@ -829,13 +849,14 @@ export default function PipelineBoard() {
       (!source || p.channel === source) &&
       inBand(p.noticeDays, notice) &&
       factsMatch({ ...p, location: p.place }, { gender, education, location }) &&
-      (!marks || (marks === "addOn" ? !!p.addOn : marks === "backup" ? !!p.backup : !p.addOn && !p.backup)),
-    [query, source, notice, marks, gender, education, location],
+      (!marks || (marks === "addOn" ? !!p.addOn : marks === "backup" ? !!p.backup : !p.addOn && !p.backup)) &&
+      (!f.reply || (f.reply === "replied" ? p.replied : !p.replied)),
+    [query, source, notice, marks, gender, education, location, f.reply],
   );
   // Each column's cards, worked out again only when the board or a filter changes.
   const columns = useMemo(
-    () => STAGES.map((s) => ({ s, all: board[s.name], cards: board[s.name].filter(match) })),
-    [board, match],
+    () => STAGES.map((s) => ({ s, all: board[s.name], cards: f.reply && !/Follow-Up$/.test(s.name) ? [] : board[s.name].filter(match) })),
+    [board, match, f.reply],
   );
   // Education and place picks built from the cards on this board (nothing invented).
   const everyone = useMemo(() => STAGES.flatMap((s) => board[s.name]), [board]);
@@ -851,16 +872,26 @@ export default function PipelineBoard() {
         <ConfidentialBadge />
         {/* Reply stats for the follow-up columns: who answered, who is still waiting.
             In this row, not one of its own, so the board keeps its height on a laptop. */}
+        {/* Meeting 26 Nov: "In follow-up: 30 sent · 2 replied · 28 pending" - Replied and
+            Pending filter the board (press again for everyone); a lead sees it per TA. */}
         <span className="ml-[max(0.9rem,8px)] flex items-center gap-[max(0.5rem,6px)] text-small text-ink-2 max-md:hidden">
-          <span className="text-ink-3">In follow-up</span>
-          <span className="flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1">
-            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-success" />
-            Replied <strong className="font-medium tabular-nums text-ink">{replyStats.replied}</strong>
+          <span className="text-ink-3">
+            In follow-up: <strong className="font-medium tabular-nums text-ink">{replyStats.replied + replyStats.noReply}</strong> sent
           </span>
-          <span className="flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1">
-            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-warn" />
-            No reply yet <strong className="font-medium tabular-nums text-ink">{replyStats.noReply}</strong>
-          </span>
+          {([["replied", "replied", "bg-success", replyStats.replied], ["pending", "pending", "bg-warn", replyStats.noReply]] as const).map(([k, label, dot, n]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={f.reply === k}
+              onClick={() => set({ reply: f.reply === k ? "" : k })}
+              title={f.reply === k ? "Show everyone" : `Show only the ${label} ones`}
+              className={"flex items-center gap-1.5 rounded-full px-3 py-1 transition-colors " + (f.reply === k ? "bg-ink text-white" : "bg-surface-2 hover:bg-surface-3")}
+            >
+              <span aria-hidden="true" className={"size-2 shrink-0 rounded-full " + dot} />
+              <strong className={"font-medium tabular-nums " + (f.reply === k ? "" : "text-ink")}>{n}</strong> {label}
+            </button>
+          ))}
+          {replyStats.byTa && replyStats.byTa.length > 0 && <ByTa rows={replyStats.byTa} />}
         </span>
         <div className="ml-auto flex items-center gap-[max(0.6rem,8px)]">
           <Automations pillClass={TOOL_PILL} icon={<SlidersIcon />} />
@@ -1042,6 +1073,7 @@ export default function PipelineBoard() {
           onShortlist={menu.card.owned ? undefined : shortlistCard}
           onAddToJob={addToJob}
           onFollowUp={live && /Follow-Up$/.test(menu.stage) ? () => { setChatWith({ id: menu.card.id, name: menu.card.name }); closeMenu(); } : undefined}
+          followUp={/Follow-Up$/.test(menu.stage) ? { stopped: !!menu.card.stopped, onToggle: () => void setStopped(menu.card, menu.stage, !menu.card.stopped) } : undefined}
           onClose={closeMenu}
         />
       )}
@@ -1293,6 +1325,7 @@ const CandidateCard = memo(function CandidateCard({
         </button>
         {chip("Salary")}
         {chip("Notice Period")}
+        {p.stopped && <span title="Nothing is sent to them until follow-up is resumed (card menu)" className="rounded-md bg-warn-soft px-1.5 py-0.5 text-warn">Follow-up stopped</span>}
         <button
           type="button"
           aria-label={`Move or mark ${p.name}`}
@@ -1447,6 +1480,7 @@ function ListView({
                   </button>
                   {chip("Salary")}
                   {chip("Notice Period")}
+                  {p.stopped && <span title="Nothing is sent to them until follow-up is resumed (card menu)" className={pill + "bg-warn-soft text-warn"}>Follow-up stopped</span>}
                 </span>
                 <button
                   type="button"
@@ -1674,4 +1708,34 @@ function useBoardWheel(ref: RefObject<HTMLDivElement | null>, on: boolean) {
       el.removeEventListener("pointercancel", onUp);
     };
   }, [ref, on]);
+}
+
+/** "By TA" (lead, Director, Ops, admin): the follow-up numbers per TA on this opening. */
+function ByTa({ rows }: { rows: { name: string; replied: number; noReply: number }[] }) {
+  const { open, setOpen, root, panel, shown } = useLiftMenu();
+  return (
+    <span ref={root} className="relative">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-full px-2.5 py-1 font-medium text-brand-strong hover:bg-surface-2">
+        By TA
+      </button>
+      {shown && (
+        <div ref={panel} role="dialog" aria-label="Follow-up by TA" className="absolute left-0 top-full z-40 mt-2 w-[min(22rem,80vw)] rounded-md border border-border bg-surface p-2 shadow-float">
+          <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 gap-y-1 text-small">
+            <span className="text-caption text-ink-3">TA</span>
+            <span className="text-caption text-ink-3">Sent</span>
+            <span className="text-caption text-ink-3">Replied</span>
+            <span className="text-caption text-ink-3">Pending</span>
+            {rows.map((r) => (
+              <span key={r.name} className="contents">
+                <span className="truncate text-ink">{r.name}</span>
+                <span className="text-right tabular-nums text-ink-2">{r.replied + r.noReply}</span>
+                <span className="text-right tabular-nums text-success">{r.replied}</span>
+                <span className="text-right tabular-nums text-warn">{r.noReply}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </span>
+  );
 }

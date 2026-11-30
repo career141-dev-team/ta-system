@@ -58,6 +58,8 @@ type Scoop = {
   mine?: boolean;
   /** Another TA shortlisted this person first (the collision lock): their first name. */
   lockedBy?: string;
+  /** In follow-up (meeting 26 Nov): did they answer yet? */
+  reply?: "replied" | "waiting";
 };
 
 const SCOOPS: Scoop[] = [
@@ -155,7 +157,7 @@ type DoorStatus = Answer<{ uploads: { id: string; state: "reading" | "done" | "h
 type DoorScoops = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null; stage?: string; replied?: boolean }[];
 }>;
 const first = (n?: string) => n?.split(" ")[0];
 const dayWords = (t: number) => {
@@ -198,6 +200,7 @@ export default function ScoopsView() {
           linkedin: p.linkedinUrl ?? undefined, phone: p.phone ?? undefined, email: p.email ?? undefined,
           mine: !!p.ownerId && p.ownerId === real.me,
           lockedBy: p.ownerId && p.ownerId !== real.me ? first(real.names[p.ownerId]) ?? "another TA" : undefined,
+          reply: /follow_up$/.test(p.stage ?? "") ? (p.replied ? "replied" : "waiting") : undefined,
         })),
       );
   }
@@ -1165,7 +1168,10 @@ function RowAction({ s, onShortlist }: { s: Scoop; onShortlist: () => void }) {
 
 /** "Shortlisted by you" / "Shortlisted by Hasini" (the lock), or nothing. */
 function ShortlistedChip({ s }: { s: Scoop }) {
-  if (s.mine) return <span className={CHIP + " bg-brand-soft text-brand"}>Shortlisted by you</span>;
+  const reply = s.reply && (
+    <span className={CHIP + (s.reply === "replied" ? " bg-success-soft text-success" : " bg-surface-2 text-ink-2")}>{s.reply === "replied" ? "Replied" : "No reply yet"}</span>
+  );
+  if (s.mine) return <span className="flex items-center gap-1.5"><span className={CHIP + " bg-brand-soft text-brand"}>Shortlisted by you</span>{reply}</span>;
   if (s.lockedBy) return <span className={CHIP + " bg-warn-soft text-warn"}>Shortlisted by {s.lockedBy}</span>;
   return null;
 }

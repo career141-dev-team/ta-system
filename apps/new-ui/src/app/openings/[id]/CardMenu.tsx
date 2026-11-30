@@ -40,6 +40,7 @@ export default function CardMenu({
   onShortlist,
   onAddToJob,
   onFollowUp,
+  followUp,
   onClose,
 }: {
   ref: RefObject<HTMLDivElement | null>;
@@ -58,6 +59,8 @@ export default function CardMenu({
   onAddToJob: () => void;
   /** Signed in, a candidate in follow-up: open the assistant's conversation (22 Nov). */
   onFollowUp?: () => void;
+  /** Follow-up columns: stop the follow-up for this candidate, or resume it. */
+  followUp?: { stopped: boolean; onToggle: () => void };
   onClose: () => void;
 }) {
   // Placed before the first paint, so it never flashes in the wrong corner.
@@ -148,6 +151,11 @@ export default function CardMenu({
         </button>
       ))}
       <div className="mx-2 my-1.5 h-px bg-border" />
+      {followUp && (
+        <button type="button" role="menuitem" onClick={followUp.onToggle} className={ITEM + " hover:bg-surface-2"}>
+          <span className="min-w-0 flex-1 text-nav text-ink">{followUp.stopped ? "Resume follow-up" : "Stop follow-up"}</span>
+        </button>
+      )}
       {onFollowUp && (
         <button type="button" role="menuitem" onClick={onFollowUp} className={ITEM + " hover:bg-surface-2"}>
           <span className="min-w-0 flex-1 text-nav text-ink">Follow-up chat</span>
