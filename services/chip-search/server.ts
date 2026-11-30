@@ -241,6 +241,19 @@ async function load(): Promise<void> {
       list.push(c);
     } catch { /* a broken line is skipped, never the whole file */ }
   }
+  // Gender read from first names (gender.ts, written by build.ts), only where a card has none of its own:
+  // the backup search and the first agent read the cards, so "female only" reaches them too.
+  try {
+    const byId = new Map(list.map((c) => [c.id, c]));
+    let filled = 0;
+    for (const l of fs.readFileSync(path.join(path.dirname(FILE), "name-gender.jsonl"), "utf8").split("\n")) {
+      if (!l) continue;
+      const { id, g } = JSON.parse(l);
+      const c = byId.get(id);
+      if (c && c.gender !== "female" && c.gender !== "male" && (g === "f" || g === "m")) { c.gender = g === "f" ? "female" : "male"; c.genderFrom = "name"; filled++; }
+    }
+    log(`gender from first names: ${filled} cards`);
+  } catch { /* no file yet: the cards keep their own */ }
   search = createSearch(list, ask);
   agent = createAgent(list, search, callAgentModel);
   agentCache.clear();
