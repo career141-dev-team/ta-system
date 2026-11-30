@@ -347,6 +347,9 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
             for (const c of sure) c.fit = real.get(c.id) ?? 40;
           } catch { /* keep the model's order */ }
         }
+        // A gender asked for (owner 30 Nov 2026: "female only" showed men): someone whose gender is not on
+        // file is never mixed in with the matches - they come after, marked.
+        if (input.wantGender) for (const c of picked) if (!c.gender) { c.tier = "unconfirmed"; c.reason = c.reason || "Gender not on file"; }
         // Confirmed people first, and inside each group the best score first (29 Nov 2026, live: the agent handed
         // its ten in the order it read them, 75, 75, 78, 82, 68 down the screen). Equal scores keep the agent's order.
         const byFit = (list: AgentCandidate[]) => list.map((c, i) => ({ c, i })).sort((a, b) => b.c.fit - a.c.fit || a.i - b.i).map((x) => x.c);
