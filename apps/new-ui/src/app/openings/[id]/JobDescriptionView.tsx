@@ -251,7 +251,7 @@ function JdScreen({ live }: { live?: LiveJdData }) {
               <span className={CHIP + (approved ? " bg-success-soft text-success" : " bg-warn-soft text-warn")}>
                 {live ? (approved ? "Approved" : "Not approved yet") : approved ? `Approved · version ${version}` : `Draft · version ${version}`}
               </span>
-              <ConfidentialBadge />
+              <ConfidentialBadge editable />
               <span className="truncate text-caption text-ink-3" title={approved ? approvedBy : undefined}>
                 {live ? "" : approved ? approvedBy || "Approved" : `Saved ${savedAt || (VERSIONS.find((v) => v.n === version)?.when ?? "")}`}
               </span>
