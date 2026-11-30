@@ -82,6 +82,8 @@ export const board = query({
         const rows: Doc<"applications">[] = [];
         let replied = 0;
         let counted = 0;
+        // Per TA (desk-wide readers only, follow-up columns only): who sent, who got answers.
+        const byOwner = new Map<string, { replied: number; noReply: number }>();
         for (const backend of BACKEND_STAGES[stage]) {
           const got = await ctx.db
             .query("applications")
@@ -91,9 +93,20 @@ export const board = query({
           const capped = got.slice(0, COUNT_CAP);
           counted += capped.length;
           replied += capped.filter((a) => !!a.lastCandidateReplyAt).length;
+          if (seesAll && FOLLOW_UP_STAGES.has(stage))
+            for (const a of capped) {
+              const k = (a.ownerTaId as string | undefined) ?? "";
+              const o = byOwner.get(k) ?? { replied: 0, noReply: 0 };
+              if (a.lastCandidateReplyAt) o.replied++;
+              else o.noReply++;
+              byOwner.set(k, o);
+            }
           rows.push(...got);
         }
-        return { stage, rows, replied, noReply: counted - replied };
+        // Meeting 26 Nov (PR 2): in the follow-up columns the people who replied come
+        // first, newest reply first, so they are among the cards shown (25 a column).
+        if (FOLLOW_UP_STAGES.has(stage)) rows.sort((a, b) => (b.lastCandidateReplyAt ?? 0) - (a.lastCandidateReplyAt ?? 0));
+        return { stage, rows, replied, noReply: counted - replied, byOwner };
       }),
     );
 
@@ -114,7 +127,7 @@ export const board = query({
             // A scoop is the CV a lead sent, not a database match: the old channel
             // codes read it as Email, so give the board its own source to filter on.
             const scoop = !!a.scoopReceivedAt || !!a.scoopFromUserId || a.sourceChannel === "scoop";
-            return toCard(
+            const card = toCard(
               // lastCandidateReplyAt is not in the projection: without it every card
               // read "not replied" on live data (30 Nov 2026).
               { ...p, candidateId: a.candidateId as string, stage, sourcingChannel: scoop ? "SCOOPS" : p.sourcingChannel, lastCandidateReplyAt: a.lastCandidateReplyAt ?? null },
@@ -124,6 +137,9 @@ export const board = query({
               p.ownerTaId ? owners.get(p.ownerTaId) ?? null : null,
               seesAll,
             );
+            // Follow-up stopped by hand (a TA took the conversation): nothing is sent
+            // until it is resumed (handed back).
+            return { ...card, stopped: !!a.taTookOverAt };
           }),
         );
         return { stage, label: LABEL[stage], ...columnCount(rows.length), replied, noReply, cards };
@@ -139,7 +155,21 @@ export const board = query({
       replied: chased.reduce((n, c) => n + c.replied, 0),
       noReply: chased.reduce((n, c) => n + c.noReply, 0),
     };
-    return { ok: true as const, opening: { id: jobId as string, title: job.title }, columns: out, stats };
+    // For a lead or admin: the same numbers per TA ("By TA"), named; "" = not claimed yet.
+    const per = new Map<string, { replied: number; noReply: number }>();
+    for (const col of chased)
+      for (const [k, v] of col.byOwner) {
+        const o = per.get(k) ?? { replied: 0, noReply: 0 };
+        per.set(k, { replied: o.replied + v.replied, noReply: o.noReply + v.noReply });
+      }
+    const byTa = await Promise.all(
+      [...per].map(async ([k, v]) => ({
+        name: k ? ((await ctx.db.get(k as Id<"users">))?.fullName ?? "Someone who left") : "Not claimed yet",
+        ...v,
+      })),
+    );
+    byTa.sort((a, b) => b.replied + b.noReply - (a.replied + a.noReply));
+    return { ok: true as const, opening: { id: jobId as string, title: job.title }, columns: out, stats: { ...stats, ...(seesAll ? { byTa } : {}) } };
   },
 });
 
