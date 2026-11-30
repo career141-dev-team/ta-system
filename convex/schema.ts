@@ -3067,7 +3067,9 @@ export default defineSchema({
     .index("by_addedBy", ["addedBy"])
     .index("by_workday_added", ["openingId", "addedBy", "createdAt"])
     .index("by_workday_outcome", ["openingId", "addedBy", "outcome"])
-    .index("by_url", ["linkedinUrl"]),
+    .index("by_url", ["linkedinUrl"])
+    // Profile Feedback numbers (30 Nov): one TA's eye-marks in one month.
+    .index("by_addedBy_eyeMarkedAt", ["addedBy", "eyeMarkedAt"]),
 
   /** Calls made to find a contact number for somebody being headhunted. */
   refereeCalls: defineTable({
@@ -3090,7 +3092,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_opening", ["openingId"])
-    .index("by_opening_user_date", ["openingId", "addedBy", "date"]),
+    .index("by_opening_user_date", ["openingId", "addedBy", "date"])
+    .index("by_user_date", ["addedBy", "date"]),
 
   /** Company research for an opening. Cached rather than regenerated per view:
    *  searches cost money and four tab opens should not pay four times. */
