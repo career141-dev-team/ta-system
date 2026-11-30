@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Candidate } from "../src/data/types";
-import { MAX_TURNS, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf } from "../src/lib/uiDatabase";
+import { MAX_TURNS, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf, searchStart } from "../src/lib/uiDatabase";
 
 let n = 0;
 const ok = (l: string, f: () => void) => { f(); n++; console.log(`  ok   ${l}`); };
@@ -48,6 +48,15 @@ ok("a whole address shows as its town, and a near match never scores like a matc
   assert.equal(townOf(null), "");
   assert.deepEqual(asNear({ score: 88 }), { score: 39, unsure: true });
   assert.deepEqual(asNear({ score: null }), { score: 20, unsure: true });
+});
+
+ok("a new job in the chat starts a new search; a change without a job keeps the old one", () => {
+  const titles = (s: string) => (/finance/i.test(s) ? ["head of finance"] : /doctor/i.test(s) ? ["doctor"] : []);
+  assert.equal(searchStart(["head of finance, hospital", "only female", "top 10"], titles), 0);
+  assert.equal(searchStart(["head of finance, hospital", "only female", "doctors"], titles), 2);
+  assert.equal(searchStart(["head of finance", "doctors", "in Kandy"], titles), 1);
+  assert.equal(searchStart(["head of finance", "doctors", "head of finance again"], titles), 2);
+  assert.ok(route.includes("searchStart(all,"), "the route uses it");
 });
 
 ok("CV buttons follow what really opens, and stay as they were when that cannot be asked", () => {

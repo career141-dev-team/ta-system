@@ -91,6 +91,23 @@ export const townOf = (location: string | null | undefined) =>
 /** A person who misses something asked: after the matches, never scored like one. */
 export const asNear = <T extends { score: number | null }>(row: T) => ({ ...row, score: Math.min(39, row.score ?? 20), unsure: true });
 
+/**
+ * Where the current search starts in a chat (owner 30 Nov 2026: "doctors" after a Head of Finance search
+ * still gave finance people, because the backup search joins every message into one). A message naming a
+ * job none of the earlier ones named starts a new search; a message with no job ("only female", "top 10")
+ * changes the one before. `titlesOf` reads the job titles of one message.
+ */
+export function searchStart(turns: string[], titlesOf: (s: string) => string[]): number {
+  let start = 0;
+  const seen = new Set<string>();
+  turns.forEach((t, i) => {
+    const titles = titlesOf(t).map((x) => x.toLowerCase());
+    if (i > 0 && titles.length && !titles.some((x) => seen.has(x))) { start = i; seen.clear(); }
+    titles.forEach((x) => seen.add(x));
+  });
+  return start;
+}
+
 export function personOf(c: Candidate, score: number | null, why: string): UiPerson {
   const career = careerOf(c);
   return {

@@ -45,7 +45,7 @@ const system = (tables: string) => `You are AURA, searching a recruitment firm's
 ${tables}
 
 How to work:
-- Read the whole conversation. Each message adds to or changes the ones before it; where two conflict, the newest wins. The people on screen, when listed, are what "these", "them" or "#3" refer to.
+- Read the whole conversation. Each message adds to or changes the ones before it; where two conflict, the newest wins. A message that names a different job or kind of person ("doctors" after a finance search) starts a new search: the earlier job, industry, gender and place no longer apply unless it says so. Words like "only female", "in Kandy", "top 10", "with an email" change the last search. The people on screen, when listed, are what "these", "them" or "#3" refer to.
 - Work out what the recruiter requires from what they mean, however they phrase it. A place, a gender, an industry, a qualification, an age, "with an email": if they asked for it, it is a condition in your query, not a preference. Place names mean Sri Lanka unless they say otherwise.
 - Use the query tool. Count first, then fetch. Job titles are written many ways, so match titles with several LIKE patterns or the role column, and check the count looks sane.
 - A null means the fact is not on file. It is neither yes nor no. When a condition leaves people out only because the fact is missing, count them and say so in your reply.
@@ -224,7 +224,7 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
         return `#${i + 1} [${id}] ${input.names?.[id] ? `${input.names[id]} - ` : ""}${c.title} @ ${c.jobs[0]?.company ?? "-"} | ${c.place ?? "place not on file"} | ${c.years ?? "?"} yrs | ${c.gender}`;
       }).join("\n")}`);
     }
-    if (input.last?.sql) parts.push(`YOUR LAST SEARCH IN THIS CHAT, before the newest message: ${input.last.searched}\nIts query: ${input.last.sql}\nIf the newest message narrows or changes that search, start from this query.`);
+    if (input.last?.sql) parts.push(`YOUR LAST SEARCH IN THIS CHAT, before the newest message: ${input.last.searched}\nIts query: ${input.last.sql}\nIf the newest message narrows or changes that search, start from this query. If it asks for a different job or kind of person, ignore it and search fresh.`);
     const messages: AgentMessage[] = [{ role: "user", content: parts.join("\n\n") }];
 
     let hurried = false;
