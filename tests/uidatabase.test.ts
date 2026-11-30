@@ -111,6 +111,7 @@ ok("education chip: read from the words, applied for every role, said on screen"
   assert.equal((route.match(/byEducation\(/g) ?? []).length, 4, "agent, chip search, its near matches, old engine");
   assert.ok(route.includes("problem: ed.note"), "the reason reaches the screen");
   assert.ok(route.includes("const want = genderAsked(said);"), "gender words read for every role");
+  assert.ok(route.includes("if (want && found.length) {") && !route.includes("agentAns.agent !== 2)"), "the name check runs for both agents");
 });
 
 ok("Excel Tables rows read their linked people in one batch", () => {

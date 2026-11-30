@@ -142,22 +142,24 @@ export async function POST(req: NextRequest) {
       let found = agentAns.candidates
         .map((a) => ({ a, c: repo.candidate(a.id) }))
         .filter((x): x is { a: (typeof agentAns.candidates)[number]; c: NonNullable<typeof x.c> } => !!x.c && reachable(x.c));
-      // 28 Nov 2026: the query agent already filtered by what the whole chat asked ("male" after
-      // an earlier "female" means male). The word check here reads every message at once and
-      // would undo that, so it stays for the first agent only.
-      if (want && found.length && agentAns.agent !== 2) {
+      // The last safety net for a gender asked, on both agents (30 Nov 2026: the query agent's lists
+      // held men whose gender was not on file). `want` reads only the current search's messages
+      // (searchStart), and is null when they ask for both, so a "male" after "female" is not undone.
+      if (want && found.length) {
         const mine = want === "female" ? "f" : "m";
         const resolved = found.map((x) => fm(x.a.gender) ?? fm(String(x.c.gender ?? "").toLowerCase()));
         const askNames = found.map((x, i) => (resolved[i] ? "" : x.c.fullName ?? ""));
         const byName = askNames.some(Boolean) ? await genderByName(askNames) : [];
         const withG = found.map((x, i) => ({ ...x, g: resolved[i] ?? byName?.[i] ?? "?" }));
         found = withG
+          .map((x) => (x.g === "?" ? { ...x, a: { ...x.a, tier: "unconfirmed" as const, reason: x.a.reason || "Gender not on file" } } : x))
           .filter((x) => x.g === mine || x.g === "?")
           .sort((x, y) => {
-            const tierDiff = (y.a.tier === "confirmed" ? 1 : 0) - (x.a.tier === "confirmed" ? 1 : 0);
-            if (tierDiff !== 0) return tierDiff;
+            // The asked gender first, then "not on file"; inside each, confirmed first.
             const gDiff = (y.g === mine ? 1 : 0) - (x.g === mine ? 1 : 0);
             if (gDiff !== 0) return gDiff;
+            const tierDiff = (y.a.tier === "confirmed" ? 1 : 0) - (x.a.tier === "confirmed" ? 1 : 0);
+            if (tierDiff !== 0) return tierDiff;
             return y.a.fit - x.a.fit;
           });
       }

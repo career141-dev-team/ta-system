@@ -254,6 +254,17 @@ console.log("people written into the reply go to the list, and leave the reply (
   ok("the id lines leave the reply", !!r && !/id:|ampara-f|katt-m/.test(r.reply) && /Nobody meets everything/.test(r.reply), r?.reply);
 }
 
+console.log("a gender asked: not on file comes after, marked (owner 30 Nov)");
+{
+  const nog = [...cards, person("nog", "Batticaloa", { gender: null })];
+  const ndb = buildTable(nog);
+  const nq: Query = async (sql, max) => runQuery(ndb, sql, max);
+  const m = scripted([() => ({ content: [tool("finish", { reply: "Eastern accountants.", searched: "x", final_sql: "select id from people where province='Eastern'", candidates: [{ id: "nog", fit: 95, reason: "r" }, { id: "batti-f", fit: 80, reason: "r" }] })] })]);
+  const r = await createQueryAgent(nog, nq, "", m.call)({ turns: ["eastern female"], wantGender: "female" });
+  const ids = r?.candidates.map((c) => `${c.id}:${c.tier}`) ?? [];
+  ok("the woman first; not on file after, unconfirmed; the man left out", ids[0] === "batti-f:confirmed" && ids.includes("nog:unconfirmed") && !ids.some((x) => x.startsWith("katt-m")), JSON.stringify(ids));
+}
+
 console.log("the chat: what it searched, and the search before");
 {
   const m = scripted([

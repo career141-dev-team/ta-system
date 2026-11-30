@@ -20,6 +20,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { lines, histories, cvText, cvDate, searchText } from "./read";
 import { r2FromEnv, rawText } from "./r2";
+import { firstNameOf, genderOfName, learnNames, readKnown, writeKnown } from "./gender";
 import { PROFILE_SYSTEM, profileUser, finishProfile, jsonOf } from "../../convex/lib/search/profile";
 
 const DIR = process.env.CHIP_DIR || "/data";
@@ -94,9 +95,49 @@ for (const c of lines(path.join(DIR, "cand.jsonl"))) {
   if (mode !== "plan" && !merged(c)) forText.push({ id: c._id, c, jobs: h?.h, x: h?.x, key: typeof c.rawTextKey === "string" && c.rawTextKey ? c.rawTextKey : h?.k });
 }
 if (recs.size < 1000) { log(`export holds only ${recs.size} candidates - not trusting it, nothing changed`); process.exit(1); }
+/** One short read for the name answers: Haiku first, DeepSeek through OpenRouter when Haiku cannot answer. */
+async function askNames(system: string, user: string): Promise<string | null> {
+  if (KEY) {
+    try {
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: MODEL, max_tokens: 4000, thinking: { type: "disabled" }, system, messages: [{ role: "user", content: user }] }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (r.ok) {
+        const j = (await r.json()) as { content?: { type: string; text?: string }[] };
+        const t = (j.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+        if (t) return t;
+      }
+    } catch { /* DeepSeek below */ }
+  }
+  const or = process.env.OPENROUTER_API_KEY || "";
+  if (!or) return null;
+  try {
+    const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${or}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "deepseek/deepseek-v4-flash", max_tokens: 4000, temperature: 0, reasoning: { enabled: false }, provider: { zdr: true, data_collection: "deny" }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { choices?: { message?: { content?: string } }[] };
+    return j.choices?.[0]?.message?.content ?? null;
+  } catch { return null; }
+}
+
 if (mode !== "plan") {
+  // 30 Nov 2026: gender from first names, each name asked once and kept (gender.ts).
+  const GENDER_FILE = path.join(DIR, "gender-names.json");
+  const fullName = (c: any) => (typeof c.fullName === "string" && c.fullName.trim() !== "Unnamed candidate" ? c.fullName : "");
+  const learned = await learnNames(forText.map((p) => firstNameOf(fullName(p.c))), readKnown(GENDER_FILE), askNames);
+  writeKnown(GENDER_FILE, learned.known);
+  const known = learned.known;
+  log(`first names: ${Object.keys(known).length} known, ${learned.asked} asked now, ${learned.left} left for next time${learned.failed ? ` (${learned.failed} batches failed)` : ""}`);
   const r2 = r2FromEnv();
   const out = fs.openSync(CVTEXT + ".new", "w");
+  const gout = fs.openSync(path.join(DIR, "name-gender.jsonl.new"), "w");
   const got = { disk: 0, cloudflare: 0, none: 0, failed: 0 };
   let at = 0;
   await Promise.all(Array.from({ length: 16 }, async () => {
@@ -112,11 +153,15 @@ if (mode !== "plan") {
       const n = typeof p.c.fullName === "string" && p.c.fullName.trim() && p.c.fullName.trim() !== "Unnamed candidate" ? p.c.fullName.trim().slice(0, 120) : undefined;
       // e / p: whether the record holds an email / a phone (the cards get these only when a card is built).
       const f = contactFlags(p.c);
-      fs.writeSync(out, JSON.stringify({ id: p.id, t, n, e: f.hasEmail, p: f.hasPhone }) + "\n");
+      const g = genderOfName(n, known);
+      fs.writeSync(out, JSON.stringify({ id: p.id, t, n, e: f.hasEmail, p: f.hasPhone, ...(g ? { g } : {}) }) + "\n");
+      if (g) fs.writeSync(gout, JSON.stringify({ id: p.id, g }) + "\n");
     }
   }));
   fs.closeSync(out);
   fs.renameSync(CVTEXT + ".new", CVTEXT);
+  fs.closeSync(gout);
+  fs.renameSync(path.join(DIR, "name-gender.jsonl.new"), path.join(DIR, "name-gender.jsonl"));
   log(`cv text for ${forText.length} people: ${got.disk} CVs from this disk, ${got.cloudflare} fetched from Cloudflare, ${got.none} with no CV text, ${got.failed} failed${r2 ? "" : " (Cloudflare keys not set: only the disk copy was read)"}`);
 }
 // "text": names and CV text only, for a run by hand in the day. No card is built, so no AI is used.
