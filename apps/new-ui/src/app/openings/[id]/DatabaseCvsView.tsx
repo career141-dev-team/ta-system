@@ -18,6 +18,7 @@ import WorkdayBlocked from "./WorkdayBlocked";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import { useJdApproved, getJd } from "./jdState";
+import { GENDERS, NOTICES, educationChoices, educationText, factsMatch, inBand } from "./filters";
 
 // ATS · Database CVs - matches from the whole database (owner's design, 14 Nov 2026).
 // The old tab's rules (database-search skill §10, §13): matching reads the approved
@@ -44,17 +45,19 @@ const LISTS = [
 type ListKey = (typeof LISTS)[number][0];
 type Filters = {
   fit: "any" | "strong";
-  /** Most months of notice; 0 = immediate; null = any. */
-  notice: number | null;
+  /** A NOTICES band ("0-30" = a month at most); "" = any; not on file passes. */
+  notice: string;
+  gender: string;
+  education: string;
   city: string;
   minYears: number | null;
   maxYears: number | null;
   lists: Record<ListKey, string[]>;
 };
 const NO_LISTS = Object.fromEntries(LISTS.map(([k]) => [k, []])) as unknown as Record<ListKey, string[]>;
-const ANY: Filters = { fit: "any", notice: null, city: "any", minYears: null, maxYears: null, lists: NO_LISTS };
+const ANY: Filters = { fit: "any", notice: "", gender: "", education: "", city: "any", minYears: null, maxYears: null, lists: NO_LISTS };
 const YEARS = [2, 3, 5, 8, 10, 12, 15, 20];
-const noticeLabel = (n: number) => (n === 0 ? "Immediate" : `${n} month${n > 1 ? "s" : ""} or less`);
+const noticeLabel = (band: string) => NOTICES.find((o) => o.value === band)?.label ?? band;
 
 const keep = (f: Filters) => (p: Person) => {
   // ponytail: the sample people carry only title, company, city and tags, so past
@@ -72,7 +75,8 @@ const keep = (f: Filters) => (p: Person) => {
   };
   return (
     (f.fit === "any" || p.score >= 75) &&
-    (f.notice === null || p.notice <= f.notice) &&
+    inBand(p.noticeDays ?? p.notice * 30, f.notice) &&
+    factsMatch(p, { gender: f.gender, education: f.education }) &&
     (f.city === "any" || p.city === f.city) &&
     (f.minYears === null || p.years >= f.minYears) &&
     (f.maxYears === null || p.years <= f.maxYears) &&
@@ -81,7 +85,7 @@ const keep = (f: Filters) => (p: Person) => {
 };
 
 type DoorMatches = Answer<{
-  results: { cvId: string; overallScore: number; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
+  results: { cvId: string; overallScore: number; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[]; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
 
 /** "2020 – Now", "2016 – 2020", or one year. The CV's own dates are free text, so only the year is read. */
@@ -109,7 +113,10 @@ export default function DatabaseCvsView() {
       setRows(
         real.results.map((m) => ({
           id: m.cvId, cv: cvUrl({ candidate: m.cvId }), name: m.name, title: m.title ?? "", company: m.company ?? "", city: m.location ?? "",
-          years: m.years ?? 0, notice: m.noticeDays == null ? 0 : Math.round(m.noticeDays / 30), tags: [], score: Math.round(m.overallScore),
+          years: m.years ?? 0, // Not on file stays not on file (NaN), never "Immediate" (26 Nov).
+          notice: m.noticeDays == null ? Number.NaN : Math.round(m.noticeDays / 30), noticeDays: m.noticeDays ?? Number.NaN,
+          gender: m.gender ?? undefined, education: educationText(m) || undefined,
+          quals: [m.qualification, ...(m.certifications ?? [])].filter((v): v is string => !!v), tags: [], score: Math.round(m.overallScore),
           // No history on the CV: leave it out and the row shows the current job as "Now".
           career: m.jobs?.length ? m.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
         })),
@@ -118,7 +125,7 @@ export default function DatabaseCvsView() {
   const notForJob = useDoorMutation(door.notForJob);
   const rerunLive = useDoorMutation(door.rerunMatching);
   // Real matches start unfiltered: the design's sample filters would hide most of them.
-  const [f, setF] = useState<Filters>(live ? { ...ANY } : { ...ANY, fit: "strong", notice: 1, city: "Colombo" });
+  const [f, setF] = useState<Filters>(live ? { ...ANY } : { ...ANY, fit: "strong", notice: "0-30", city: "Colombo" });
   const [fOpen, setFOpen] = useState(false);
   const fBtn = useRef<HTMLButtonElement>(null);
   const [pickedId, setPickedId] = useState(rows[0]?.id ?? "");
@@ -180,7 +187,7 @@ export default function DatabaseCvsView() {
     }
     if (CLAIMED[p.id]) return say(`${CLAIMED[p.id]} already claimed ${p.name}.`, undefined, true);
     // They show on the Pipeline board, in TA Follow-Up (source: the database).
-    sendToPipeline({ name: p.name, title: p.title, company: p.company, location: p.city, years: p.years, notice: p.notice, cv: p.cv, channel: "SCOOP" });
+    sendToPipeline({ name: p.name, title: p.title, company: p.company, location: p.city, years: p.years, notice: p.noticeDays ?? p.notice * 30, cv: p.cv, channel: "SCOOP" });
     leave(p);
     say(` shortlisted as set ${setNo} - moved to TA Follow-Up`, p.name);
     setSetNo((n) => n + 1);
@@ -277,10 +284,9 @@ export default function DatabaseCvsView() {
   const chips = [
     asked && { label: `AURA: ${asked}`, clear: () => setAsked("") },
     f.fit === "strong" && { label: "Fit: strong", clear: () => setF((x) => ({ ...x, fit: "any" })) },
-    f.notice !== null && {
-      label: f.notice === 0 ? "Notice: immediate" : `Notice ≤ ${f.notice} month${f.notice > 1 ? "s" : ""}`,
-      clear: () => setF((x) => ({ ...x, notice: null })),
-    },
+    !!f.notice && { label: `Notice: ${noticeLabel(f.notice)}`, clear: () => setF((x) => ({ ...x, notice: "" })) },
+    !!f.gender && { label: f.gender, clear: () => setF((x) => ({ ...x, gender: "" })) },
+    !!f.education && { label: `Education: ${f.education}`, clear: () => setF((x) => ({ ...x, education: "" })) },
     f.city !== "any" && { label: f.city, clear: () => setF((x) => ({ ...x, city: "any" })) },
     (f.minYears !== null || f.maxYears !== null) && { label: years, clear: () => setF((x) => ({ ...x, minYears: null, maxYears: null })) },
     ...LISTS.flatMap(([k, name]) =>
@@ -697,7 +703,9 @@ function FiltersPanel(props: {
   const first = useRef<HTMLButtonElement>(null);
   const fitId = useId();
   const n = props.rows.filter(keep(d)).length;
-  const cities = [...new Set(POOL.map((p) => p.city))];
+  // From the people listed (live: the real matches), not the sample pool.
+  const cities = [...new Set(props.rows.map((p) => p.city).filter(Boolean))].sort();
+  const educations = educationChoices(props.rows.map((p) => ({ qualification: p.quals?.[0], certifications: p.quals?.slice(1) }))).slice(1);
   const clean = JSON.stringify(d) === JSON.stringify(ANY);
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setD((x) => ({ ...x, [k]: v }));
   const num = (v: string) => (v === "" ? null : Number(v));
@@ -779,12 +787,24 @@ function FiltersPanel(props: {
               <option key={c}>{c}</option>
             ))}
           </Choice>
-          <Choice label="Notice period" value={d.notice ?? ""} onChange={(v) => set("notice", num(v))}>
-            <option value="">Any</option>
-            {[0, 1, 2, 3].map((m) => (
-              <option key={m} value={m}>
-                {noticeLabel(m)}
+          <Choice label="Notice period" value={d.notice} onChange={(v) => set("notice", v)}>
+            {NOTICES.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.value ? o.label : "Any"}
               </option>
+            ))}
+          </Choice>
+          <Choice label="Gender" value={d.gender} onChange={(v) => set("gender", v)}>
+            {GENDERS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.value ? o.label + " (or not on file)" : "Any"}
+              </option>
+            ))}
+          </Choice>
+          <Choice label="Education" value={d.education} onChange={(v) => set("education", v)}>
+            <option value="">Any</option>
+            {educations.map((o) => (
+              <option key={o.value}>{o.label}</option>
             ))}
           </Choice>
           <Choice label="Minimum experience" value={d.minYears ?? ""} onChange={(v) => set("minYears", num(v))}>

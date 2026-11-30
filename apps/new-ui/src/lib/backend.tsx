@@ -339,6 +339,7 @@ export type DoorCard = {
   location: string | null; years: number | null; noticeDays: number | null; phone: string | null;
   email: string | null; channel: string | null; replied: boolean; setNumber: number | null; addOn: boolean;
   backup: boolean; linkedinUrl?: string | null; owned: boolean; mine: boolean; lockedBy: string | null; missing: string[];
+  gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[];
 };
 export type DoorBoard = Answer<{
   opening: { id: string; title: string };

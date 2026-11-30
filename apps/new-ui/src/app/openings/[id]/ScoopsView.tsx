@@ -14,7 +14,7 @@ import { useFilters } from "@/lib/filters";
 import { NoResults } from "@/app/FilterBits";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
-import { EXPERIENCE, inRange } from "./filters";
+import { EXPERIENCE, GENDERS, NOTICES, educationText, inBand, inRange } from "./filters";
 import WorkdayBlocked from "./WorkdayBlocked";
 import { useWorkdayGate } from "@/lib/workday";
 import { useLiftMenu } from "./liftMenu";
@@ -39,10 +39,13 @@ type Scoop = {
   years: number;
   /** A few skills for the row (placeholder until the CV is read). */
   skills?: string[];
-  /** Notice period in days; 0 = can start now. */
+  /** Notice period in days; 0 = can start now; NaN = not on file (never read as 0). */
   notice: number;
   gender?: string;
+  /** Degree, school and certificates as one text, so "NDT" finds a certificate too. */
   education?: string;
+  /** The degree and certificates on file, for the Education pick list. */
+  quals?: string[];
   /** The match against the job description, 0-100; absent until scored. */
   score?: number;
   linkedin?: string;
@@ -92,15 +95,9 @@ const WHO: MenuOption[] = [
   { value: "today", label: "Sent today" },
 ];
 
-type Filters = { q: string; exp: string; who: string; gender: string; education: string; location: string };
-const NO_FILTERS: Filters = { q: "", exp: "", who: "", gender: "", education: "", location: "" };
-const GENDERS: MenuOption[] = [
-  { value: "", label: "Any gender" },
-  { value: "Female", label: "Female", hint: "and anyone with no gender on file" },
-  { value: "Male", label: "Male", hint: "and anyone with no gender on file" },
-];
+type Filters = { q: string; exp: string; who: string; gender: string; education: string; location: string; notice: string };
+const NO_FILTERS: Filters = { q: "", exp: "", who: "", gender: "", education: "", location: "", notice: "" };
 const tidy = (v?: string) => v?.trim().replace(/\s+/g, " ") ?? "";
-const same = (a: string | undefined, b: string) => tidy(a).toLowerCase() === tidy(b).toLowerCase();
 /** "Any ..." and each value the list holds once, however a CV spelled its case or
  *  spaces; a kept filter stays listed. */
 const choices = (any: string, values: (string | undefined)[], kept: string): MenuOption[] => {
@@ -122,7 +119,8 @@ function matches(s: Scoop, f: Filters) {
   if (!inRange(s.years, f.exp)) return false;
   // Nothing on file passes: most records hold no gender (the search fault fixed 25 Nov).
   if (f.gender && s.gender && s.gender.toLowerCase() !== f.gender.toLowerCase()) return false;
-  if (f.education && !same(s.education, f.education)) return false;
+  if (f.education && s.education && !s.education.toLowerCase().includes(tidy(f.education).toLowerCase())) return false;
+  if (!inBand(s.notice, f.notice)) return false;
   // "Colombo" also finds "Colombo 03".
   if (f.location && !(s.location ?? "").toLowerCase().includes(f.location.toLowerCase())) return false;
   if (f.who === "open") return !s.mine && !s.lockedBy;
@@ -155,7 +153,7 @@ type DoorStatus = Answer<{ uploads: { id: string; state: "reading" | "done" | "h
 type DoorScoops = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null }[];
+  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null }[];
 }>;
 const first = (n?: string) => n?.split(" ")[0];
 const dayWords = (t: number) => {
@@ -190,9 +188,10 @@ export default function ScoopsView() {
       setList(
         real.people.map((p) => ({
           id: p.id, cv: cvUrl({ app: p.id }), name: p.name, title: p.title ?? "", company: p.company ?? "", location: p.location ?? "",
-          years: p.years ?? 0, notice: p.noticeDays ?? 0, sentDay: dayWords(p.addedAt),
+          years: p.years ?? 0, notice: p.noticeDays ?? Number.NaN, sentDay: dayWords(p.addedAt),
           sentBy: p.sentBy ? first(real.names[p.sentBy]) : undefined,
-          gender: p.gender ?? undefined, education: p.qualification ?? p.education ?? undefined,
+          gender: p.gender ?? undefined, education: educationText(p) || undefined,
+          quals: [p.qualification, ...(p.certifications ?? [])].filter((v): v is string => !!v),
           score: p.score == null ? undefined : Math.round(p.score),
           linkedin: p.linkedinUrl ?? undefined, phone: p.phone ?? undefined, email: p.email ?? undefined,
           mine: !!p.ownerId && p.ownerId === real.me,
@@ -900,8 +899,9 @@ export default function ScoopsView() {
             <PillMenu options={EXPERIENCE} initial={applied.exp} onChange={(exp) => setFilters({ exp })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             <PillMenu options={WHO} initial={applied.who} onChange={(who) => setFilters({ who })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             <PillMenu options={GENDERS} initial={applied.gender} onChange={(gender) => setFilters({ gender })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-            <PillMenu options={choices("Any education", list.map((s) => s.education), applied.education)} initial={applied.education} onChange={(education) => setFilters({ education })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
+            <PillMenu options={choices("Any education", list.flatMap((s) => s.quals ?? [s.education]), applied.education)} initial={applied.education} onChange={(education) => setFilters({ education })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             <PillMenu options={choices("Any location", list.map((s) => s.location), applied.location)} initial={applied.location} onChange={(location) => setFilters({ location })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
+            <PillMenu options={NOTICES} initial={applied.notice} onChange={(notice) => setFilters({ notice })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             {nFilters > 0 && (
               <button type="button" onClick={resetFilters} className="h-[max(2.6rem,34px)] rounded-full px-3 text-[max(0.9625rem,13.5px)] font-medium text-brand-strong hover:bg-surface-2">
                 Reset{nFilters > 1 ? ` (${nFilters})` : ""}

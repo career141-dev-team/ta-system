@@ -20,6 +20,7 @@ import WorkdayBlocked from "./WorkdayBlocked";
 import { arrivals, onArrival, type Arrival } from "./pipelineInbox";
 import { useWorkdayGate } from "@/lib/workday";
 import { useFilters } from "@/lib/filters";
+import { GENDERS, NOTICES, choicesOf, educationChoices, factsMatch, inBand } from "./filters";
 import { NoResults } from "@/app/FilterBits";
 import { LIVE, door, jobFromAddress, STAGE_KEYS, useDoorMutation, useDoorQuery, useLive, type DoorBoard, type DoorCard, type DoorDone, type DoorOpenings, cvUrl, candidateCall, candidateOffers } from "@/lib/backend";
 import ConfidentialBadge from "./ConfidentialBadge";
@@ -46,11 +47,6 @@ type Person = {
 // - Source = the application's sourcing channel (`SourcingChannel` + `CHANNEL_LABEL`,
 //   the Guidelines tab's codes), plus Scoops: a lead's CV reads as Email there, so
 //   the board gives it its own code to filter on.
-// - All jobs = this opening only, or every opening you work on.
-const JOBS: MenuOption[] = [
-  { value: "all", label: "All my jobs", pillLabel: "All jobs" },
-  { value: "this", label: "This job only" },
-];
 const SOURCES: MenuOption[] = [
   { value: "", label: "All sources", pillLabel: "Source" },
   { value: "DA", label: "Direct applicant", hint: "Snippet, WhatsApp status or channel" },
@@ -63,11 +59,6 @@ const SOURCES: MenuOption[] = [
   { value: "SCOOPS", label: "Scoops", hint: "CVs sent by a lead or Director" },
 ];
 const CHANNELS = SOURCES.slice(1).map((o) => o.value);
-const NOTICE: MenuOption[] = [
-  { value: "", label: "Any notice", pillLabel: "Notice" },
-  { value: "30", label: "30 days or less" },
-  { value: "60", label: "60 days or less" },
-];
 const MARKS: MenuOption[] = [
   { value: "", label: "All candidates", pillLabel: "Add-on / Backup" },
   { value: "addOn", label: "Add-ons only" },
@@ -91,6 +82,12 @@ type Card = Person & {
   /** Years of experience and notice period in days, for the two filters. */
   yearsN: number;
   noticeDays: number;
+  /** Gender, education and the raw place on file, for the shared filters (26 Nov). */
+  gender?: string | null;
+  qualification?: string | null;
+  education?: string | null;
+  certifications?: string[];
+  place?: string | null;
   /** Their own CV file, when they came from a view that had it. */
   cv?: string;
   /** The backend holds no CV file for them yet: nothing to open (19 Nov). */
@@ -149,6 +146,11 @@ const fromDoor = (c: DoorCard): Card => ({
   addOn: c.addOn,
   backup: c.backup,
   linkedin: c.linkedinUrl ?? undefined,
+  gender: c.gender,
+  qualification: c.qualification,
+  education: c.education,
+  certifications: c.certifications,
+  place: c.location,
   // Not known stays not known (NaN): a "30 days or less" filter must not let an
   // unknown notice through as 0 (19 Nov audit).
   yearsN: c.years ?? Number.NaN,
@@ -280,15 +282,14 @@ export default function PipelineBoard() {
   // as left) and Reset puts them all back - src/lib/filters.ts.
   const { f, set, reset, active } = useFilters(
     "pipeline:" + (typeof window === "undefined" ? "" : (jobFromAddress() ?? "demo")),
-    { mode: "board" as "board" | "list", q: "", job: "all", source: "", noticeMax: "", marks: "" },
+    { mode: "board" as "board" | "list", q: "", source: "", notice: "", marks: "", gender: "", education: "", location: "" },
     ["mode"],
   );
-  const { mode, q, job, source, noticeMax, marks } = f;
+  const { mode, q, source, notice, marks, gender, education, location } = f;
   const setMode = (v: "board" | "list") => set({ mode: v });
   const setQ = (v: string) => set({ q: v });
-  const setJob = (v: string) => set({ job: v });
   const setSource = (v: string) => set({ source: v });
-  const setNoticeMax = (v: string) => set({ noticeMax: v });
+  const setNotice = (v: string) => set({ notice: v });
   const setMarks = (v: string) => set({ marks: v });
   // The box shows each key at once; the board filters a beat behind, so typing
   // never waits on seven columns being drawn again.
@@ -815,22 +816,27 @@ export default function PipelineBoard() {
   });
 
   const query = searched.trim().toLowerCase();
-  const filtering = !!(query || source || noticeMax || marks);
+  const filtering = !!(query || source || notice || marks || gender || education || location);
   // ponytail: filters the sample cards in the browser; with the backend each
   // filter is part of the column's indexed, paged query instead.
   const match = useCallback(
     (p: Card) =>
       (!query || [p.name, p.title, p.company].some((s) => s.toLowerCase().includes(query))) &&
       (!source || p.channel === source) &&
-      (!noticeMax || p.noticeDays <= Number(noticeMax)) &&
+      inBand(p.noticeDays, notice) &&
+      factsMatch({ ...p, location: p.place }, { gender, education, location }) &&
       (!marks || (marks === "addOn" ? !!p.addOn : marks === "backup" ? !!p.backup : !p.addOn && !p.backup)),
-    [query, source, noticeMax, marks],
+    [query, source, notice, marks, gender, education, location],
   );
   // Each column's cards, worked out again only when the board or a filter changes.
   const columns = useMemo(
     () => STAGES.map((s) => ({ s, all: board[s.name], cards: board[s.name].filter(match) })),
     [board, match],
   );
+  // Education and place picks built from the cards on this board (nothing invented).
+  const everyone = useMemo(() => STAGES.flatMap((s) => board[s.name]), [board]);
+  const educationOptions = useMemo(() => educationChoices(everyone), [everyone]);
+  const locationOptions = useMemo(() => choicesOf("Any location", everyone.map((p) => p.place)), [everyone]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -881,15 +887,13 @@ export default function PipelineBoard() {
             className="min-w-0 flex-1 bg-transparent text-[max(0.9125rem,13.5px)] outline-none placeholder:text-ink-2"
           />
         </label>
-        <PillMenu options={JOBS} initial={job} onChange={setJob} mark="tick" pillClass={TOOL_PILL} />
         <PillMenu options={SOURCES} initial={source} onChange={setSource} mark="tick" pillClass={TOOL_PILL} />
-        {/* The list view keeps only the first two filters. */}
-        {mode === "board" && (
-          <>
-            <PillMenu options={NOTICE} initial={noticeMax} onChange={setNoticeMax} mark="tick" pillClass={TOOL_PILL} />
-            <PillMenu options={MARKS} initial={marks} onChange={setMarks} mark="tick" pillClass={TOOL_PILL} />
-          </>
-        )}
+        {/* The same filters on every candidate list (meeting 26 Nov): board and list alike. */}
+        <PillMenu options={GENDERS} initial={gender} onChange={(v) => set({ gender: v })} mark="tick" pillClass={TOOL_PILL} />
+        <PillMenu options={educationOptions} initial={education} onChange={(v) => set({ education: v })} mark="tick" pillClass={TOOL_PILL} />
+        <PillMenu options={locationOptions} initial={location} onChange={(v) => set({ location: v })} mark="tick" pillClass={TOOL_PILL} />
+        <PillMenu options={NOTICES} initial={notice} onChange={setNotice} mark="tick" pillClass={TOOL_PILL} />
+        <PillMenu options={MARKS} initial={marks} onChange={setMarks} mark="tick" pillClass={TOOL_PILL} />
 
         {active > 0 && (
           <button type="button" onClick={reset} className="h-[max(2.4rem,33px)] rounded-full px-3 text-[max(0.9125rem,13.5px)] font-medium text-brand-strong hover:bg-surface-2">

@@ -18,7 +18,7 @@ import { STAGES } from "./pipelineRules";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import { useJdApproved } from "./jdState";
-import { EXPERIENCE, FIELD_PILL, inRange } from "./filters";
+import { EXPERIENCE, FIELD_PILL, GENDERS, NOTICES, distinct, inBand, inRange } from "./filters";
 import WorkdayBlocked from "./WorkdayBlocked";
 import { useLiftMenu } from "./liftMenu";
 
@@ -113,32 +113,10 @@ type Filters = {
 };
 const FILTER_KEYS: (keyof Filters)[] = ["exp", "fit", "gender", "location", "age", "industry", "qualification", "education", "notice"];
 const EMPTY_FILTERS: Filters = { q: "", exp: "", fit: "", gender: "", location: "", age: "", industry: "", qualification: "", education: "", notice: "" };
-const GENDERS = [{ value: "", label: "Any gender" }, { value: "Female", label: "Female" }, { value: "Male", label: "Male" }];
 const AGES = [
   { value: "", label: "Any age" }, { value: "0-29", label: "Under 30" }, { value: "30-39", label: "30 to 39" },
   { value: "40-49", label: "40 to 49" }, { value: "50-99", label: "50 or older" },
 ];
-const NOTICES = [
-  { value: "", label: "Any notice" }, { value: "0-1", label: "Can start now" },
-  { value: "2-30", label: "Within 30 days" }, { value: "31-60", label: "Within 60 days" },
-];
-// Nothing on file passes: most records hold no age or gender, and a filter that drops
-// them empties the list without saying why (the search fault fixed 25 Nov).
-const inBand = (v: number | null | undefined, band: string) => {
-  if (!band) return true;
-  if (v == null) return true;
-  const [lo, hi] = band.split("-").map(Number);
-  return v >= lo && v <= hi;
-};
-/** Each value once, however a CV spelled its case or spaces, in order. */
-const distinct = (values: (string | null | undefined)[]) => {
-  const seen = new Map<string, string>();
-  for (const v of values) {
-    const t = v?.trim().replace(/\s+/g, " ");
-    if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
-  }
-  return [...seen.values()].sort((a, b) => a.localeCompare(b));
-};
 const has = (value: string | null | undefined, word: string) => (value ?? "").toLowerCase().includes(word.toLowerCase());
 
 const POSTS: Post[] = [

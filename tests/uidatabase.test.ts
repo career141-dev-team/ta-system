@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Candidate } from "../src/data/types";
-import { MAX_TURNS, personOf, readSearchBody } from "../src/lib/uiDatabase";
+import { MAX_TURNS, byEducation, educationAsked, personOf, readSearchBody } from "../src/lib/uiDatabase";
 
 let n = 0;
 const ok = (l: string, f: () => void) => { f(); n++; console.log(`  ok   ${l}`); };
@@ -36,7 +36,7 @@ ok("the body: words needed, the last 12 messages, two modes only", () => {
 ok("one person: their CV counts only when the file is there", () => {
   const c = { id: "c1", fullName: "Nimal Perera", currentTitle: "Accountant", currentEmployer: "Hayleys", location: "Colombo", totalExperienceYears: 6, noticePeriodDays: 0, cvFileName: "a.pdf" } as Candidate;
   const p = personOf(c, 81.6, "Six years in audit");
-  assert.deepEqual(p, { id: "c1", name: "Nimal Perera", title: "Accountant", company: "Hayleys", city: "Colombo", years: 6, notice: "Immediate", score: 82, why: "Six years in audit", hasCv: true });
+  assert.deepEqual(p, { id: "c1", name: "Nimal Perera", title: "Accountant", company: "Hayleys", city: "Colombo", years: 6, notice: "Immediate", score: 82, why: "Six years in audit", hasCv: true, gender: null, qualification: null, noticeDays: 0 });
   assert.equal(personOf({ ...c, cvFileMissing: true }, null, "").hasCv, false);
   assert.equal(personOf({ ...c, noticePeriodDays: 30, noticePeriod: null }, null, "").notice, "30 days");
 });
@@ -55,6 +55,37 @@ ok("searches: own rows only, and today's count in my day", () => {
   assert.ok(searches.includes('q.eq("userId", w.user._id)'));
   assert.ok(myDay.includes('withIndex("by_user", (q) => q.eq("userId", me).gte("_creationTime", dayStart))'));
   assert.ok(myDay.includes("searchesToday: searches.length"));
+});
+
+ok("education chip: read from the words, applied for every role, said on screen", () => {
+  assert.equal(educationAsked("Filters: Colombo, female only, Education: NDT"), "NDT");
+  assert.equal(educationAsked("Education: CIMA\nFilters: Education: BSc, strong fit"), "BSc");
+  assert.equal(educationAsked("Education: any"), null);
+  assert.equal(educationAsked("accountants in Kandy"), null);
+  const base = { id: "x", name: "A", title: "", company: "", city: "", years: null, notice: null, score: null, why: "", hasCv: true };
+  const rows = [
+    { ...base, id: "a", qualification: "BSc · NDT Level 2" },
+    { ...base, id: "b", qualification: "CIMA" },
+    { ...base, id: "c", qualification: null },
+  ];
+  const got = byEducation(rows, "ndt");
+  assert.deepEqual(got.rows.map((r) => r.id), ["a", "c"], "match + nothing on file stay, the rest go");
+  assert.match(got.note ?? "", /1 of these have no education on file/);
+  assert.equal(byEducation([rows[1]], "NDT").rows.length, 0);
+  assert.match(byEducation([rows[1]], "NDT").note ?? "", /Nobody found/);
+  assert.match(byEducation([rows[2]], "NDT").note ?? "", /could not be checked/);
+  assert.deepEqual(byEducation(rows, null), { rows, note: null });
+  // The route narrows on every path a TA's search can take (the query agent is admin-only).
+  assert.equal((route.match(/byEducation\(/g) ?? []).length, 3, "agent, chip search, old engine");
+  assert.ok(route.includes("problem: ed.note"), "the reason reaches the screen");
+  assert.ok(route.includes("const want = genderAsked(said);"), "gender words read for every role");
+});
+
+ok("Excel Tables rows read their linked people in one batch", () => {
+  const r = fs.readFileSync("src/app/api/ui/links/route.ts", "utf8");
+  assert.ok(r.includes("primeStore({ openingId, candidateIds: linked })"));
+  assert.equal((r.match(/primeStore\(/g) ?? []).length, 2, "the opening, then one batch for every row's person");
+  for (const k of ["gender:", "qualification:", "home:", "noticeDays:"]) assert.ok(r.includes(k), k);
 });
 
 console.log(`\n${n} passed, 0 failed`);

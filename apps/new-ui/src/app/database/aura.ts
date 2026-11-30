@@ -32,6 +32,12 @@ export type Person = {
   career?: { period: string; title: string; company: string }[];
   /** The search could not confirm everything asked for this person (something is not on file). */
   unsure?: boolean;
+  /** For the shared filters (26 Nov): gender, degree + school + certificates as one text,
+   *  the degree and certificates for the pick list, notice in days (NaN = not on file). */
+  gender?: string;
+  education?: string;
+  quals?: string[];
+  noticeDays?: number;
 };
 
 export const POOL: Person[] = [
@@ -210,7 +216,7 @@ export const reasonOf = (p: Person) =>
       .filter(Boolean)
       .slice(0, 2),
     `${p.years} yrs`,
-    p.notice === 0 ? "can start now" : `notice ${p.notice} mo`,
+    Number.isNaN(p.notice) || p.notice >= 99 ? "notice not on file" : p.notice === 0 ? "can start now" : `notice ${p.notice} mo`,
   ].join(" · ");
 
 /** The fit label beside the number, as the old results show it (FIT_BANDS). */
@@ -220,10 +226,10 @@ export const fitOf = (score: number) =>
 export const CITIES = [...new Set(POOL.map((p) => p.city))].sort();
 
 /** What the Filters panel holds; the chips under an answer are its words. */
-export type Panel = { city: string; notice: number | null; years: number; strong: boolean; sort: "match" | "years" | "notice" };
-export const NO_PANEL: Panel = { city: "", notice: null, years: 0, strong: false, sort: "match" };
+export type Panel = { city: string; notice: number | null; years: number; strong: boolean; sort: "match" | "years" | "notice"; gender: "" | "Female" | "Male"; education: string };
+export const NO_PANEL: Panel = { city: "", notice: null, years: 0, strong: false, sort: "match", gender: "", education: "" };
 
-const panelChip = (l: string) => CITIES.includes(l) || /^(Notice|Fit: |\d+\+ years$)/.test(l);
+const panelChip = (l: string) => CITIES.includes(l) || /^(Notice|Fit: |Education: |(Female|Male) only$|\d+\+ years$)/.test(l);
 
 /** The panel as it stands, read back from the chips of the last answer. */
 export function panelOf(chips: Chip[]): Panel {
@@ -234,6 +240,8 @@ export function panelOf(chips: Chip[]): Panel {
     else if (n) p.notice = Number(n[1]);
     else if (c.label === "Notice: immediate") p.notice = 0;
     else if (c.label === "Fit: strong") p.strong = true;
+    else if (c.label === "Female only" || c.label === "Male only") p.gender = c.label === "Female only" ? "Female" : "Male";
+    else if (c.label.startsWith("Education: ")) p.education = c.label.slice(11);
     else if (/^\d+\+ years$/.test(c.label)) p.years = Number(c.label.match(/^\d+/)![0]);
   }
   return p;
@@ -246,6 +254,8 @@ export function filterReply(before: Chip[], p: Panel): Reply {
     p.notice !== null && { label: p.notice === 0 ? "Notice: immediate" : `Notice ≤ ${p.notice} month${p.notice > 1 ? "s" : ""}`, added: true, test: "" },
     p.years > 0 && { label: `${p.years}+ years`, added: true, test: "" },
     p.strong && { label: "Fit: strong", added: true, test: "" },
+    p.gender && { label: `${p.gender} only`, added: true, test: "" },
+    p.education && { label: `Education: ${p.education}`, added: true, test: "" },
   ].filter(Boolean) as Chip[];
   const chips = [...before.filter((c) => !panelChip(c.label)).map((c) => ({ ...c, added: false })), ...mine];
   const people = sift(chips).sort((a, b) =>
@@ -334,6 +344,9 @@ const keepOf = (c: Chip) => {
   if (notice) return (p: Person) => p.notice <= Number(notice[1]);
   if (c.label === "Notice: immediate") return (p: Person) => p.notice === 0;
   if (c.label === "Fit: strong") return (p: Person) => fitOf(p.score) === "Strong";
+  // Nothing on file passes (the shared filter rule, 26 Nov).
+  if (/^(Female|Male) only$/.test(c.label)) return (p: Person) => !p.gender || p.gender === c.label.split(" ")[0];
+  if (c.label.startsWith("Education: ")) return (p: Person) => !p.education || p.education.toLowerCase().includes(c.label.slice(11).toLowerCase());
   if (CITIES.includes(c.label)) return (p: Person) => p.city === c.label;
   const f = FILTERS.find((x) =>
     x.label === "years" ? /\+ years$/.test(c.label) : x.label === c.label,

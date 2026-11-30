@@ -228,6 +228,11 @@ export const matches = query({
         title: c.currentJobTitle ?? recent[0]?.title ?? null,
         company: c.currentEmployer ?? recent[0]?.company ?? null,
         location: c.location ?? null,
+        // For the filters every list shares (meeting 26 Nov 2026).
+        gender: c.gender ?? null,
+        qualification: c.educationDegree ?? null,
+        education: c.educationInstitution ?? null,
+        certifications: c.certifications ?? [],
         // As of today from the job dates, like the old Database screen (convex/lib/candidateFacts).
         years: liveFacts(c, career).totalExperienceYears ?? c.totalExperienceYears ?? null,
         noticeDays: c.noticePeriodDays ?? null,
