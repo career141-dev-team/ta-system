@@ -11,7 +11,7 @@ import PillMenu, { type MenuOption } from "./PillMenu";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import WorkdayBlocked from "./WorkdayBlocked";
-import { FIELD_PILL, GENDERS, NOTICES, choicesOf, educationChoices, factsMatch, inBand } from "./filters";
+import { FIELD_PILL, GENDERS, NOTICES, educationChoices, factsMatch, inBand, locationChoices } from "./filters";
 import { useFilters } from "@/lib/filters";
 import { cvUrl, jobFromAddress, LIVE, useLive } from "@/lib/backend";
 import { actionFor, addedBucket, sendLink, sheetDate, sheetsOf, useLiveLinks, VIA_FROM, type LiveLinks, type LiveRow } from "./excelLive";
@@ -829,7 +829,7 @@ export default function ExcelTablesView() {
           />
           <PillMenu key={`g-${gender}`} options={GENDERS} initial={gender} onChange={(v) => setKept({ gender: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
           <PillMenu key={`e-${education}`} options={educationChoices(rows)} initial={education} onChange={(v) => setKept({ education: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-          <PillMenu key={`h-${home}`} options={choicesOf("Any location", rows.map((x) => x.home))} initial={home} onChange={(v) => setKept({ home: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
+          <PillMenu key={`h-${home}`} options={locationChoices(rows.map((x) => x.home))} initial={home} onChange={(v) => setKept({ home: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
           <PillMenu key={`n-${noticeBand}`} options={NOTICES} initial={noticeBand} onChange={(v) => setKept({ notice: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
           {nFilters > 0 && (
             <button type="button" onClick={resetFilters} className="h-[max(2.4rem,33px)] shrink-0 rounded-full px-3 text-small font-medium text-brand-strong hover:bg-surface-2">

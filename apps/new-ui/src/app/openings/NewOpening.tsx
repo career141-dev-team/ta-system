@@ -302,7 +302,7 @@ export default function NewOpening({
         aria-modal="true"
         aria-labelledby="new-opening-title"
         className={
-          "relative max-h-[calc(100dvh-32px)] max-w-full overflow-y-auto rounded-xl bg-surface shadow-float " +
+          "relative max-h-[calc(100dvh-32px)] max-w-full overflow-y-auto rounded-xl bg-surface shadow-float [&::-webkit-scrollbar-track]:my-[max(2rem,24px)] " +
           (step === "write" ? "w-[max(62.5rem,320px)]" : "w-[max(77.5rem,320px)]")
         }
       >
@@ -643,7 +643,8 @@ export default function NewOpening({
 }
 
 const INPUT = "w-full bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-ink-3";
-const SELECT = "cursor-pointer appearance-none bg-transparent outline-none hover:text-brand";
+// The browser sizes the open list to the box: without a floor, "Any" opens a sliver.
+const SELECT = "min-w-[max(9rem,120px)] cursor-pointer appearance-none bg-transparent outline-none hover:text-brand";
 
 /** A field's box; ✦ when AURA filled it from the words; x takes an added field off. */
 function Field({ label, ai = false, span = "", onRemove, children }: { label: string; ai?: boolean; span?: string; onRemove?: () => void; children: ReactNode }) {
@@ -1252,7 +1253,7 @@ function AddCity({ places, taken, onAdd }: { places: PlaceIndex | null; taken: L
         className="w-28 bg-transparent text-small text-ink outline-none placeholder:text-ink-3"
       />
       {open && list.length > 0 && (
-        <ul id="add-city-list" role="listbox" className="absolute left-0 top-full z-20 mt-1.5 w-full max-w-[max(18rem,220px)] rounded-md border border-border bg-surface p-1.5 shadow-float">
+        <ul id="add-city-list" role="listbox" className="absolute left-0 top-full z-20 mt-1.5 w-[max(24rem,320px)] max-w-full rounded-md border border-border bg-surface p-1.5 shadow-float">
           {list.map((x, i) => (
             <li
               key={x.key}
@@ -1263,7 +1264,7 @@ function AddCity({ places, taken, onAdd }: { places: PlaceIndex | null; taken: L
               onMouseEnter={() => setHi(i)}
               className={"flex cursor-pointer items-baseline justify-between gap-3 rounded-sm px-3 py-2 text-small text-ink " + (i === hi ? "bg-surface-2" : "")}
             >
-              {x.name}
+              <span className="min-w-0 break-words">{x.name}</span>
               {x.district && <span className="shrink-0 text-caption text-ink-3">{x.district} district</span>}
             </li>
           ))}

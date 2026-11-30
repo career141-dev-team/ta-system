@@ -16,8 +16,8 @@ const SAMPLE = [
 
 const ROW = "flex w-full items-center gap-2.5 rounded-sm px-3 py-2.5 text-left text-body text-ink hover:bg-surface-2 aria-pressed:bg-brand-soft aria-pressed:text-brand";
 
-/** Where the ticked CVs go: a live post of this opening, or another active opening and
- *  then one of its live posts (asked only when it has more than one). */
+/** Where the ticked CVs go: moved to a live post of this opening, or copied to another
+ *  active opening and one of its live posts (asked only when it has more than one). */
 export default function MoveDialog({ ref: root, count, openingId, posts, onClose, onMove }: {
   ref: RefObject<HTMLDivElement | null>;
   count: number;
@@ -66,13 +66,14 @@ export default function MoveDialog({ ref: root, count, openingId, posts, onClose
   const target = choices?.length === 1 && !posts ? choices[0] : choices?.find((p) => p.id === postId);
   const refusal = [list, theirs].map((a) => (a && !a.ok ? a.message : "")).find(Boolean);
   const cvs = `${count} CV${count === 1 ? "" : "s"}`;
+  const verb = posts ? "Move" : "Copy";
 
   return createPortal(
     <div ref={root} className="fixed inset-0 z-[80] flex items-center justify-center">
       <div data-veil className="absolute inset-0 bg-surface/20 backdrop-blur-[6px]" onClick={onClose} />
       <div data-box role="dialog" aria-modal="true" aria-labelledby="move-title" className="relative flex max-h-[calc(100dvh-32px)] w-[max(32rem,340px)] max-w-[calc(100vw-32px)] flex-col gap-3.5 rounded-lg bg-surface p-[max(2rem,20px)] shadow-float">
         <h2 id="move-title" className="text-h3 font-medium text-ink">
-          Move {cvs} to {posts ? "another post" : "another opening"}
+          {verb} {cvs} to {posts ? "another post" : "another opening"}
         </h2>
         {refusal && <p className="text-small text-danger">{refusal}</p>}
         {!posts && !opening && (
@@ -118,7 +119,7 @@ export default function MoveDialog({ ref: root, count, openingId, posts, onClose
             )}
           </div>
         )}
-        {!posts && <p className="text-caption text-ink-3">They arrive as New applicants, marked with the post they came from.</p>}
+        {!posts && <p className="text-caption text-ink-3">They stay here too, and arrive there as New applicants, marked with the post they came from.</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-full px-4 py-2 text-small text-ink-2 hover:bg-surface-2 hover:text-ink">
             Cancel
@@ -129,7 +130,7 @@ export default function MoveDialog({ ref: root, count, openingId, posts, onClose
             onClick={() => target && onMove(target.id, opening ? `${target.title} on ${opening.title}` : target.title)}
             className="rounded-full bg-brand px-5 py-2 text-small font-medium text-white hover:bg-brand-strong disabled:opacity-40"
           >
-            Move {cvs}
+            {verb} {cvs}
           </button>
         </div>
       </div>

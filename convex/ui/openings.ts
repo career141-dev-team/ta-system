@@ -74,6 +74,7 @@ export const list = query({
           team: ((j.assignedTaIds ?? []) as string[]).flatMap((id) => nameOf.get(id) ?? []),
           made: j._creationTime,
           website: !!j.websiteListedAt,
+          confidential: !!j.isConfidential,
         }),
       )
       .sort((a, b) => b.made - a.made);

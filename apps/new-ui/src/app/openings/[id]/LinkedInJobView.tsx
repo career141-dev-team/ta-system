@@ -13,6 +13,7 @@ import { BackButton, LinkedInIcon } from "./PipelineBoard";
 import { FitTick, Ring } from "./DatabaseCvsView";
 import MoveForm from "./MoveForm";
 import MoveDialog from "./MoveDialog";
+import { profileUrl } from "./filters";
 import PillMenu from "./PillMenu";
 import { STAGES } from "./pipelineRules";
 import Toast from "./Toast";
@@ -35,8 +36,9 @@ const CvPreview = dynamic(() => import("./CvPreview"), { ssr: false });
 //   - "All posts" is the one pool of applicants across every post;
 //   - Not a fit needs a reason; another TA's applicant is locked;
 //   - Move to another post: the ticked CVs, from a paused post into a live one;
-//   - Move to another opening: ticked CVs nobody has started on, into one of its
-//     live posts, where they arrive as New and say where they came from.
+//   - Copy to another opening: ticked CVs nobody has started on, into one of its
+//     live posts, where they arrive as New and say where they came from. They
+//     stay on this post too (30 Nov 2026).
 // Placeholder data; with the backend each post reads its own first page of
 // applicants for the open tab, and `more` is the stored count not on that page.
 
@@ -70,7 +72,9 @@ type Applicant = {
   cv?: string;
   lockedBy?: string;
   /** Where a TA moved this CV from (another opening's post). */
-  movedFrom?: { opening: string; post: string } | null;
+  movedFrom?: { opening: string; post: string; copied?: boolean } | null;
+  /** Their LinkedIn profile as the record holds it. */
+  linkedin?: string;
 };
 type Post = {
   id: string;
@@ -184,7 +188,7 @@ type DoorPosts = Answer<{
 type DoorApps = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string } | null }[];
+  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null }[];
 }>;
 // A post's applicant by its stage: still to look at, shortlisted (any stage after), or turned down.
 const tabOf = (stage: string): Tab => (stage === "new_cvs" || stage === "matched_candidates" ? "new" : stage === "rejected" ? "notfit" : "shortlisted");
@@ -204,6 +208,7 @@ export default function LinkedInJobView() {
   const doStatus = useDoorMutation(door.setPostStatus);
   const doDelete = useDoorMutation(door.deletePost);
   const doMove = useDoorMutation(door.moveCvs);
+  const doLinkedin = useDoorMutation(door.addLinkedin);
   const doMoveOut = useDoorMutation(door.moveToOpening);
   const doShortlist = useDoorMutation(door.shortlist);
   const doReject = useDoorMutation(door.move);
@@ -297,8 +302,9 @@ export default function LinkedInJobView() {
       for (const x of realApps.people)
         by[tabOf(x.stage)].push({
           id: x.id, cv: cvUrl({ app: x.id }), name: x.name, title: x.title ?? "", location: x.location ?? "", company: x.company ?? "", applied: ago(x.addedAt),
-          // fit 0 = not scored yet (posts carry no JD score); the row and filters treat it so.
-          fit: 0, years: x.years ?? 0, notice: x.noticeDays ?? 0, yearsOnFile: x.years != null, noticeOnFile: x.noticeDays != null,
+          // fit 0 = not scored yet; the row and filters treat it so.
+          linkedin: x.linkedinUrl ?? undefined,
+          fit: Math.round(x.score ?? 0), years: x.years ?? 0, notice: x.noticeDays ?? 0, yearsOnFile: x.years != null, noticeOnFile: x.noticeDays != null,
           age: x.age, gender: x.gender, qualification: x.qualification, education: x.education,
           industry: x.company ?? undefined,
           lockedBy: x.ownerId && x.ownerId !== realApps.me ? firstName(realApps.names[x.ownerId]) ?? "another TA" : undefined,
@@ -314,12 +320,28 @@ export default function LinkedInJobView() {
     if (d && !d.ok) say("Not saved", ` - ${d.message}`, true);
     else say(bold, rest);
   };
+  // A LinkedIn link typed in by hand; false = not saved, so the box stays open.
+  const saveLink = async (a: Applicant, postId: string, link: string) => {
+    if (!/linkedin\.com\/in\/[^/?#\s]+/i.test(link)) {
+      say("Not saved", " - paste a LinkedIn profile link, like linkedin.com/in/name.", true);
+      return false;
+    }
+    if (job) {
+      const d = (await (doLinkedin({ applicationId: a.id, url: link }) as Promise<DoorDone | undefined>).catch(() => undefined)) ?? { ok: false, message: "The link could not be saved. Try again." };
+      if (!d.ok) {
+        say("Not saved", ` - ${d.message}`, true);
+        return false;
+      }
+    } else patch(postId, (p) => ({ ...p, applicants: { ...p.applicants, [tab]: p.applicants[tab].map((x) => (x.id === a.id ? { ...x, linkedin: link } : x)) } }));
+    say(a.name, " - LinkedIn link saved");
+    return true;
+  };
   const live = posts.filter((p) => p.status === "live");
   // The applicants on show: one post's, or every post's together (one pool).
   const rows: { a: Applicant; postId: string; postTitle: string }[] = (all ? posts : post ? [post] : []).flatMap((p) =>
     p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })),
   );
-  // Real applicants carry no fit score yet: the Fit filter and tick then stay away.
+  // Until some applicant is scored the Fit filter and tick stay away.
   const scored = rows.some(({ a }) => a.fit > 0);
   const q = draft.q.trim().toLowerCase();
   const shown = rows.filter(
@@ -429,24 +451,27 @@ export default function LinkedInJobView() {
     setChosen(ALL);
     say(p.title, " deleted");
   };
-  // The ticked CVs leave this post for another post, here or on another opening.
+  // The ticked CVs move to another post of this opening, or are copied to another
+  // opening and stay here.
   const moveTicked = (toPostId: string, label: string) => {
     if (!post || !moving || !toMove.length) return;
     const from = post.id;
     const ids = toMove.map((a) => a.id);
     const n = ids.length;
     const args = { fromPostId: from, toPostId, applicationIds: ids };
+    const refused = moving === "post" ? "Not moved" : "Not copied";
     setMoveOpen(false);
     stopMoving();
     if (job)
       // The lists re-read themselves; the backend's sentence says who stayed.
       return void (moving === "post" ? doMove(args) : doMoveOut(args)).then((answer) => {
         const d = answer as DoorDone | undefined;
-        if (d && !d.ok) say("Not moved", ` - ${d.message}`, true);
-        else say(d?.message ?? "Moved", "");
+        if (d && !d.ok) say(refused, ` - ${d.message}`, true);
+        else say(d?.message ?? "Done", "");
       }, () => {
-        say("Not moved", " - the server could not do this. Nothing changed.", true);
+        say(refused, " - the server could not do this. Nothing changed.", true);
       });
+    if (moving === "opening") return say(`${n} CV${n === 1 ? "" : "s"}`, ` copied to ${label}`);
     const gone = (l: Applicant[]) => l.filter((a) => !ids.includes(a.id));
     setPosts((list) =>
       list.map((p) => {
@@ -617,7 +642,7 @@ export default function LinkedInJobView() {
             {moving ? (
               <span className="ml-auto flex flex-wrap items-center gap-2">
                 <span className="text-small text-ink-3">
-                  {moving === "opening" && tab === "shortlisted" ? "Shortlisted people stay on this opening" : "Tick the CVs to move"}
+                  {moving === "post" ? "Tick the CVs to move" : tab === "shortlisted" ? "Shortlisted people cannot be copied" : "Tick the CVs to copy"}
                 </span>
                 <button type="button" onClick={stopMoving} className="h-[max(2.6rem,34px)] rounded-full px-[max(1rem,12px)] text-small text-ink-2 hover:bg-surface-2 hover:text-ink">
                   Cancel
@@ -629,7 +654,7 @@ export default function LinkedInJobView() {
                   onClick={() => setMoveOpen(true)}
                   className="h-[max(2.6rem,34px)] rounded-full bg-brand px-[max(1.2rem,13px)] text-small font-medium text-white hover:bg-brand-strong disabled:pointer-events-none disabled:opacity-50"
                 >
-                  Move · {toMove.length} selected
+                  {moving === "post" ? "Move" : "Copy"} · {toMove.length} selected
                 </button>
               </span>
             ) : tab === "new" &&
@@ -728,7 +753,7 @@ export default function LinkedInJobView() {
                         <span className="truncate text-small text-ink-3">{a.years} years · {a.location}</span>
                         {a.movedFrom && (
                           <span className="mt-1 self-start rounded-full bg-violet-soft px-2 py-0.5 text-caption text-violet">
-                            Moved from {a.movedFrom.opening} · {a.movedFrom.post}
+                            {a.movedFrom.copied ? "Copied" : "Moved"} from {a.movedFrom.opening} · {a.movedFrom.post}
                           </span>
                         )}
                         {a.skills && (
@@ -739,6 +764,14 @@ export default function LinkedInJobView() {
                           </span>
                         )}
                       </button>
+                      {profileUrl(a.linkedin) ? (
+                        <a href={profileUrl(a.linkedin)} target="_blank" rel="noreferrer" aria-label={`Open ${a.name}'s LinkedIn profile`} title="LinkedIn profile" className="shrink-0 rounded-xs transition-opacity hover:opacity-80">
+                          <LinkedInIcon className="size-[max(1.35rem,18px)]" />
+                        </a>
+                      ) : (
+                        // Another recruiter's claim refuses the link (ui/manage), so no pencil then.
+                        !a.lockedBy && <AddLinkedIn name={a.name} onSave={(link) => saveLink(a, postId, link)} />
+                      )}
                     </span>
                     <span className="flex flex-col gap-1.5 text-small max-md:hidden">
                       {career.map((c, i) => (
@@ -957,7 +990,45 @@ function Detail({ label, value, wide, missing, link }: { label: string; value: s
 const MENU = "absolute right-0 top-full z-30 mt-2 min-w-[max(14rem,180px)] rounded-md border border-border bg-surface p-1.5 shadow-float";
 const ITEM = "flex w-full items-center gap-2.5 rounded-sm px-3 py-2 text-left text-small text-ink hover:bg-surface-2";
 
-/** Move to: another post of this opening, or another opening. Either one turns the
+/** No profile on record: the LinkedIn mark, greyed, with a pencil. Press it and type the
+ *  link in (ui/manage:addLinkedin, the same rules as Scoops). */
+function AddLinkedIn({ name, onSave }: { name: string; onSave: (link: string) => Promise<boolean> }) {
+  const { open, setOpen, root, panel, shown } = useLiftMenu();
+  const [link, setLink] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <div ref={root} className="relative shrink-0">
+      <button type="button" aria-expanded={open} aria-label={`Add ${name}'s LinkedIn link`} title="Add LinkedIn link" onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 rounded-full p-1 text-ink-3 hover:bg-surface-2 hover:text-ink">
+        <LinkedInIcon className="size-[max(1.35rem,18px)] opacity-40 grayscale" />
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-[max(0.95rem,13px)]" aria-hidden="true">
+          <path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4" />
+        </svg>
+      </button>
+      {shown && (
+        <div ref={panel} className="absolute left-0 top-full z-30 mt-2 w-[max(20rem,260px)] rounded-md border border-border bg-surface p-2.5 shadow-float">
+          <form
+            className="flex items-center gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (busy || !link.trim()) return;
+              setBusy(true);
+              const ok = await onSave(link.trim());
+              setBusy(false);
+              if (ok) setOpen(false);
+            }}
+          >
+            <input autoFocus value={link} onChange={(e) => setLink(e.target.value)} placeholder="linkedin.com/in/name" aria-label={`${name}'s LinkedIn link`} className="min-w-0 flex-1 rounded-full bg-surface-2 px-3 py-1.5 text-small text-ink outline-none placeholder:text-ink-3 focus:ring-2 focus:ring-brand/30" />
+            <button type="submit" disabled={busy || !link.trim()} className="shrink-0 rounded-full bg-brand px-3.5 py-1.5 text-small font-medium text-white hover:bg-brand-strong disabled:opacity-40">
+              Save
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Move to another post of this opening, or copy to another opening. Either one turns the
  *  tickboxes on to choose who goes. */
 function MoveTo({ why, postWhy, onMove }: { why: string; postWhy: string; onMove: (kind: "post" | "opening") => void }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
@@ -967,11 +1038,11 @@ function MoveTo({ why, postWhy, onMove }: { why: string; postWhy: string; onMove
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-[max(1rem,14px)]" aria-hidden="true">
           <path d="M17 3l4 4-4 4M21 7H8M7 21l-4-4 4-4M3 17h13" />
         </svg>
-        Move to
+        Move / copy
       </button>
       {shown && (
         <div ref={panel} role="menu" className={MENU}>
-          {([["post", "Move to another post", postWhy], ["opening", "Move to another opening", ""]] as const).map(([kind, label, blocked]) => (
+          {([["post", "Move to another post", postWhy], ["opening", "Copy to another opening", ""]] as const).map(([kind, label, blocked]) => (
             <button
               key={kind}
               type="button"

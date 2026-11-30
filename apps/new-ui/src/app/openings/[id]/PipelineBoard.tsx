@@ -21,7 +21,7 @@ import WorkdayBlocked from "./WorkdayBlocked";
 import { arrivals, onArrival, type Arrival } from "./pipelineInbox";
 import { useWorkdayGate } from "@/lib/workday";
 import { useFilters } from "@/lib/filters";
-import { GENDERS, NOTICES, choicesOf, educationChoices, factsMatch, inBand } from "./filters";
+import { GENDERS, NOTICES, educationChoices, factsMatch, inBand, locationChoices } from "./filters";
 import { NoResults } from "@/app/FilterBits";
 import { LIVE, door, jobFromAddress, STAGE_KEYS, useDoorMutation, useDoorQuery, useLive, type DoorBoard, type DoorCard, type DoorDone, type DoorOpenings, cvUrl, candidateCall, candidateOffers } from "@/lib/backend";
 import ConfidentialBadge from "./ConfidentialBadge";
@@ -861,7 +861,7 @@ export default function PipelineBoard() {
   // Education and place picks built from the cards on this board (nothing invented).
   const everyone = useMemo(() => STAGES.flatMap((s) => board[s.name]), [board]);
   const educationOptions = useMemo(() => educationChoices(everyone), [everyone]);
-  const locationOptions = useMemo(() => choicesOf("Any location", everyone.map((p) => p.place)), [everyone]);
+  const locationOptions = useMemo(() => locationChoices(everyone.map((p) => p.place)), [everyone]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

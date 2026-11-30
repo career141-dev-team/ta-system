@@ -74,17 +74,52 @@ type Facts = { gender?: string | null; qualification?: string | null; education?
 /** Everything that says what a person studied or holds: degree, school, certificates ("NDT"). */
 export const educationText = (p: Facts) => [p.qualification, p.education, ...(p.certifications ?? [])].filter(Boolean).join(" · ");
 
-/** The education values a list can offer (degrees and certificates on these rows). */
-export const educationChoices = (rows: Facts[]) => choicesOf("Any education", rows.flatMap((p) => [p.qualification, ...(p.certifications ?? [])]));
-
 const low = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
+
+/** Levels offered on every list, each with the ways a CV writes it (matched in lower
+ *  case with dots and apostrophes taken out, so "B.Sc" and "Master's" read). */
+const LEVELS: [string, RegExp][] = [
+  ["Doctorate (PhD)", /\b(phd|dphil|dba|doctorate|doctoral)\b/],
+  ["Master's degree", /\b(masters|master (of|in|degree)|m ?sc|mba|m ?eng|m ?com|m ?phil|m ?tech|llm|ma|med|mca|mpa)\b/],
+  ["Bachelor's degree", /\b(bachelors?|b ?sc|b ?eng|b ?com|b ?tech|ba|bba|bbm|bit|bis|bca|bed|llb|mbbs|bds)\b/],
+  ["Diploma", /\b(diploma|hnd|hnc|nvq)\b/],
+  ["Professional qualification", /\b(ca|cima|acca|aca|cfa|cpa|aat|cim|cipm|slim|pmp|chartered)\b/],
+];
+
+/** "Any education", the levels, then the file's own values. */
+export const withLevels = ([any, ...own]: MenuOption[]): MenuOption[] => [
+  any,
+  ...LEVELS.map(([l]) => ({ value: l, label: l })),
+  ...own.filter((o) => !LEVELS.some(([l]) => low(l) === low(o.value))),
+];
+
+/** The education values a list can offer (the levels, then degrees and certificates on these rows). */
+export const educationChoices = (rows: Facts[]) => withLevels(choicesOf("Any education", rows.flatMap((p) => [p.qualification, ...(p.certifications ?? [])])));
+
+const DISTRICTS = ["Ampara", "Anuradhapura", "Badulla", "Batticaloa", "Colombo", "Galle", "Gampaha", "Hambantota", "Jaffna", "Kalutara", "Kandy", "Kegalle", "Kilinochchi", "Kurunegala", "Mannar", "Matale", "Matara", "Moneragala", "Mullaitivu", "Nuwara Eliya", "Polonnaruwa", "Puttalam", "Ratnapura", "Trincomalee", "Vavuniya"];
+
+/** "Any location", Sri Lanka's districts (so the list is never empty), then the rows' other places. */
+export const locationChoices = (values: (string | null | undefined)[]): MenuOption[] => [
+  { value: "", label: "Any location" },
+  ...DISTRICTS.map((d) => ({ value: d, label: d })),
+  ...distinct(values).filter((v) => !DISTRICTS.some((d) => low(d) === low(v))).map((v) => ({ value: v, label: v })),
+];
+
+/** A link from a CV is only followed when it really is LinkedIn's. */
+export const profileUrl = (link?: string) => {
+  const t = link?.trim();
+  if (!t) return undefined;
+  const url = /^https?:\/\//i.test(t) ? t : "https://" + t;
+  return /^https?:\/\/([a-z]{2,3}\.)?linkedin\.com\//i.test(url) ? url : undefined;
+};
 
 /** Gender, education and location for one row, by the one rule. */
 export function factsMatch(p: Facts, f: { gender?: string; education?: string; location?: string }): boolean {
   if (f.gender && p.gender && low(p.gender) !== low(f.gender)) return false;
   if (f.education) {
     const t = low(educationText(p));
-    if (t && !t.includes(low(f.education))) return false;
+    const level = LEVELS.find(([l]) => l === f.education)?.[1];
+    if (t && !(level ? level.test(t.replace(/[.'’]/g, "")) : t.includes(low(f.education)))) return false;
   }
   if (f.location && p.location && !low(p.location).includes(low(f.location))) return false;
   return true;

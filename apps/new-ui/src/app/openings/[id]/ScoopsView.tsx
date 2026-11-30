@@ -14,7 +14,7 @@ import { NoResults } from "@/app/FilterBits";
 import Toast from "./Toast";
 import TickBar from "./TickBar";
 import { sendToPipeline } from "./pipelineInbox";
-import { EXPERIENCE, GENDERS, NOTICES, educationText, inBand, inRange } from "./filters";
+import { EXPERIENCE, GENDERS, NOTICES, educationText, factsMatch, inBand, inRange, locationChoices, profileUrl, withLevels } from "./filters";
 import WorkdayBlocked from "./WorkdayBlocked";
 import { useWorkdayGate } from "@/lib/workday";
 import { useLiftMenu } from "./liftMenu";
@@ -111,13 +111,6 @@ const choices = (any: string, values: (string | undefined)[], kept: string): Men
   for (const v of [...values, kept].map(tidy)) if (v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
   return [{ value: "", label: any }, ...[...seen.values()].sort((a, b) => a.localeCompare(b)).map((v) => ({ value: v, label: v }))];
 };
-/** A link from a CV is only followed when it really is LinkedIn's. */
-const profileUrl = (link?: string) => {
-  const t = link?.trim();
-  if (!t) return undefined;
-  const url = /^https?:\/\//i.test(t) ? t : "https://" + t;
-  return /^https?:\/\/([a-z]{2,3}\.)?linkedin\.com\//i.test(url) ? url : undefined;
-};
 
 function matches(s: Scoop, f: Filters) {
   const q = f.q.trim().toLowerCase();
@@ -125,7 +118,7 @@ function matches(s: Scoop, f: Filters) {
   if (!inRange(s.years, f.exp)) return false;
   // Nothing on file passes: most records hold no gender (the search fault fixed 25 Nov).
   if (f.gender && s.gender && s.gender.toLowerCase() !== f.gender.toLowerCase()) return false;
-  if (f.education && s.education && !s.education.toLowerCase().includes(tidy(f.education).toLowerCase())) return false;
+  if (!factsMatch({ education: s.education }, { education: tidy(f.education) })) return false;
   if (!inBand(s.notice, f.notice)) return false;
   // "Colombo" also finds "Colombo 03".
   if (f.location && !(s.location ?? "").toLowerCase().includes(f.location.toLowerCase())) return false;
@@ -891,8 +884,8 @@ export default function ScoopsView() {
             <PillMenu options={EXPERIENCE} initial={applied.exp} onChange={(exp) => setFilters({ exp })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             <PillMenu options={WHO} initial={applied.who} onChange={(who) => setFilters({ who })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             <PillMenu options={GENDERS} initial={applied.gender} onChange={(gender) => setFilters({ gender })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-            <PillMenu options={choices("Any education", list.flatMap((s) => s.quals ?? [s.education]), applied.education)} initial={applied.education} onChange={(education) => setFilters({ education })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-            <PillMenu options={choices("Any location", list.map((s) => s.location), applied.location)} initial={applied.location} onChange={(location) => setFilters({ location })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
+            <PillMenu options={withLevels(choices("Any education", list.flatMap((s) => s.quals ?? [s.education]), applied.education))} initial={applied.education} onChange={(education) => setFilters({ education })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
+            <PillMenu options={locationChoices([...list.map((s) => s.location), applied.location])} initial={applied.location} onChange={(location) => setFilters({ location })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             <PillMenu options={NOTICES} initial={applied.notice} onChange={(notice) => setFilters({ notice })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             {nFilters > 0 && (
               <button type="button" onClick={resetFilters} className="h-[max(2.6rem,34px)] rounded-full px-3 text-[max(0.9625rem,13.5px)] font-medium text-brand-strong hover:bg-surface-2">

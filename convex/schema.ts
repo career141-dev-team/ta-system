@@ -1454,6 +1454,8 @@ export default defineSchema({
       postTitle: v.string(),
       at: v.number(),
       by: v.id("users"),
+      /** Copied, so the original stayed (30 Nov 2026); absent = really moved. */
+      copied: v.optional(v.boolean()),
     })),
     /** First TA to shortlist owns it — the collision lock. Set in the same
      *  write as `shortlistedAt`. */

@@ -664,7 +664,7 @@ function Field({
       : "";
 
   return (
-    <section className={"group relative " + CARD + " " + className}>
+    <section className={"group relative min-w-0 [overflow-wrap:anywhere] " + CARD + " " + className}>
       <div className="flex items-center gap-2">
         <h3 className={LABEL_CLS}>{LABEL[k]}</h3>
         {edited && (
@@ -729,10 +729,12 @@ function Field({
         </button>
       ) : chips ? (
         <ul className="mt-[max(0.7rem,6px)] flex flex-wrap gap-[max(0.5rem,6px)]">
-          {value.split(", ").map((c) => (
+          {/* AURA sometimes lists with semicolons: one chip each. A radius, not a
+              full pill, so a chip that wraps keeps its words inside. */}
+          {value.split(/\s*;\s*|, /).filter(Boolean).map((c, i) => (
             <li
-              key={c}
-              className="rounded-full bg-surface px-[max(0.75rem,9px)] py-[max(0.35rem,4px)] text-body text-ink"
+              key={c + i}
+              className="rounded-[1.25em] bg-surface px-[max(0.75rem,9px)] py-[max(0.35rem,4px)] text-body text-ink"
             >
               {c}
             </li>

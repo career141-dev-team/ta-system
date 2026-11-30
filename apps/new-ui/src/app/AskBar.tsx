@@ -108,7 +108,8 @@ export default function AskBar({ circle }: { circle: string }) {
   );
 
   return (
-    <div ref={root} className="relative ml-auto flex items-center">
+    // min-w-0: without it the box keeps its content's width and pushes the person off the bar.
+    <div ref={root} className="relative ml-auto flex min-w-0 items-center">
       {field(true)}
       <button type="button" onClick={() => setOpen((v) => !v)} aria-label="Search or ask AURA" aria-expanded={open} className={circle + " bg-surface-2 text-ink min-[1520px]:hidden"}>
         <SearchIcon className="size-[45%]" />
