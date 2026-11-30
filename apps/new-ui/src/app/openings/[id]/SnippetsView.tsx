@@ -53,22 +53,45 @@ type Snip = { level: number; colour: number; font: string; body: number; underli
 
 // ---- Moving things on the card by hand (owner, 30 Nov 2026: "move things on the card
 // by hand (drag), not only reorder the requirement lines"). Each group keeps an offset in
-// the card's 660-wide space; the backgrounds (sector band, requirements panel) stay put.
-type Move = "logo" | "sector" | "title" | "facts" | "requirements" | "contact";
-type Moves = Partial<Record<Move, [number, number]>>;
+// the card's 660-wide space and its own width and height (1 = as drawn), changed with
+// Word-style handles round the part (owner 30 Nov: "like a Word file, freely adjust width
+// and height"); the backgrounds (sector band,
+// requirements panel) stay put. The four detail pills move one by one (owner, same day).
+type Move = "logo" | "sector" | "title" | "location" | "company" | "salary" | "gender" | "requirements" | "contact";
+/** [dx, dy, width, height] - width and height as times the drawn size, missing = 1. */
+type Pos = [number, number, number?, number?];
+type Moves = Partial<Record<Move, Pos>>;
 /** Each group's box as drawn with no offset, for keeping it inside the card. */
 const MOVE_BOX: Record<Move, [number, number, number, number]> = {
   logo: [57, 22, 295, 93],
   sector: [55, 145, 420, 34],
   title: [57, 214, 560, 104],
-  facts: [57, 337, 508, 79],
+  location: [57, 337, 249, 35],
+  company: [316, 337, 249, 35],
+  salary: [57, 381, 249, 35],
+  gender: [316, 381, 249, 35],
   requirements: [57, 445, 520, 160],
   contact: [55, 625, 585, 22],
 };
-/** An offset kept so the whole group stays on the card. */
-function clampMove(m: Move, dx: number, dy: number): [number, number] {
+type Grip = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+/** The eight handles round a part: where each sits on the frame, and its cursor. */
+const GRIPS: [Grip, string, string][] = [
+  ["nw", "left-0 top-0", "cursor-nwse-resize"], ["n", "left-1/2 top-0", "cursor-ns-resize"], ["ne", "left-full top-0", "cursor-nesw-resize"],
+  ["w", "left-0 top-1/2", "cursor-ew-resize"], ["e", "left-full top-1/2", "cursor-ew-resize"],
+  ["sw", "left-0 top-full", "cursor-nesw-resize"], ["s", "left-1/2 top-full", "cursor-ns-resize"], ["se", "left-full top-full", "cursor-nwse-resize"],
+];
+/** The four detail pills, in the order drawCard draws ROLE.facts. */
+const FACT_MOVES: Move[] = ["location", "company", "salary", "gender"];
+const SIZE_MIN = 0.3;
+const SIZE_MAX = 3;
+/** A place and size kept so the whole group stays on the card (as much as it can when grown). */
+function clampMove(m: Move, dx: number, dy: number, sx = 1, sy = 1): Pos {
   const [x, y, w, h] = MOVE_BOX[m];
-  return [Math.round(Math.min(Math.max(dx, -x), 660 - x - w)), Math.round(Math.min(Math.max(dy, -y), 660 - y - h))];
+  const fit = (k: number, len: number) => Math.round(Math.min(Math.max(k, SIZE_MIN), SIZE_MAX, 660 / len) * 1000) / 1000;
+  const kx = fit(sx, w);
+  const ky = fit(sy, h);
+  const room = (at: number, len: number, d: number) => Math.round(Math.min(Math.max(d, -at), Math.max(-at, 660 - at - len)));
+  return [room(x, w * kx, dx), room(y, h * ky, dy), kx, ky];
 }
 
 const COLOURS = [
@@ -217,8 +240,14 @@ type Where = { email?: [number, number]; phone?: [number, number] };
 function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement | null, who: Contact, where: Where = {}) {
   const k = 1080 / 660;
   const hex = COLOURS[s.colour].hex;
-  const mv = (m: Move) => s.moves?.[m] ?? [0, 0];
-  const shift = (m: Move) => ctx.translate(...mv(m));
+  // A group's own place and size: moved by [dx, dy] and grown from its top-left corner.
+  const place = (m: Move) => {
+    const [dx, dy, sx = 1, sy = 1] = s.moves?.[m] ?? [0, 0];
+    const [x, y] = MOVE_BOX[m];
+    ctx.translate(x + dx, y + dy);
+    ctx.scale(sx, sy);
+    ctx.translate(-x, -y);
+  };
   const f = (w: number, px: number) => `${w} ${px}px "${s.font}", "Poppins", sans-serif`;
   ctx.setTransform(k, 0, 0, k, 0, 0);
   ctx.clearRect(0, 0, 660, 660);
@@ -256,10 +285,18 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
   ctx.fillRect(0, 133, 660, 62);
   ctx.fillStyle = "#fff";
   ctx.font = f(500, 24);
-  ctx.fillText(s.sector, 55 + mv("sector")[0], 171 + mv("sector")[1]);
+  ctx.save();
+  place("sector");
+  ctx.fillText(s.sector, 55, 171);
+  ctx.restore();
 
   // Logo - after the band, so a logo moved down by hand stays on top of it.
-  if (logo) ctx.drawImage(logo, 57 + mv("logo")[0], 22 + mv("logo")[1], 295, 93);
+  if (logo) {
+    ctx.save();
+    place("logo");
+    ctx.drawImage(logo, 57, 22, 295, 93);
+    ctx.restore();
+  }
 
   // Heading: the light line, then the bold one. Sized to the design's widths (its own
   // face is narrower than Poppins), baselines as measured.
@@ -270,7 +307,7 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
     while (sz > 20 && ctx.measureText(t).width > 560) ctx.font = f(wt, (sz -= 0.5));
   };
   ctx.save();
-  shift("title");
+  place("title");
   ctx.fillStyle = INKS[s.ink];
   fit(s.line1, s.bold ? 700 : 300, 42);
   ctx.fillText(s.line1, 57, 252);
@@ -280,10 +317,10 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
   if (s.underline) ctx.fillRect(57, 313, ctx.measureText(s.line2).width, 2.5);
   ctx.restore();
 
-  // The four facts, white pills.
-  ctx.save();
-  shift("facts");
+  // The four facts, white pills, each with its own place and size.
   ROLE.facts.forEach(([label], i) => {
+    ctx.save();
+    place(FACT_MOVES[i]);
     const x = i % 2 ? 316 : 57;
     const y = i < 2 ? 337 : 381;
     const at = i % 2 ? 83 : 76;
@@ -301,8 +338,8 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
     ctx.font = f(700, fs);
     while (fs > 7 && ctx.measureText(s.facts[i]).width > room) ctx.font = f(700, (fs -= 0.25));
     ctx.fillText(s.facts[i], x + at, y + 20.5);
+    ctx.restore();
   });
-  ctx.restore();
 
   // The requirements panel: deep at the left, the colour at the right.
   g = ctx.createLinearGradient(0, 0, 660, 0);
@@ -324,7 +361,7 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
   }
   ctx.font = f(400, size);
   ctx.save();
-  shift("requirements");
+  place("requirements");
   let y = 465;
   for (const item of lines) {
     item.forEach((l, n) => {
@@ -349,7 +386,7 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
   while (ft > 8 && 55 + span(ft) > 640) ft -= 0.25;
   let fx = 55;
   ctx.save();
-  shift("contact");
+  place("contact");
   parts.forEach(([t, wt, gap], n) => {
     ctx.font = f(wt, ft);
     ctx.fillText(t, fx, 641.5);
@@ -382,9 +419,9 @@ const PARTS: { key: Part; name: string; box: [number, number, number, number]; c
   { key: "phone", name: "the phone number", box: [290, 620, 142, 30], can: "reword it (“to +94 77 123 4567”)" },
 ];
 const FACT_AT: Partial<Record<Part, number>> = { location: 0, company: 1, salary: 2, gender: 3 };
-/** Which group a part drags (the four facts move together, so do the email and phone). */
+/** Which group a part drags (the email and phone move together: one line). */
 const MOVE_OF: Partial<Record<Part, Move>> = {
-  sector: "sector", title: "title", location: "facts", company: "facts", salary: "facts", gender: "facts", requirements: "requirements", email: "contact", phone: "contact",
+  sector: "sector", title: "title", location: "location", company: "company", salary: "salary", gender: "gender", requirements: "requirements", email: "contact", phone: "contact",
 };
 
 type Msg = { who: "you" | "aura"; text: string; tags?: Part[] };
@@ -527,52 +564,136 @@ export default function SnippetsView() {
   // chat), or pick it and nudge it with the arrow keys (Shift = bigger steps).
   const cardBox = useRef<HTMLDivElement>(null);
   const [undoMoves, setUndoMoves] = useState<Moves[]>([]);
-  const drag = useRef<{ m: Move; x: number; y: number; base: [number, number]; scale: number; moved: boolean; before: Moves } | null>(null);
-  const dragged = useRef(false);
-  const moveTo = (m: Move, dx: number, dy: number) => setS((x) => ({ ...x, moves: { ...x.moves, [m]: clampMove(m, dx, dy) } }));
-  const startDrag = (m: Move, e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0) return;
-    drag.current = { m, x: e.clientX, y: e.clientY, base: s.moves?.[m] ?? [0, 0], scale: 660 / (cardBox.current?.clientWidth || 660), moved: false, before: s.moves ?? {} };
+  const [redoMoves, setRedoMoves] = useState<Moves[]>([]);
+  /** Keep the layout from before a change, for Undo; a new change ends what Redo held. */
+  const remember = (before: Moves) => {
+    setUndoMoves((u) => [...u.slice(-29), before]);
+    setRedoMoves([]);
   };
-  const onDrag = (e: React.PointerEvent<HTMLElement>) => {
-    const d = drag.current;
-    if (!d) return;
-    if (!d.moved) {
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
-      d.moved = true;
-      e.currentTarget.setPointerCapture(e.pointerId);
-    }
-    moveTo(d.m, d.base[0] + (e.clientX - d.x) * d.scale, d.base[1] + (e.clientY - d.y) * d.scale);
+  // A drag either moves a part (pressed on the part) or resizes it (pressed on one of
+  // its handles: e/w = width, n/s = height, corners = both), like a picture in Word.
+  const drag = useRef<{ m: Move; grip: Grip; x: number; y: number; base: Pos; scale: number; moved: boolean; before: Moves } | null>(null);
+  const dragged = useRef(false);
+  // The part last pressed or picked, and the one under the pointer: the frame and its
+  // handles show on either.
+  const [active, setActive] = useState<Move | null>(null);
+  const [hover, setHover] = useState<Move | null>(null);
+  const framed = hover ?? active;
+  // Leaving a part hides its frame, unless it is being dragged.
+  const leaveHover = () => {
+    if (!drag.current) setHover(null);
+  };
+  const posOf = (m: Move): Pos => s.moves?.[m] ?? [0, 0, 1, 1];
+  const setPos = (m: Move, p: Pos) => setS((x) => ({ ...x, moves: { ...x.moves, [m]: clampMove(m, p[0], p[1], p[2] ?? 1, p[3] ?? 1) } }));
+  const startDrag = (m: Move, e: React.PointerEvent<HTMLElement>, grip: Grip = "move") => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    // Held from the press, so letting go anywhere ends it: released outside the part, the
+    // drag never ended and the part kept following the mouse (owner, 30 Nov 2026).
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setActive(m);
+    // A new press starts clean: a resize that ended on a handle must not swallow this click.
+    dragged.current = false;
+    drag.current = { m, grip, x: e.clientX, y: e.clientY, base: posOf(m), scale: 660 / (cardBox.current?.clientWidth || 660), moved: false, before: s.moves ?? {} };
   };
   const endDrag = () => {
     const d = drag.current;
     drag.current = null;
     if (!d?.moved) return;
     dragged.current = true;
-    setUndoMoves((u) => [...u.slice(-29), d.before]);
+    remember(d.before);
+  };
+  const onDrag = (e: React.PointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    // No button held any more (the release was lost): stop, never follow the mouse.
+    if (!(e.buttons & 1)) return endDrag();
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
+      d.moved = true;
+    }
+    const mx = (e.clientX - d.x) * d.scale;
+    const my = (e.clientY - d.y) * d.scale;
+    const [dx, dy, sx = 1, sy = 1] = d.base;
+    if (d.grip === "move") return setPos(d.m, [dx + mx, dy + my, sx, sy]);
+    // Resize from the grabbed edge; the opposite edge stays where it is.
+    const [gx, gy, w, h] = MOVE_BOX[d.m];
+    let L = gx + dx, T = gy + dy, W = w * sx, H = h * sy;
+    const minW = w * SIZE_MIN, minH = h * SIZE_MIN;
+    if (d.grip.includes("e")) W = Math.max(minW, W + mx);
+    if (d.grip.includes("w")) { const nw = Math.max(minW, W - mx); L += W - nw; W = nw; }
+    if (d.grip.includes("s")) H = Math.max(minH, H + my);
+    if (d.grip.includes("n")) { const nh = Math.max(minH, H - my); T += H - nh; H = nh; }
+    setPos(d.m, [L - gx, T - gy, W / w, H / h]);
   };
   const nudge = (m: Move) => (e: React.KeyboardEvent<HTMLElement>) => {
+    const [dx, dy, sx = 1, sy = 1] = posOf(m);
+    if (e.key === "+" || e.key === "=" || e.key === "-") {
+      e.preventDefault();
+      const by = e.key === "-" ? -0.1 : 0.1;
+      remember(s.moves ?? {});
+      return setPos(m, [dx, dy, sx + by, sy + by]);
+    }
     const step = e.shiftKey ? 10 : 2;
     const by = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, [number, number]>)[e.key];
     if (!by) return;
     // The arrows otherwise move between the opening's views.
     e.preventDefault();
     e.stopPropagation();
-    const [dx, dy] = s.moves?.[m] ?? [0, 0];
-    setUndoMoves((u) => [...u.slice(-29), s.moves ?? {}]);
-    moveTo(m, dx + by[0], dy + by[1]);
+    remember(s.moves ?? {});
+    setPos(m, [dx + by[0], dy + by[1], sx, sy]);
   };
   const undoMove = () => {
     const prev = undoMoves.at(-1);
     if (!prev) return;
     setUndoMoves((u) => u.slice(0, -1));
+    setRedoMoves((r) => [...r, s.moves ?? {}]);
     setS((x) => ({ ...x, moves: prev }));
   };
-  const resetMoves = () => {
+  const redoMove = () => {
+    const next = redoMoves.at(-1);
+    if (!next) return;
+    setRedoMoves((r) => r.slice(0, -1));
     setUndoMoves((u) => [...u.slice(-29), s.moves ?? {}]);
+    setS((x) => ({ ...x, moves: next }));
+  };
+  // Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z too, and Cmd on a Mac), as in Word (owner, 30 Nov 2026).
+  // Not while typing in a box (the browser's own undo works there), and only while this
+  // view is on screen - an opening keeps its other views alive, hidden.
+  const keys = useRef({ undoMove, redoMove });
+  useEffect(() => {
+    keys.current = { undoMove, redoMove };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (!cardBox.current?.offsetParent) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) {
+        e.preventDefault();
+        keys.current.undoMove();
+      } else if (k === "y" || (k === "z" && e.shiftKey)) {
+        e.preventDefault();
+        keys.current.redoMove();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const resetMoves = () => {
+    remember(s.moves ?? {});
     setS((x) => ({ ...x, moves: {} }));
   };
-  const hasMoves = Object.values(s.moves ?? {}).some(([dx, dy]) => dx || dy);
+  const hasMoves = Object.values(s.moves ?? {}).some((p) => !!p && (p[0] || p[1] || (p[2] ?? 1) !== 1 || (p[3] ?? 1) !== 1));
+  /** A box (card space) where its group now is: moved, and stretched from the group's corner. */
+  const placed = (m: Move, b: number[]) => {
+    const [dx, dy, sx = 1, sy = 1] = posOf(m);
+    const [gx, gy] = MOVE_BOX[m];
+    return [gx + dx + (b[0] - gx) * sx, gy + dy + (b[1] - gy) * sy, b[2] * sx, b[3] * sy];
+  };
+  const pct = (b: number[]) => ({ left: `${(b[0] / 660) * 100}%`, top: `${(b[1] / 660) * 100}%`, width: `${(b[2] / 660) * 100}%`, height: `${(b[3] / 660) * 100}%` });
 
   // "+ Add your mobile" (meeting 26 Nov 2026): signed in with no mobile on record the card
   // has none; it is saved once on your own record (ui/me:setPhone) and every snippet has it.
@@ -719,8 +840,6 @@ export default function SnippetsView() {
           <canvas ref={canvas} width={1080} height={1080} role="img" aria-label={`Social card: ${s.line1} ${s.line2}, ${s.sector}`} className="size-full rounded-lg" />
           {/* The logo: drag it or nudge it with the arrows. Not in the PNG. */}
           {(() => {
-            const [dx, dy] = s.moves?.logo ?? [0, 0];
-            const [x, y, w, h] = MOVE_BOX.logo;
             return (
               <div
                 role="button"
@@ -732,7 +851,10 @@ export default function SnippetsView() {
                 onPointerUp={endDrag}
                 onPointerCancel={endDrag}
                 onKeyDown={nudge("logo")}
-                style={{ left: `${((x + dx) / 660) * 100}%`, top: `${((y + dy) / 660) * 100}%`, width: `${(w / 660) * 100}%`, height: `${(h / 660) * 100}%` }}
+                onFocus={() => setActive("logo")}
+                onPointerEnter={() => setHover("logo")}
+                onPointerLeave={leaveHover}
+                style={pct(placed("logo", MOVE_BOX.logo))}
                 className="absolute cursor-grab touch-none rounded-md outline-none transition-[background-color,box-shadow] hover:bg-brand/10 hover:ring-1 hover:ring-brand/25 focus-visible:bg-brand/10 focus-visible:ring-2 focus-visible:ring-brand/40 active:cursor-grabbing"
               />
             );
@@ -756,13 +878,15 @@ export default function SnippetsView() {
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
               onKeyDown={nudge(MOVE_OF[p.key]!)}
+              onFocus={() => setActive(MOVE_OF[p.key]!)}
+              onPointerEnter={() => setHover(MOVE_OF[p.key]!)}
+              onPointerLeave={leaveHover}
               style={(() => {
                 // The email and phone boxes follow the text as it was drawn; every box
-                // follows its group when it has been moved.
+                // follows its group's place and size.
                 const at = p.key === "email" ? foot.email : p.key === "phone" ? foot.phone : undefined;
                 const b = at ? [at[0] - 6, p.box[1], at[1] + 12, p.box[3]] : p.box;
-                const [dx, dy] = s.moves?.[MOVE_OF[p.key]!] ?? [0, 0];
-                return { left: `${((b[0] + dx) / 660) * 100}%`, top: `${((b[1] + dy) / 660) * 100}%`, width: `${(b[2] / 660) * 100}%`, height: `${(b[3] / 660) * 100}%` };
+                return pct(placed(MOVE_OF[p.key]!, b));
               })()}
               className={
                 // No hard outline: a soft green wash and a small sparkle tag say "you can change this".
@@ -783,12 +907,30 @@ export default function SnippetsView() {
               </span>
             </button>
           ))}
+          {/* The frame round the part under the pointer (or last pressed), with Word-style
+              handles: sides change the width or height, corners both. Not in the PNG. */}
+          {framed && (
+            <div style={pct(placed(framed, MOVE_BOX[framed]))} className="pointer-events-none absolute z-20 rounded-xs border border-dashed border-brand">
+              {GRIPS.map(([g, at, cursor]) => (
+                <span
+                  key={g}
+                  aria-hidden="true"
+                  onPointerEnter={() => setHover(framed)}
+                  onPointerLeave={leaveHover}
+                  onPointerDown={(e) => startDrag(framed, e, g)}
+                  onPointerMove={onDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  className={"pointer-events-auto absolute size-[max(0.7rem,9px)] -translate-x-1/2 -translate-y-1/2 touch-none rounded-[2px] border border-brand bg-surface " + at + " " + cursor}
+                />
+              ))}
+            </div>
+          )}
           {/* No mobile on record (signed in): ask for it right where it belongs. Not in the PNG. */}
           {live && !who.phone && foot.email && (() => {
-            const [dx, dy] = s.moves?.contact ?? [0, 0];
-            const left = ((foot.email[0] + foot.email[1] + 14 + dx) / 660) * 100;
+            const b = placed("contact", [foot.email[0] + foot.email[1] + 14, 618, 1, 1]);
             return (
-              <div style={{ left: `${Math.min(left, 62)}%`, top: `${((618 + dy) / 660) * 100}%` }} className="absolute z-10 flex items-center gap-1.5">
+              <div style={{ left: `${Math.min((b[0] / 660) * 100, 62)}%`, top: `${(b[1] / 660) * 100}%` }} className="absolute z-10 flex items-center gap-1.5">
                 {phoneBox === null ? (
                   <button type="button" onClick={() => setPhoneBox("")} className="rounded-full bg-surface px-3 py-1 text-caption font-medium text-brand-strong shadow-float hover:bg-brand-tint">
                     + Add your mobile
@@ -822,11 +964,14 @@ export default function SnippetsView() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-6 self-stretch md:max-w-[52.375rem] md:flex-1">
-          {(hasMoves || undoMoves.length > 0) && (
+          {(hasMoves || undoMoves.length > 0 || redoMoves.length > 0) && (
             <div className="flex flex-wrap items-center gap-2">
               <span className={CAPTION}>Moved by hand</span>
-              <button type="button" disabled={!undoMoves.length} onClick={undoMove} className="rounded-full px-3 py-1 text-small font-medium text-brand-strong hover:bg-surface-2 disabled:opacity-40">
+              <button type="button" disabled={!undoMoves.length} onClick={undoMove} title="Ctrl+Z" className="rounded-full px-3 py-1 text-small font-medium text-brand-strong hover:bg-surface-2 disabled:opacity-40">
                 Undo
+              </button>
+              <button type="button" disabled={!redoMoves.length} onClick={redoMove} title="Ctrl+Y" className="rounded-full px-3 py-1 text-small font-medium text-brand-strong hover:bg-surface-2 disabled:opacity-40">
+                Redo
               </button>
               <button type="button" disabled={!hasMoves} onClick={resetMoves} className="rounded-full px-3 py-1 text-small font-medium text-ink-2 hover:bg-surface-2 disabled:opacity-40">
                 Put everything back
