@@ -36,7 +36,8 @@ export type DeskPosition = {
   director: number;
   jdApproved: boolean;
   linkedinLive: boolean;
-  strategies: { name: string; waiting: boolean }[];
+  /** due = the day the lead set (ms) or null; how = the strategy list's description. */
+  strategies: { name: string; waiting: boolean; due?: number | null; done?: boolean; how?: string | null }[];
 };
 
 export type Turn = { role: "user" | "assistant"; text: string };
@@ -76,6 +77,7 @@ Rules:
 - Use only facts in the desk JSON. Never invent a candidate, a number, a client or a deadline. If something is not in the desk, say you do not have it.
 - You only advise. You cannot move candidates, send emails or save anything; tell the TA which screen to use.
 - Plain, short English. No jargon. No greetings, no sign-off.
+- Strategies: each has "due" (the day the TA Lead set, or null) and "how" (how to do it). When asked about strategies, list every one by position, with its due day and how to do it in one line; say which are waiting to be accepted (accept them on Today or the position's Strategies tab) and that a done one is submitted with a note and proof on the Strategies tab.
 - Order work the desk's way: 100% positions first, then lower P number, then positions past their target, then strategies waiting to be accepted.
 - The End of day email is due by 6:00 pm; leave time for it.
 
@@ -133,7 +135,10 @@ export function cleanReply(raw: unknown, ids: ReadonlySet<string>): Reply | null
 
 /** The user turn: the desk, today's picks, the time, then what they said. Volatile, so it goes last. */
 export function userTurn(desk: DeskPosition[], today: TodayPick[], now: string, text: string): string {
-  return `Desk: ${JSON.stringify(desk)}\nToday: ${JSON.stringify(today)}\nNow (Colombo): ${now}\n\nThe TA says: ${text}`;
+  // A strategy's day in words, so the model never turns a timestamp into a date itself.
+  const day = (ms?: number | null) => (ms ? new Date(ms).toLocaleDateString("en-GB", { timeZone: "Asia/Colombo", weekday: "short", day: "numeric", month: "short" }) : null);
+  const shown = desk.map((p) => ({ ...p, strategies: p.strategies.map((x) => ({ ...x, due: day(x.due) })) }));
+  return `Desk: ${JSON.stringify(shown)}\nToday: ${JSON.stringify(today)}\nNow (Colombo): ${now}\n\nThe TA says: ${text}`;
 }
 
 /** The last few turns, trimmed, so a long chat cannot grow the bill. */

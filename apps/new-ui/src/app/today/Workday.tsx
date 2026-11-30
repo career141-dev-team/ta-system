@@ -15,7 +15,7 @@ import ChecksList from "./ChecksList";
 import { checksFor, KNOWN, progress, type Check, type CheckKey } from "./checks";
 import PillMenu, { type MenuOption } from "../openings/[id]/PillMenu";
 import { aboutTheDay, planDay, type DayPosition, type Plan } from "./plan";
-import PlanApproval from "./PlanApproval";
+import PlanApproval, { TodaysPlan } from "./PlanApproval";
 import { answer, DESK, rank, startLine, type Answer, type Desk, type Tone } from "./desk";
 import { saveRow, TAS, useRows, type Row } from "../strategy/data";
 import { petSay } from "@/lib/pet";
@@ -129,6 +129,42 @@ const minute = (cb: () => void) => {
   return () => clearInterval(t);
 };
 
+/** "My strategies": every strategy the TA Lead gave this person, today's positions
+ *  first - when it is due, how to do it (the strategy list's own words), and what is
+ *  left: accept it, do it, or submit it with a note and proof. */
+function strategyAnswer(positions: DoorDeskPosition[], picked: Record<string, WorkType>): Answer {
+  const day = (ms?: number | null) => (ms ? new Date(ms).toLocaleDateString("en-GB", { timeZone: "Asia/Colombo", weekday: "short", day: "numeric", month: "short" }) : null);
+  const todayKey = day(Date.now());
+  const order = [...positions].sort((a, b) => Number(!picked[a.id]) - Number(!picked[b.id]));
+  const rows: Answer["rows"] = order.flatMap((p) =>
+    p.strategies.map((x) => {
+      const due = day(x.due);
+      const tag = x.waiting
+        ? { text: "Accept first", tone: "warn" as const }
+        : x.done
+          ? { text: "Done - submit it", tone: "brand" as const }
+          : due === todayKey
+            ? { text: "Due today", tone: "danger" as const }
+            : { text: due ? `Due ${due}` : "No date", tone: "muted" as const };
+      return {
+        main: `${x.name} · ${p.title}`,
+        meta: x.how ?? "No how-to written for it in the strategy list. Ask your TA Lead.",
+        tag,
+        href: `/openings/demo?job=${p.id}&view=strategies`,
+      };
+    }),
+  );
+  if (!rows.length) return { say: "No strategies are on you right now. Your TA Lead gives them in the Strategy Planner." };
+  const waiting = order.reduce((n, p) => n + p.strategies.filter((x) => x.waiting).length, 0);
+  return {
+    say:
+      `You have ${rows.length} ${rows.length === 1 ? "strategy" : "strategies"}.` +
+      (waiting ? ` Accept the ${waiting === 1 ? "new one" : `${waiting} new ones`} first.` : "") +
+      " Open one to work it; when it is done, add a note and proof on the Strategies tab and submit.",
+    rows: rows.map((r, i) => ({ ...r, n: i + 1 })),
+  };
+}
+
 export default function Workday({ startedAt }: { startedAt: number | null }) {
   const root = useRef<HTMLDivElement>(null);
   const { first } = useMe();
@@ -222,6 +258,29 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const [draft, setDraft] = useState("");
   const mic = useSpeech(draft, setDraft);
   const seq = useRef(0);
+  // The talk is kept for the day (30 Nov 2026, owner: going to an opening and back
+  // started the chat again). Per workday, so per person and per day; signed in only.
+  const keep = liveDay ? `ta-ui:today-chat:${liveDay.id}` : null;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  // Read once per workday, while rendering (the day arrives from the live read).
+  if (keep && loadedKey !== keep) {
+    setLoadedKey(keep);
+    try {
+      const saved = JSON.parse(localStorage.getItem(keep) ?? "[]") as typeof chat;
+      if (Array.isArray(saved) && saved.length) setChat(saved);
+    } catch {
+      // A blocked or broken store: the chat starts empty, as before.
+    }
+  }
+  useEffect(() => {
+    if (!keep || loadedKey !== keep) return;
+    try {
+      // Only answered turns; the last 40.
+      localStorage.setItem(keep, JSON.stringify(chat.filter((m) => m.reply).slice(-40)));
+    } catch {
+      // Nothing kept; the chat still works for this visit.
+    }
+  }, [chat, keep, loadedKey]);
   const scroller = useRef<HTMLDivElement>(null);
 
   const today = positions.filter((p) => picked[p.id]);
@@ -298,7 +357,17 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const send = (text: string) => {
     const t = text.trim();
     if (!t) return;
-    const id = ++seq.current;
+    // Past the kept turns' ids, so a new turn never reuses one.
+    seq.current = Math.max(seq.current, ...chat.map((m) => m.id)) + 1;
+    const id = seq.current;
+    const strategies = desk && deskRead?.ok && /strateg/i.test(t) ? strategyAnswer(deskRead.positions, picked) : null;
+    if (strategies) {
+      // Straight from the desk, no model (30 Nov 2026, owner: the list did not come at once).
+      setChat((c) => [...c, { id, text: t, reply: strategies }]);
+      setDraft("");
+      setHint("");
+      return;
+    }
     if (desk) {
       // Signed in: Claude Haiku answers from the real desk (ui/aura:askToday). It only
       // advises; every link it gives opens the position.
@@ -565,6 +634,8 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
               {startLine(ranked.filter((r) => picked[r.d.id]))}
             </p>
             {refusal && <p className="-mt-[max(1rem,8px)] pl-[max(3.375rem,0px)] text-[max(0.8125rem,11.5px)] text-warn max-md:pl-0">{refusal}</p>}
+
+            {desk && latestPlan === undefined && <TodaysPlan />}
 
             {chat.map((m) => (
               <Fragment key={m.id}>
