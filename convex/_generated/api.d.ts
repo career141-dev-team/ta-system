@@ -252,6 +252,7 @@ import type * as ta_employersText from "../ta/employersText.js";
 import type * as ta_eodCopies from "../ta/eodCopies.js";
 import type * as ta_eodMail from "../ta/eodMail.js";
 import type * as ta_eodReminders from "../ta/eodReminders.js";
+import type * as ta_exports from "../ta/exports.js";
 import type * as ta_eyeMarked from "../ta/eyeMarked.js";
 import type * as ta_feedbacks from "../ta/feedbacks.js";
 import type * as ta_firstPost from "../ta/firstPost.js";
@@ -599,6 +600,7 @@ declare const fullApi: ApiFromModules<{
   "ta/eodCopies": typeof ta_eodCopies;
   "ta/eodMail": typeof ta_eodMail;
   "ta/eodReminders": typeof ta_eodReminders;
+  "ta/exports": typeof ta_exports;
   "ta/eyeMarked": typeof ta_eyeMarked;
   "ta/feedbacks": typeof ta_feedbacks;
   "ta/firstPost": typeof ta_firstPost;
@@ -881,6 +883,7 @@ declare const fullApi: ApiFromModules<{
   "ta/employersText": typeof ta_employersText;
   "ta/eodCopies": typeof ta_eodCopies;
   "ta/eodMail": typeof ta_eodMail;
+  "ta/exports": typeof ta_exports;
   "ta/eyeMarked": typeof ta_eyeMarked;
   "ta/feedbacks": typeof ta_feedbacks;
   "ta/firstPost": typeof ta_firstPost;

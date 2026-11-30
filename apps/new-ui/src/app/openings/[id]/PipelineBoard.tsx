@@ -14,6 +14,7 @@ import CardMenu from "./CardMenu";
 import MoveForm from "./MoveForm";
 import AddCandidate from "./AddCandidate";
 import Toast from "./Toast";
+import TickBar from "./TickBar";
 import FollowUpChat from "./FollowUpChat";
 import { STAGES, checkMove, movesFrom, type Needs } from "./pipelineRules";
 import WorkdayBlocked from "./WorkdayBlocked";
@@ -82,6 +83,8 @@ type Card = Person & {
   /** Years of experience and notice period in days, for the two filters. */
   yearsN: number;
   noticeDays: number;
+  /** The person (the card's id is the application), for the List view's ticks (PR 3). */
+  candidateId?: string;
   /** Gender, education and the raw place on file, for the shared filters (26 Nov). */
   gender?: string | null;
   qualification?: string | null;
@@ -146,6 +149,7 @@ const fromDoor = (c: DoorCard): Card => ({
   addOn: c.addOn,
   backup: c.backup,
   linkedin: c.linkedinUrl ?? undefined,
+  candidateId: c.candidateId ?? undefined,
   gender: c.gender,
   qualification: c.qualification,
   education: c.education,
@@ -1325,6 +1329,11 @@ function ListView({
 }) {
   const [stage, setStage] = useState(STAGES[0].name);
   const rows = board[stage].filter(match);
+  // Ticks live in the List view only (owner, 30 Nov 2026): on the board a tick box
+  // would fight with dragging a card. They clear when the stage changes.
+  const [ticked, setTicked] = useState<string[]>([]);
+  const flip = (id: string) => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
+  const tickedCards = rows.filter((p) => ticked.includes(p.id));
   // The owner's List design (17 Nov 2026): stages as soft rounded buttons on the left
   // behind a hairline, each candidate a rounded row with its details spread evenly.
   const pill = "shrink-0 rounded-full px-[max(0.5rem,6px)] py-0.5 text-[max(0.75rem,11px)] font-medium ";
@@ -1339,7 +1348,10 @@ function ListView({
             key={s.name}
             type="button"
             aria-pressed={stage === s.name}
-            onClick={() => setStage(s.name)}
+            onClick={() => {
+              setStage(s.name);
+              setTicked([]);
+            }}
             className={
               "flex flex-1 min-h-[max(2rem,28px)] items-center whitespace-nowrap rounded-sm border px-[max(0.875rem,11px)] text-left text-[max(1rem,13.5px)] text-ink transition-colors max-md:h-[max(2.25rem,30px)] max-md:flex-initial max-md:shrink-0 " +
               (stage === s.name ? "border-transparent bg-surface-2 font-medium" : "border-border bg-surface hover:bg-surface-2")
@@ -1354,6 +1366,22 @@ function ListView({
           under its heading. A narrower window drops Phone, then Email, from both at once;
           a phone slides the table sideways. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto pl-[max(1.5rem,14px)] [scrollbar-width:thin] max-md:pl-0">
+        {tickedCards.length > 0 && (
+          <div className="sticky left-0 mb-2 flex items-center gap-3">
+            <span className="text-small text-ink-2">{tickedCards.length} ticked</span>
+            <TickBar
+              candidateIds={tickedCards.map((p) => p.candidateId ?? p.id)}
+              from="pipeline"
+              openingId={jobFromAddress()}
+              sample={() => ({
+                title: stage,
+                columns: ["Name", "Phone", "Email", "LinkedIn", "Current designation", "Current company"],
+                rows: tickedCards.map((p) => [p.name, p.phone, p.email, p.linkedin ?? "", p.title, p.company].map((v) => (v === "Not on record" ? "" : v))),
+              })}
+              onClear={() => setTicked([])}
+            />
+          </div>
+        )}
         <div className="min-w-[56rem]">
           <div role="row" className={LIST_COLS + " sticky top-0 z-10 border-b border-border bg-surface py-[max(0.6rem,7px)] text-[max(0.8125rem,11.5px)] font-medium uppercase tracking-wide text-ink-3"}>
             <span role="columnheader">Candidate</span>
@@ -1378,6 +1406,13 @@ function ListView({
                 className={LIST_COLS + " h-[max(3.5rem,46px)] border-b border-border text-[max(0.875rem,12px)] text-ink-2 transition-colors hover:bg-surface-2/60"}
               >
                 <span className="flex min-w-0 items-center gap-[max(0.6rem,7px)]">
+                  <input
+                    type="checkbox"
+                    checked={ticked.includes(p.id)}
+                    onChange={() => flip(p.id)}
+                    aria-label={`Tick ${p.name}`}
+                    className="size-[max(1.1rem,15px)] shrink-0 cursor-pointer accent-brand"
+                  />
                   <span className="flex size-[max(2.25rem,30px)] shrink-0 items-center justify-center rounded-full bg-info-soft text-[max(0.875rem,12px)] font-semibold text-info">
                     {initials(p.name)}
                   </span>
