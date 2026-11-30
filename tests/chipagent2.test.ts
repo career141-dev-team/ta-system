@@ -86,7 +86,7 @@ console.log("nobody outside the final query is shown, whatever the model says");
     ] })] }),
   ]);
   const r = await createQueryAgent(cards, direct, "", m.call)({ turns: ["only eastern, female"] });
-  ok("India, Kandy, the man, the invented id and the repeat are all dropped", r?.candidates.map((c) => c.id).join() === "batti-f", JSON.stringify(r?.candidates));
+  ok("India, Kandy, the man, the invented id and the repeat are all dropped; the rest of the final query fills the list", r?.candidates.map((c) => c.id).join() === "batti-f,ampara-f", JSON.stringify(r?.candidates));
   ok("the count is the final query's, not the model's", r?.total === 2);
 }
 {
@@ -222,6 +222,25 @@ console.log("a short list is filled with near matches");
   const r2 = await createQueryAgent(cards, direct, "", m2.call)({ turns: ["eastern accountants, show 10"], limit: 10 });
   const last = r2?.candidates[r2.candidates.length - 1];
   ok("a near match comes last, unconfirmed, scored under 40", r2?.candidates.length === 3 && last?.id === "katt-m" && last.tier === "unconfirmed" && last.fit === 39, JSON.stringify(r2?.candidates));
+}
+
+console.log("the final query fills the list when too few are handed over (live, 30 Nov)");
+{
+  const m = scripted([() => ({ content: [tool("finish", { reply: "I found 2 women in the Eastern Province. Let me show you their details.", searched: "Eastern · female: 2", final_sql: EASTERN_F,
+    candidates: [{ id: "ampara-f", fit: 85, reason: "r" }, { id: "Nimali", fit: 80, reason: "a name, not an id" }] })] })]);
+  const r = await createQueryAgent(cards, direct, "", m.call)({ turns: ["eastern women, top 10"], limit: 10, wantGender: "female" });
+  ok("both people the final query found are shown", r?.candidates.map((c) => c.id).sort().join() === "ampara-f,batti-f", JSON.stringify(r?.candidates));
+  ok("a promise to show more is dropped from the reply", r?.reply === "I found 2 women in the Eastern Province.", r?.reply);
+}
+
+console.log("a question about one person shows only that person (owner 30 Nov)");
+{
+  const m = scripted([() => ({ content: [tool("finish", { reply: "Nimali Perera, Accountant\n- Place: Batticaloa", searched: "Nimali Perera", final_sql: EASTERN_F, about: "batti-f",
+    candidates: [{ id: "batti-f", fit: 90, reason: "r" }, { id: "ampara-f", fit: 80, reason: "r" }] })] })]);
+  const keep = { searched: "Eastern", sql: EASTERN_F };
+  const r = await createQueryAgent(cards, direct, "", m.call)({ turns: ["eastern women", "Nimali Perera experience?"], currentIds: ["batti-f", "ampara-f"], last: keep });
+  ok("only the person asked about", r?.candidates.map((c) => c.id).join() === "batti-f", JSON.stringify(r?.candidates));
+  ok("the search before is kept for the next message", r?.last?.sql === EASTERN_F);
 }
 
 console.log("the chat: what it searched, and the search before");
