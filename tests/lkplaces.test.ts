@@ -102,6 +102,12 @@ ok("the browser's list = the backend's", json.rows.split("\n").length === all.le
     ["London, UK", "abroad"],
     ["", "none"],
     ["asdfgh qwerty", "none"],
+    // Unread in the 30 Nov dry run.
+    ["Col-04", "town"],
+    ["Gothatuwa", "town", "Kolonnawa"],
+    ["werahera, boralasgamuwa 10290 sri lanka", "town"],
+    ["Dhaka -1212", "abroad"],
+    ["Delhi-110006", "abroad"],
   ];
   console.log("candidate places from text");
   for (const [s, precision, name] of c) {
