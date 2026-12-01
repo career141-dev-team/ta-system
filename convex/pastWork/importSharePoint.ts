@@ -47,6 +47,9 @@ const saveRef = makeFunctionReference<"mutation">("pastWork/importSharePoint:sav
 /** ponytail: sheets and people per file are capped; the old lists run to about 100 rows. */
 const MAX_SHEETS = 6;
 const MAX_PEOPLE = 1500;
+/** The release pipeline stops waiting for a function after 5 minutes (the first
+ *  practice run, 1 Dec), so a run stops early and answers with `next`. */
+const RUN_BUDGET_MS = 3.5 * 60_000;
 
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()), limit: v.optional(v.number()), start: v.optional(v.number()) },
@@ -76,8 +79,7 @@ export const run = internalAction({
     const totals = { lists: 0, people: 0, withLink: 0, withPhone: 0, ok: 0, check: 0, noPeople: 0, failed: 0 };
     const why: Record<string, number> = {};
     let next = args.start ?? 0;
-    for (; next < files.length && totals.lists < limit && Date.now() - started < 8 * 60_000; next++) {
-      const file = files[next];
+    const readOne = async (file: (typeof files)[number]) => {
       try {
         const book = await get(`${drive}/items/${file.id}/workbook/worksheets`);
         const sheets: Sheet[] = [];
@@ -86,22 +88,28 @@ export const run = internalAction({
         }
         const read = readPastList(file.name, sheets);
         // A spreadsheet with nobody in it is not an L list (a count sheet, a plan).
-        if (!read.people.length) { totals.noPeople++; continue; }
+        if (!read.people.length) { totals.noPeople++; return; }
         const people = read.people.slice(0, MAX_PEOPLE);
+        if (!dryRun) {
+          const { client, position, year, status } = read;
+          await ctx.runMutation(saveRef, { list: { sourceId: file.id, path: file.path, fileName: file.name, client, position, year, status, why: read.why }, people });
+        }
         totals.lists++;
         totals.people += people.length;
         totals.withLink += people.filter((p) => p.url).length;
         totals.withPhone += people.filter((p) => p.phone).length;
         totals[read.status]++;
         for (const reason of read.why) why[reason] = (why[reason] ?? 0) + 1;
-        if (!dryRun) {
-          const { client, position, year, status } = read;
-          await ctx.runMutation(saveRef, { list: { sourceId: file.id, path: file.path, fileName: file.name, client, position, year, status, why: read.why }, people });
-        }
       } catch {
         // Counted, not logged: the error text can carry a file name.
         totals.failed++;
       }
+    };
+    // Four at a time, never more than the lists still wanted.
+    while (next < files.length && totals.lists < limit && Date.now() - started < RUN_BUDGET_MS) {
+      const batch = files.slice(next, next + Math.min(4, limit - totals.lists));
+      await Promise.all(batch.map(readOne));
+      next += batch.length;
     }
     return { dryRun, spreadsheets: files.length, start: args.start ?? 0, next: next < files.length ? next : null, ...totals, why };
   },
