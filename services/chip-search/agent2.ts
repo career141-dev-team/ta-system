@@ -313,7 +313,9 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
         // 30 Nov 2026, live on DeepSeek: the final query found 3 women and the reply said 3, but only one valid id
         // was handed over, so one row showed. Whoever the final query found fills the list up to the number asked
         // (all of them, up to 60, when nobody was handed over).
-        const fillTo = picked.length || input.limit ? Math.min(ALL_MAX, Math.max(input.limit ?? 0, NEAR_FILL)) : SHOWN_MAX;
+        // Everyone the final query found shows, up to 60, when no number was asked (1 Dec 2026, live: 55 civil
+        // engineers found, 28 shown - the list stopped at the model's own pick).
+        const fillTo = input.limit ? Math.min(ALL_MAX, Math.max(input.limit, NEAR_FILL)) : SHOWN_MAX;
         if (picked.length < fillTo) {
           const add = (id: string, fit: number) => {
             if (picked.length < fillTo && byId.has(id) && !dedup.has(id) && genderOk(id)) { dedup.add(id); picked.push({ id, tier: "confirmed", fit, reason: "", gender: gWord(genders[id] ?? byId.get(id)?.gender) }); }
