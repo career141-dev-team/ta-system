@@ -129,6 +129,19 @@ const minute = (cb: () => void) => {
   return () => clearInterval(t);
 };
 
+/** A question, not a change to the plan: it goes to AURA's chat even after the plan is approved. */
+const QUESTION = /\?\s*$|^(what|which|who|how|why|when|where|show|list|tell me|do i|did i|is|are|can you explain)|strateg/i;
+
+/** An earlier plan as the model wrote it: 24-hour start, length, the step. */
+function planJson(p: Plan): string {
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  return JSON.stringify({
+    kind: "plan",
+    headline: p.headline,
+    steps: p.steps.map((s) => ({ at: Number.isFinite(s.minutes) ? hhmm(s.minutes) : s.at, ...(s.length ? { minutes: s.length } : {}), what: s.what })),
+  });
+}
+
 /** "My strategies": every strategy the TA Lead gave this person, today's positions
  *  first - when it is due, how to do it (the strategy list's own words), and what is
  *  left: accept it, do it, or submit it with a note and proof. */
@@ -184,6 +197,11 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const deskRead = useDoorQuery(door.desk, desk ? {} : "skip") as { ok: true; positions: DoorDeskPosition[] } | { ok: false; message: string } | undefined;
   const real = new Map((deskRead?.ok ? deskRead.positions : []).map((d) => [d.id, d]));
   const ask = useDoorAction(door.askToday);
+  // Today's saved plan, and the step that changes it (30 Nov 2026, owner: after approving,
+  // "add the mid day email at 12:00pm" went to the planner that writes a new plan and failed).
+  const planRead = useDoorQuery(door.planToday, desk ? {} : "skip") as { ok: true; plan: { state: string } | null } | { ok: false } | undefined;
+  const approved = !!planRead?.ok && planRead.plan?.state === "approved";
+  const changePlan = useDoorAction(door.planChange);
   const answered = (run: Promise<unknown>, ok?: () => void) =>
     void (run as Promise<DoorDone | undefined>).then((d) => (d && !d.ok ? setRefusal(d.message) : (setRefusal(""), ok?.())));
   const part = useSyncExternalStore(
@@ -368,17 +386,37 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
       setHint("");
       return;
     }
+    if (desk && approved && !QUESTION.test(t)) {
+      // The plan is approved: a change goes to the step that edits it (ui/planTalk:change),
+      // which keeps the rest of the plan and saves; the plan card above follows by itself.
+      setChat((c) => [...c, { id, text: t }]);
+      setDraft("");
+      setHint("");
+      const said = /^plan my day$/i.test(t)
+        ? Promise.resolve<Answer>({ say: "Today's plan is approved and shown above. Tell me what to change, like “move the Midday email to 12:00” or “I need 15 more minutes”." })
+        : (changePlan({ text: t }) as Promise<{ ok: boolean; message: string; ask?: boolean; options?: string[] } | undefined>)
+            .then((a): Answer => (a ? { say: a.message, ...(a.ask && a.options?.length ? { chips: a.options } : {}) } : { say: "AURA is not connected on this preview." }))
+            .catch((): Answer => ({ say: "AURA could not change the plan just now. Try again." }));
+      void said.then((reply) => setChat((c) => c.map((m) => (m.id === id ? { ...m, reply } : m))));
+      return;
+    }
     if (desk) {
       // Signed in: Claude Haiku answers from the real desk (ui/aura:askToday). It only
-      // advises; every link it gives opens the position.
+      // advises; every link it gives opens the position. An earlier plan goes back as the
+      // JSON it came in, with 24-hour times, so a change edits it instead of starting over.
       const history = chat.flatMap((m) => [
         { role: "user" as const, text: m.text },
-        ...(m.reply && m.reply !== "na" ? [{ role: "assistant" as const, text: "steps" in m.reply ? `${m.reply.headline} ${m.reply.steps.map((s) => `${s.at} ${s.what}`).join("; ")}` : m.reply.say }] : []),
+        ...(m.reply && m.reply !== "na" ? [{ role: "assistant" as const, text: "steps" in m.reply ? planJson(m.reply) : m.reply.say }] : []),
       ]);
       setChat((c) => [...c, { id, text: t }]);
       setDraft("");
       setHint("");
-      const today = Object.entries(picked).map(([jobId, workType]) => ({ jobId, workType }));
+      // With what is still open on each, so AURA plans around today's checks (30 Nov 2026).
+      const today = Object.entries(picked).map(([jobId, workType]) => ({
+        jobId,
+        workType,
+        open: checksOf(jobId).filter((c) => !c.done && !c.excuse).map((c) => `${c.label}: ${c.todo} (on ${c.view})`),
+      }));
       const title = (where?: string) => (where ? real.get(where)?.title : undefined);
       const href = (where?: string) => (where ? `/openings/demo?job=${where}` : undefined);
       void (ask({ text: t, history, today }) as Promise<{ ok: true; reply: AuraReply } | { ok: false; message: string } | undefined>)

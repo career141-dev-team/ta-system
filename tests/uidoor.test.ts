@@ -391,6 +391,13 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   eq("talk: time words", [timeOf("move it to 2:30"), timeOf("at 14:30"), timeOf("by 4pm"), timeOf("till 10 pm")], [870, 870, 960, 1320]);
   eq("talk: minutes words", [minutesOf("another 15 minutes"), minutesOf("half an hour"), minutesOf("1.5 hours")], [15, 30, 90]);
   eq("talk: 'another 15 minutes' extends the task in hand", readChange("I need another 15 minutes to complete this task.", day, now), { change: { op: "extend", key: "t1", minutes: 15 } });
+  // 30 Nov 2026 (owner): naming the Midday or End of day email with a time moves the plan's own one.
+  const withEmails = [...day.slice(0, 2), { ...day[2], kind: "midday_email" }, { key: "eod", title: "Send the end-of-day email", startMin: 990, minutes: 30, state: "planned" as const, kind: "eod_email" }];
+  eq("talk: 'add the mid day email at 12:00pm' moves the Midday", readChange("add the mid day email at 12:00pm", withEmails, now), { change: { op: "move", key: "t3", atMin: 720 } });
+  eq("talk: 'put the EOD at 5:30' moves the EOD", readChange("put the EOD at 5:30", withEmails, now), { change: { op: "move", key: "eod", atMin: 1050 } });
+  eq("talk: a plain add still adds", (readChange("add review the JD at 4:30", withEmails, now) as { change: { op: string } }).change.op, "add");
+  const { userTurn } = await import("../convex/ui/auraRules");
+  eq("today chat: AURA is sent each position's open checks", userTurn([], [{ jobId: "j1", workType: "100%", open: ["Job description reviewed: Read the approved JD (on Job Description)"] }], "Mon 9:00", "plan my day").includes("Job description reviewed"), true);
   eq("talk: 'move this task to 2:30 PM'", readChange("Move this task to 2:30 PM.", day, now), { change: { op: "move", key: "t1", atMin: 870 } });
   eq("talk: 'I will complete this task by 4:00 PM'", readChange("I will complete this task by 4:00 PM.", day, now), { change: { op: "set_end", key: "t1", atMin: 960 } });
   eq("talk: 'stop reminding me ... 30 minutes'", readChange("Stop reminding me about this task for the next 30 minutes.", day, now), { change: { op: "snooze", key: "t1", minutes: 30 } });

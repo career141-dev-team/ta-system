@@ -30,7 +30,9 @@ export const askToday = action({
   args: {
     text: v.string(),
     history: v.array(v.object({ role: v.union(v.literal("user"), v.literal("assistant")), text: v.string() })),
-    today: v.array(v.object({ jobId: v.string(), workType: v.string() })),
+    // open: the position's checks still to finish today, as the rail shows them (30 Nov 2026,
+    // owner: the plan was too thin - AURA never saw the checks). Advice only; nothing is saved.
+    today: v.array(v.object({ jobId: v.string(), workType: v.string(), open: v.optional(v.array(v.string())) })),
   },
   handler: async (ctx, args): Promise<Answer> => {
     const text = args.text.trim().slice(0, 1000);
@@ -47,7 +49,10 @@ export const askToday = action({
     if (spent >= AI_DAY_LIMIT_USD) return refused("AURA has used today's AI allowance for the desk. It is back tomorrow.");
 
     const ids = new Set(desk.positions.map((p) => p.id));
-    const today = args.today.filter((t) => ids.has(t.jobId)).slice(0, 10);
+    const today = args.today
+      .filter((t) => ids.has(t.jobId))
+      .slice(0, 10)
+      .map((t) => ({ jobId: t.jobId, workType: t.workType, ...(t.open?.length ? { open: t.open.slice(0, 10).map((o) => o.slice(0, 200)) } : {}) }));
     const history = trimHistory(args.history);
     while (history[0]?.role === "assistant") history.shift();
     const clock = new Date(now).toLocaleString("en-GB", { timeZone: "Asia/Colombo", weekday: "short", hour: "numeric", minute: "2-digit" });

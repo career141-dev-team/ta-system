@@ -12,13 +12,19 @@ import Notch from "../openings/[id]/Notch";
 // Shown over everything (fixed), so the top bar never sits above it - both when a signed-out
 // visitor opens any address (src/lib/backend.tsx) and on /signin.
 
-type Step = "in" | "forgot" | "reset";
+type Step = "in" | "forgot" | "reset" | "verify";
 
 const WORDS: Record<Step, [string, string]> = {
   in: ["Welcome back", "Sign in to your talent acquisition desk."],
   forgot: ["Reset password", "We will email you a code to set a new one."],
   reset: ["Enter the code", "We emailed you a code. Enter it and choose a new password."],
+  verify: ["Check your email", "This browser is new to us. Enter the code we just emailed you."],
 };
+
+/** Clerk's answers that mean "the password was right, now the emailed code" (30 Nov 2026): the
+ *  TA System has new-device checks on, so the first sign-in on any browser asks for a code.
+ *  Newer Clerk scripts name it needs_client_trust; older ones needs_second_factor. */
+const NEEDS_CODE = new Set(["needs_second_factor", "needs_client_trust"]);
 
 const ICON = "size-[max(1rem,14px)] shrink-0 text-ink-3";
 const SVG = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
@@ -71,6 +77,8 @@ export default function LoginScreen() {
   const [code, setCode] = useState("");
   const [show, setShow] = useState(false);
   const keep = useRef<HTMLInputElement>(null);
+  // Read when the password is sent: the switch is off screen during the code step.
+  const keepOn = useRef(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -97,6 +105,15 @@ export default function LoginScreen() {
     setStep(s);
   };
 
+  // The keep-me-signed-in choice is saved once the session is made, whichever step made it.
+  async function finish(session: string | null) {
+    try {
+      localStorage.setItem("ta-ui:keep", keepOn.current ? "1" : "0");
+      sessionStorage.setItem("ta-ui:here", "1");
+    } catch {}
+    await setActive!({ session });
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
@@ -106,14 +123,21 @@ export default function LoginScreen() {
     setMsg(null);
     try {
       if (step === "in") {
+        keepOn.current = keep.current?.checked !== false;
         const r = await signIn.create({ identifier: email.trim(), password });
-        if (r.status === "complete") {
-          try {
-            localStorage.setItem("ta-ui:keep", keep.current?.checked === false ? "0" : "1");
-            sessionStorage.setItem("ta-ui:here", "1");
-          } catch {}
-          await setActive({ session: r.createdSessionId });
-        } else setMsg({ bad: true, text: "This account needs one more step. Sign in on AURA first." });
+        const status = r.status as string;
+        if (status === "complete") await finish(r.createdSessionId);
+        else if (NEEDS_CODE.has(status) && (r.supportedSecondFactors ?? []).some((f) => f.strategy === "email_code")) {
+          await signIn.prepareSecondFactor({ strategy: "email_code" });
+          setCode("");
+          go("verify");
+        } else if (status === "needs_new_password")
+          setMsg({ bad: true, text: "This password has to change. Press Forgot password? to set a new one." });
+        else setMsg({ bad: true, text: "This account needs one more step. Sign in on AURA first." });
+      } else if (step === "verify") {
+        const r = await signIn.attemptSecondFactor({ strategy: "email_code", code: code.trim() });
+        if (r.status === "complete") await finish(r.createdSessionId);
+        else setMsg({ bad: true, text: "Could not finish. Try the code again." });
       } else if (step === "forgot") {
         await signIn.create({ strategy: "reset_password_email_code", identifier: email.trim() });
         setCode("");
@@ -177,12 +201,12 @@ export default function LoginScreen() {
             <p className="mt-1.5 text-center text-h3 font-normal text-ink-2">{sub}</p>
 
             <form onSubmit={submit} className="relative mt-[max(2.5rem,18px)] flex flex-col gap-3">
-              {step !== "reset" ? (
+              {step !== "reset" && step !== "verify" ? (
                 <Field icon={<MailIcon />} type="email" name="email" autoComplete="email" placeholder="Work email" required value={email} onChange={(e) => setEmail(e.target.value)} />
               ) : (
                 <Field icon={<KeyIcon />} type="text" name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="Code from the email" required value={code} onChange={(e) => setCode(e.target.value)} />
               )}
-              {step !== "forgot" && (
+              {step !== "forgot" && step !== "verify" && (
                 <Field
                   icon={<LockIcon />}
                   end={eye}
@@ -221,7 +245,7 @@ export default function LoginScreen() {
                   disabled={busy}
                   className="flex h-[max(3.75rem,48px)] w-full items-center justify-between rounded-full bg-ink pl-[max(1.75rem,20px)] pr-2 text-h3 font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.22)] hover:bg-black disabled:opacity-70"
                 >
-                  {busy ? "Please wait…" : step === "in" ? "Sign in" : step === "forgot" ? "Send code" : "Reset password"}
+                  {busy ? "Please wait…" : step === "in" ? "Sign in" : step === "forgot" ? "Send code" : step === "verify" ? "Verify" : "Reset password"}
                   <span className="flex size-[max(2.75rem,36px)] items-center justify-center rounded-full bg-white text-ink">
                     {busy ? (
                       <span className="size-5 animate-spin rounded-full border-2 border-ink/20 border-t-ink" />
