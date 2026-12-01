@@ -294,6 +294,16 @@ console.log("every list shows at least 20 (owner 30 Nov)");
   ok("never the other gender", c.every((x) => x.gender === "female"));
 }
 
+console.log("no number asked: everyone the final query found shows, up to 60 (live 1 Dec: 55 found, 28 shown)");
+{
+  const many = Array.from({ length: 70 }, (_, i) => person(`s${i}`, "Colombo"));
+  const sdb = buildTable(many);
+  const sq: Query = async (sql, max) => runQuery(sdb, sql, max);
+  const m = scripted([() => ({ content: [tool("finish", { reply: "Found them.", searched: "x", final_sql: "select id from people where cast(substr(id, 2) as integer) < 55", candidates: [{ id: "s0", fit: 90, reason: "r" }] })] })]);
+  const r = await createQueryAgent(many, sq, "", m.call)({ turns: ["accountants"] });
+  ok("all 55 shown", r?.candidates.length === 55 && r.candidates.every((c) => c.tier === "confirmed"), String(r?.candidates.length));
+}
+
 console.log("a place asked is never topped up from other towns (owner 1 Dec)");
 {
   const many = Array.from({ length: 30 }, (_, i) => person(`p${i}`, i < 3 ? "Colombo" : "Kandy"));
