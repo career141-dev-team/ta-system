@@ -102,7 +102,7 @@ Table cv_text (person_id, body): each person's CV as text, with contact details 
   Join it to the other tables on person_id = people.id. A CV that does not mention something is not proof the person lacks it: say "not mentioned" rather than "no".`;
 
 /** Builds the read-only table from the cards. Merged duplicates and people whose CV file is lost are left out. */
-export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iterable<{ id: string; t?: string; n?: string; e?: boolean; p?: boolean; g?: string }>, opts: { cvText?: boolean } = {}): DatabaseSync {
+export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iterable<{ id: string; t?: string; n?: string; e?: boolean; p?: boolean; g?: string; k?: string }>, opts: { cvText?: boolean } = {}): DatabaseSync {
   const db = new DatabaseSync(file);
   // A throwaway copy rebuilt from the cards on every load: no journal, no waiting for the disk.
   db.exec("pragma journal_mode = off");
@@ -161,6 +161,9 @@ export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iter
     // (1 Dec 2026, live: "Koswatta, Battharamulla" on screen, "no town on file" from the AI). Code only.
     const placed = db.prepare("update people set town = ?, district = ?, province = ?, country = 'Sri Lanka', country_code = 'LK' where id = ?");
     const put = withText ? db.prepare("insert into cv_text (person_id, body) values (?, ?)") : null;
+    // Where each CV's full text sits in Cloudflare (the bridge, 1 Dec 2026). Not in SCHEMA: the agent never queries it.
+    db.exec("create table cv_keys (person_id text primary key, key text)");
+    const keyOf = db.prepare("insert or replace into cv_keys values (?, ?)");
     db.exec("begin");
     for (const r of extra) {
       const row = r?.id ? (known.get(r.id) as { town: string | null } | undefined) : undefined;
@@ -174,6 +177,7 @@ export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iter
       if (typeof r.e === "boolean") contact.run(r.e ? 1 : 0, r.p === true ? 1 : 0, r.id);
       if (r.g === "f" || r.g === "m") byName.run(r.g === "f" ? "female" : "male", r.id);
       if (put && r.t) put.run(r.id, r.t);
+      if (typeof r.k === "string" && r.k) keyOf.run(r.id, r.k);
     }
     db.exec("commit");
     // People a recruiter cannot reach - no name, no email, no phone (the Aug-Sep import, ~29%) - are never
@@ -183,6 +187,7 @@ export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iter
     db.exec("delete from people where name is null and has_email = 0 and has_phone = 0");
     for (const t of ["jobs", "job_company_types", "qualifications", "skills", "languages"]) db.exec(`delete from ${t} where person_id not in (select id from people)`);
     if (withText) db.exec("delete from cv_text where person_id not in (select id from people)");
+    db.exec("delete from cv_keys where person_id not in (select id from people)");
     db.exec("commit");
   }
   db.exec("pragma query_only = on");
