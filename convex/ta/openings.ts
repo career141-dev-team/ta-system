@@ -24,6 +24,7 @@ import { invalidateJdReviews, recordJdReview } from "../lib/workdayChecks";
 import { isGone } from "../../src/lib/bin";
 import { masterSheetStatusFields } from "../../src/lib/masterSheet";
 import { validateWorkLocations } from "../../src/lib/workLocations";
+import { localNationalities } from "../../src/lib/intakeOptions";
 import { raiseOpsEvent } from "../lib/opsEvents";
 
 
@@ -452,7 +453,11 @@ export const create = internalMutation({
       positionStatus: "active",
       jdStatus: "pending_ta_approval",
       targetGender: args.targetGender ?? null,
-      targetNationalities: args.hiringFor ? [args.hiringFor] : [],
+      // "local" is the form's word for the job country's own nationals; stored as
+      // written it matched nobody's nationality.
+      targetNationalities: args.hiringFor === "local"
+        ? localNationalities(args.country || "Sri Lanka")
+        : args.hiringFor ? [args.hiringFor] : [],
       priorityTier: tier,
       workLocations: locations,
       taLocations: locations?.filter(l => !l.archived).map(l => l.name),

@@ -12,6 +12,7 @@ import { useLiftMenu } from "./[id]/liftMenu";
 import { RADII, radiusSaid, usePlaces, type LkPlace } from "@/lib/places";
 import type { PlaceIndex } from "@/lib/lkPlacesCore";
 import { CITIES, CLIENTS, EMPTY, TARGET_WORDS, TEAM, readBrief, type Loc, type Opening, type Priority, type Read } from "./data";
+import { COUNTRIES, countryOf, HOME } from "./createRules";
 
 // New opening (owner's design, 14 Nov 2026): first the words - paste a JD, drop a
 // file, record or type a brief - and "Read it"; then "Here's what I understood" with
@@ -154,7 +155,9 @@ export default function NewOpening({
   const places = usePlaces();
   const mainTowns = places ? places.all.filter((p) => p.main).map((p) => p.name) : undefined;
   // Worked out while drawing, so what is shown, asked and saved is always the same.
-  const R: Read = !places
+  // A city is asked for Sri Lanka only.
+  const abroad = r.country !== HOME;
+  const R: Read = !places || abroad
     ? r
     : {
         ...r,
@@ -232,7 +235,7 @@ export default function NewOpening({
         { label: "Pick another", go: () => set({ client: "", clientKnown: false }) },
       ],
     });
-  const unclear = places ? R.locations.find((l) => l.lat === undefined && !l.free) : undefined;
+  const unclear = places && !abroad ? R.locations.find((l) => l.lat === undefined && !l.free) : undefined;
   const which = unclear && places ? places.resolvePlace(unclear.city) : null;
   const putPlace = (city: string, p: LkPlace | null) =>
     set({
@@ -255,7 +258,7 @@ export default function NewOpening({
         { label: "Keep it as written", go: () => putPlace(unclear.city, null) },
       ],
     });
-  if (!r.locations.length && !done.includes("where"))
+  if (!abroad && !r.locations.length && !done.includes("where"))
     asks.push({
       key: "where",
       say: "Where is the job?",
@@ -453,7 +456,16 @@ export default function NewOpening({
                   )}
                 </Field>
                 <Field label="Where · how many" ai={r.read.includes("where")}>
-                  <Places locs={R.locations} onChange={(locations) => set({ locations })} places={places} />
+                  <CountryBox
+                    value={r.country}
+                    // Cities are asked for Sri Lanka only: leaving it keeps just the number of people.
+                    onPick={(country) => set({ country, headcount: heads(r), locations: [] })}
+                  />
+                  {abroad ? (
+                    <Heads n={heads(r)} country={r.country} onChange={(headcount) => set({ headcount, locations: [] })} />
+                  ) : (
+                    <Places locs={R.locations} onChange={(locations) => set({ locations })} places={places} />
+                  )}
                 </Field>
                 <Field label="Priority" ai={r.read.includes("priority")}>
                   <div role="radiogroup" aria-label="Priority" className="mt-1 flex flex-wrap gap-1.5">
@@ -642,7 +654,10 @@ export default function NewOpening({
   );
 }
 
-const INPUT = "w-full bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-ink-3";
+/** How many people: the cities added up, or the number waiting for a city. */
+const heads = (x: Read) => (x.locations.length ? Math.min(50, x.locations.reduce((n, l) => n + l.people, 0)) : x.headcount);
+
+const INPUT ="w-full bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-ink-3";
 // The browser sizes the open list to the box: without a floor, "Any" opens a sliver.
 const SELECT = "min-w-[max(9rem,120px)] cursor-pointer appearance-none bg-transparent outline-none hover:text-brand";
 
@@ -1107,7 +1122,7 @@ function AuraAsks({ q, more }: { q: Ask; more: number }) {
  *  place in Sri Lanka with its district (owner 29 Nov 2026: minimal - nothing more). */
 function Places({ locs, onChange, places }: { locs: Loc[]; onChange: (l: Loc[]) => void; places: PlaceIndex | null }) {
   const put = (i: number, people: number) => onChange(locs.map((l, j) => (j === i ? { ...l, people: Math.min(50, Math.max(1, people)) } : l)));
-  const step = "flex size-6 items-center justify-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink disabled:opacity-30";
+  const step = STEP;
   return (
     <div className="relative mt-1 flex flex-wrap items-center gap-2">
       {locs.map((l, i) => (
@@ -1142,6 +1157,93 @@ function Places({ locs, onChange, places }: { locs: Loc[]; onChange: (l: Loc[]) 
       {!locs.length && <span className="text-body font-medium text-ink-3">Sri Lanka — no city yet</span>}
       {locs.length < 50 && <AddCity places={places} taken={locs} onAdd={(l) => onChange([...locs, l])} />}
       {locs.length > 1 && <span className="w-full text-caption text-ink-3">{locs.reduce((n, l) => n + l.people, 0)} people in all</span>}
+    </div>
+  );
+}
+
+const STEP = "flex size-6 items-center justify-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink disabled:opacity-30";
+
+/** Type to find a country, in the town list's look (1 Dec 2026: the browser's own list
+ *  looked foreign). Open, the box is empty so every country shows; names that start
+ *  with the words come first. Leaving without a listed name keeps the old one. */
+function CountryBox({ value, onPick }: { value: string; onPick: (country: string) => void }) {
+  // null = closed.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [hi, setHi] = useState(0);
+  const open = typed !== null;
+  const t = (typed ?? "").trim().toLowerCase();
+  const found = COUNTRIES.filter((c) => c.toLowerCase().includes(t));
+  const list = t ? [...found.filter((c) => c.toLowerCase().startsWith(t)), ...found.filter((c) => !c.toLowerCase().startsWith(t))] : found;
+  const show = () => (setTyped(""), setHi(0));
+  const pick = (c: string | null | undefined) => {
+    if (c && c !== value) onPick(c);
+    setTyped(null);
+  };
+  return (
+    <div className="relative mt-1">
+      <input
+        value={typed ?? value}
+        onFocus={show}
+        // Picking leaves the focus here: a click opens the list again.
+        onClick={() => !open && show()}
+        onBlur={() => pick(countryOf(typed ?? ""))}
+        onChange={(e) => (setTyped(e.target.value), setHi(0))}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            if (!open) show();
+            else if (list.length) setHi((h) => (h + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
+          } else if (e.key === "Enter" && open) {
+            e.preventDefault();
+            pick(list[hi]);
+          } else if (e.key === "Escape" && open) {
+            e.preventDefault();
+            setTyped(null);
+          }
+        }}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="country-list"
+        aria-label="Country"
+        placeholder={`${value} — type to change`}
+        autoComplete="off"
+        className={INPUT}
+      />
+      {open && (
+        <ul id="country-list" role="listbox" className="absolute left-0 top-full z-20 mt-1.5 max-h-[max(16rem,200px)] w-[max(24rem,320px)] max-w-full overflow-y-auto rounded-md border border-border bg-surface p-1.5 shadow-float">
+          {list.map((c, i) => (
+            <li
+              key={c}
+              ref={i === hi ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+              role="option"
+              aria-selected={i === hi}
+              // Picked before the box loses focus, so the click is not lost.
+              onMouseDown={(e) => (e.preventDefault(), pick(c))}
+              onMouseEnter={() => setHi(i)}
+              className={"cursor-pointer rounded-sm px-3 py-2 text-small text-ink " + (i === hi ? "bg-surface-2" : "")}
+            >
+              {c}
+            </li>
+          ))}
+          {!list.length && <li className="px-3 py-2 text-small text-ink-3">No country by that name</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** A job abroad asks no city: only how many people. */
+function Heads({ n, country, onChange }: { n: number; country: string; onChange: (n: number) => void }) {
+  return (
+    <div className="mt-1 flex items-center gap-1 text-small font-medium text-ink-2">
+      <button type="button" onClick={() => onChange(n - 1)} disabled={n <= 1} aria-label={`One fewer in ${country}`} className={STEP}>
+        −
+      </button>
+      <span className="min-w-4 text-center text-ink">{n}</span>
+      <button type="button" onClick={() => onChange(n + 1)} disabled={n >= 50} aria-label={`One more in ${country}`} className={STEP}>
+        +
+      </button>
+      <span className="ml-1">{n === 1 ? "person" : "people"}</span>
     </div>
   );
 }

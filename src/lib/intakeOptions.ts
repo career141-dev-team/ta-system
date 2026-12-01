@@ -21,3 +21,7 @@ const LOCAL: Record<string, string> = {
   Singapore: "Singaporean", Malaysia: "Malaysian", Vietnam: "Vietnamese",
 };
 export const localNationality = (c: string) => LOCAL[c] ?? c;
+
+/** The nationality restriction of a local hire; none where there is no word for it
+ *  (the country's name would match no candidate's nationality). */
+export const localNationalities = (c: string): string[] => (LOCAL[c] ? [LOCAL[c]] : []);

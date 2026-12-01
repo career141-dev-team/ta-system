@@ -251,6 +251,7 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - Owner flags (do not decide alone): anything that changes what users see on `/openings`, Overview, status labels, dashboard wording, or what candidates receive (JD prompts feed adverts; snippets); status/automation effects; access rules; Bin retention. Never touch the live server/backend without the owner's explicit go-ahead in conversation.
 
 ## History
+- 2026-12-01 Jobs abroad from the new UI: the New opening sheet has a Country box (default Sri Lanka). "Hiring for" keeps Any nationality / Local / Expat. The country box is typed to search every country. A city is asked for Sri Lanka only; abroad the sheet asks just how many people, saved as one work location named after the country. Repeated Sri Lankan cities are merged. `createFields` sends `hiringFor` "local" (Local) or "" (Any nationality / Expat = no restriction). `ta/openings:create` now stores "local" as the job country's nationality (`localNationalities`, `src/lib/intakeOptions.ts`; no restriction for a country with no word there) instead of the word "local"; openings made earlier keep what they have.
 - 2026-11-29 Confidential from the new UI: `ui/opening:setConfidential({openingId, on})` writes `isConfidential` through `ta/requirements:save` (the old Job details panel's write; opening.manage, desk-wide for leads). The opening page shows a Confidential switch to desk-wide roles; a TA sees the badge only. The New opening sheet already sends `isConfidential` on create.
 - 23 Nov 2026 (load-reduction): `ta/openings:list` with no `status` walks `by_createdAt` newest-first and stops at `limit` (skipping gone/binned rows) instead of collecting every job; same rows, same order. `openings/[id]/layout.tsx` runs `learnFromPicks` and `ta/dailyEmails:list` together. Single-opening writes (`afterBackendWrite`, pipeline moves, follow-ups, CV upload) call `staleOpening(openingId)` instead of `resetStore()`; opening create/delete/restore, Bin and JD writes still `resetStore()`.
 - 2026-11-20 Several placements on one opening: the target is the opening's vacancies (`headcount`, the active work locations added up); the count is the candidates in Placed (`convex/lib/placementCount.ts`). A move INTO Placed fills an Active opening when the last place is taken; a move OUT of Placed reopens a Placed one; raising or lowering the target does either (`ui/placements:setTarget`, never below the count). A hand-set Placed or On hold is never overruled by a placement elsewhere. The lead is belled. `settleFill` runs inside `executeStageTransition` and never throws.
@@ -273,9 +274,9 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - 2026-11-29 New opening knows every place in Sri Lanka (radius step 2): a city found in the list (`apps/new-ui/src/lib/places.ts` over `public/lk-places.json`, the backend's `lkPlacesCore.ts` copied by `scripts/build-lk-places.ts --copy`) shows "· 15 km" in its pill (a small menu: 5-50 km / Anywhere, a line naming the towns covered); "+ Add a city" lists places with their district; AURA asks only for a shared or unknown name; "within 20 km" in the brief or a correction sets it. Saved as `workLocations[].lat/lng/radiusKm` through `createFields`. Nothing reads the distance yet (steps 3-4).
 
 <!-- skill-meta
-verified-commit: 1489d579
-verified-hash: e70ed99668266672fdeeb77d1aa5b34204e49203
-verified-date: 2026-11-30
+verified-commit: 15ad4120
+verified-hash: 557543efa9135bad19584558e14ba793aaf3262a
+verified-date: 2026-12-01
 sources:
   convex/ta/openings.ts
   convex/ta/openingAccess.ts
