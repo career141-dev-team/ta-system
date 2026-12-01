@@ -125,6 +125,7 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/plan:close",
   "ui/plan:snooze",
   "ui/planTalk:change",
+  "ui/opening:saveRequirements",
   "ui/day:refreshChecks",
   "ui/day:start",
   "ui/day:addPosition",

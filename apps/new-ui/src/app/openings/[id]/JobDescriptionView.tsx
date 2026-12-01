@@ -12,6 +12,7 @@ import { useMe } from "@/lib/role";
 import { candidateCall, door, jobFromAddress, useDoorMutation, useDoorQuery, useLive, type Answer } from "@/lib/backend";
 import { jdCall, useJdChat } from "./jdChatLive";
 import { matchChips, parseJd, type Requirements } from "./jdLive";
+import MatchCriteria from "./MatchCriteria";
 import { ViewSkeleton } from "@/app/Skeleton";
 import { useSpeech } from "@/lib/useSpeech";
 import ListenPulse from "../../ListenPulse";
@@ -53,7 +54,7 @@ export default function JobDescriptionView() {
   return useLive() ? <LiveJd /> : <JdScreen />;
 }
 
-type LiveJdData = { job: string; title: string; markdown: string | null; approved: boolean; chips: string[] };
+type LiveJdData = { job: string; title: string; markdown: string | null; approved: boolean; chips: string[]; requirements: Requirements | null };
 
 function LiveJd() {
   const job = jobFromAddress();
@@ -74,7 +75,7 @@ function LiveJd() {
   return (
     <JdScreen
       key={job + ":" + (o.jd.markdown ?? "")}
-      live={{ job, title: o.title ?? "", markdown: o.jd.markdown, approved: o.jd.status === "approved", chips: matchChips(o.requirements, o.locations) }}
+      live={{ job, title: o.title ?? "", markdown: o.jd.markdown, approved: o.jd.status === "approved", chips: matchChips(o.requirements, o.locations), requirements: o.requirements ?? null }}
     />
   );
 }
@@ -219,8 +220,14 @@ function JdScreen({ live }: { live?: LiveJdData }) {
       setToast({ rest: "Could not copy - your browser blocked it", n: Date.now() });
     }
   };
+  const [editingMatch, setEditingMatch] = useState(false);
+  // Re-reading replaces hand edits: with any, it is asked once more.
+  const [sureRead, setSureRead] = useState(false);
+  const handSet = !!live?.requirements?.locked?.length;
   const reread = async () => {
     if (reading || !approved) return;
+    if (handSet && !sureRead) return setSureRead(true);
+    setSureRead(false);
     if (live) {
       setReading(true);
       const r = await candidateCall({ do: "rereadJd", openingId: live.job });
@@ -508,27 +515,44 @@ function JdScreen({ live }: { live?: LiveJdData }) {
           <div className="flex flex-col gap-3 rounded-lg border border-border px-5 pb-[max(1.125rem,12px)] pt-4">
             <div className="flex items-center">
               <p className="text-body font-medium text-ink">What we match candidates on</p>
+              {live && canWrite && !editingMatch && (
+                <button type="button" onClick={() => (setEditingMatch(true), setSureRead(false))} className="ml-auto text-small font-medium text-brand-strong hover:underline">
+                  Edit
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void reread()}
-                disabled={reading || !CAN_WRITE || !approved}
+                disabled={reading || !CAN_WRITE || !approved || editingMatch}
                 title={approved ? "Read the job details from the JD again" : "Approve the JD first"}
-                className="ml-auto flex items-center gap-1.5 text-small text-ink-3 hover:text-ink disabled:hover:text-ink-3"
+                className={(live && canWrite && !editingMatch ? "ml-3 " : "ml-auto ") + "flex items-center gap-1.5 text-small hover:text-ink disabled:hover:text-ink-3 " + (sureRead ? "text-warn" : "text-ink-3")}
               >
                 <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={"size-3.5 " + (reading ? "animate-spin" : "")} aria-hidden="true">
                   <path d="M1.75 7a5.25 5.25 0 0 1 9.18-3.65l1.32 1.32M12.25 1.75v2.92H9.33" />
                 </svg>
-                {!approved ? "Approve the JD first" : reading ? "Reading…" : readAt || "Re-read"}
+                {!approved ? "Approve the JD first" : reading ? "Reading…" : sureRead ? "Replace your edits?" : readAt || "Re-read"}
               </button>
             </div>
-            <ul className="flex flex-wrap gap-2">
-              {(live ? live.chips : MATCH).map((m) => (
-                <li key={m} className={CHIP + " bg-surface-2 text-ink-2"}>
-                  {m}
-                </li>
-              ))}
-              {live && !live.chips.length && <li className="text-small text-ink-3">Nothing read from the JD yet.</li>}
-            </ul>
+            {live && editingMatch ? (
+              <MatchCriteria
+                openingId={live.job}
+                requirements={live.requirements}
+                onClose={(said) => {
+                  setEditingMatch(false);
+                  setReadAt("");
+                  if (said) setToast({ rest: said, n: Date.now() });
+                }}
+              />
+            ) : (
+              <ul className="flex flex-wrap gap-2">
+                {(live ? live.chips : MATCH).map((m) => (
+                  <li key={m} className={CHIP + " bg-surface-2 text-ink-2"}>
+                    {m}
+                  </li>
+                ))}
+                {live && !live.chips.length && <li className="text-small text-ink-3">Nothing read from the JD yet.</li>}
+              </ul>
+            )}
           </div>
         </aside>
       </div>

@@ -462,7 +462,7 @@ export default function CvPreview({
           <div className="min-h-0 flex-1 overflow-hidden rounded-t-[2.6rem] bg-ink max-md:rounded-t-md">
             {/* Drawn from the click (owner, 17 Nov 2026: no empty dark box first), so it
                 is ready as the frame lands. */}
-            <CvPages key={src} src={src} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
+            <CvPages key={src} src={src} fit="width" room={auraOpen} calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
           </div>
         ) : (
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:#fff_transparent]">
@@ -737,9 +737,16 @@ function CvAgent({
   const [draft, setDraft] = useState("");
   const [talk, setTalk] = useState<{ me: string; aura: string }[]>([]);
   const list = useRef<HTMLDivElement>(null);
+  // Closed to the type bar by default, so the whole CV shows (1 Dec 2026, owner: the
+  // chat shrank the CV). Maximised, the talk opens over it; minimised, the bar again.
+  const [big, setBig] = useState(false);
+  // AURA's latest words, and the ones last seen: a dot on Maximise says there are new ones.
+  const latest = [talk.length, talk.at(-1)?.aura, note].join("|");
+  const [seen, setSeen] = useState(latest);
+  const unseen = !big && latest !== seen && talk.at(-1)?.aura !== "…";
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [talk]);
+  }, [talk, big]);
   const send = async (words: string) => {
     // No closing full stop (voice typing adds one): it would be written into the box on the CV.
     const t = words.trim().replace(/\.$/, "");
@@ -776,21 +783,22 @@ function CvAgent({
   if (!open) return null;
   // The same chat as the Database board (DESIGN.md: the AURA chat bar): AURA's lines
   // beside its mark, the person's in a soft bubble, one-tap chips, the rounded bar.
+  const close = (
+    <button type="button" onClick={onClose} aria-label="Close AURA" title="Close AURA" className={ROUND}>
+      <ChatIcon d="M6 6l12 12M18 6 6 18" />
+    </button>
+  );
   return (
-    <div className="relative z-10 flex max-h-[min(58%,460px)] shrink-0 flex-col rounded-t-lg bg-surface shadow-float">
+    <div className={"absolute inset-x-0 bottom-0 z-10 flex flex-col " + (big ? "max-h-[min(85%,640px)] rounded-t-lg bg-surface shadow-float" : "")}>
+      {big && (
+      <>
       <div className="flex items-center gap-3 px-[max(1.5rem,14px)] pt-[max(1rem,10px)]">
         <Image src="/aura-mark.png" alt="AURA" width={40} height={40} className="size-[max(2.75rem,34px)] rounded-full bg-black" />
         <p className="text-body font-medium text-ink">Tell me what to do on this CV, or ask about it</p>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close AURA"
-          className="ml-auto flex size-[max(2.25rem,30px)] items-center justify-center rounded-full text-ink-3 hover:bg-surface-2 hover:text-ink"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-1/2" aria-hidden="true">
-            <path d="M6 6l12 12M18 6 6 18" />
-          </svg>
+        <button type="button" onClick={() => (setSeen(latest), setBig(false))} aria-label="Minimise the chat" title="Minimise the chat" aria-expanded className={ROUND + " ml-auto"}>
+          <ChatIcon d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />
         </button>
+        {close}
       </div>
       <div ref={list} className="min-h-0 flex-1 space-y-[max(1rem,10px)] overflow-y-auto px-[max(1.5rem,14px)] py-[max(1rem,10px)] [scrollbar-width:thin]">
         {!talk.length && (
@@ -819,6 +827,8 @@ function CvAgent({
           </button>
         ))}
       </div>
+      </>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -841,6 +851,15 @@ function CvAgent({
           className="max-h-32 min-w-0 flex-1 resize-none bg-transparent px-3 text-body text-ink outline-none [field-sizing:content] placeholder:text-ink-3"
         />
         <MicButton value={draft} onChange={setDraft} />
+        {!big && (
+          <>
+            <button type="button" onClick={() => setBig(true)} aria-label={unseen ? "Maximise the chat - AURA has replied" : "Maximise the chat"} title="Maximise the chat" aria-expanded={false} className={ROUND + " relative"}>
+              <ChatIcon d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+              {unseen && <span aria-hidden="true" className="absolute right-0.5 top-0.5 size-2.5 rounded-full bg-brand" />}
+            </button>
+            {close}
+          </>
+        )}
         <button
           disabled={!draft.trim()}
           aria-label="Send"
@@ -852,6 +871,15 @@ function CvAgent({
         </button>
       </form>
     </div>
+  );
+}
+
+const ROUND = "flex size-[max(2.25rem,30px)] shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-surface-2 hover:text-ink";
+function ChatIcon({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-1/2" aria-hidden="true">
+      <path d={d} />
+    </svg>
   );
 }
 

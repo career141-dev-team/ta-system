@@ -4,6 +4,8 @@
 // own requirements - nothing invented, nothing the backend did not send.
 
 import type { Section } from "./jdState";
+import { realRequirements, type Requirements } from "./jdCriteria";
+export type { Requirements };
 
 /** Markdown marks off, spaces tidied. */
 const plain = (s: string) => s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/__(.+?)__/g, "$1").replace(/`/g, "").replace(/\s+/g, " ").trim();
@@ -53,26 +55,17 @@ export function parseJd(markdown: string | null, fallbackTitle: string | null): 
   return { title: fallbackTitle?.trim() || title, metaText: meta.join(", "), sections };
 }
 
-export type Requirements = {
-  niceToHave?: string[];
-  requiredSkills?: string[];
-  salaryCurrency?: string | null;
-  salaryMax?: number | null;
-  salaryMin?: number | null;
-  seniority?: string | null;
-  yearsMax?: number | null;
-  yearsMin?: number | null;
-};
-
 const money = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : `${n}`);
 
 /** The chips under "What we match candidates on": years, level, the skills it needs,
  *  where, and the pay - only what the opening's requirements and places really hold. */
-export function matchChips(r: Requirements | null | undefined, locations: string[] = []): string[] {
+export function matchChips(given: Requirements | null | undefined, locations: string[] = []): string[] {
+  const r = realRequirements(given);
   const out: string[] = [];
   if (r?.yearsMin != null) out.push(r.yearsMax != null && r.yearsMax !== r.yearsMin ? `${r.yearsMin}–${r.yearsMax} years` : `${r.yearsMin}+ years`);
   if (r?.seniority) out.push(r.seniority.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()));
-  out.push(...(r?.requiredSkills ?? []).slice(0, 8));
+  out.push(...(r.requiredSkills ?? []));
+  out.push(...(r.niceToHave ?? []).map((s) => `Nice to have: ${s}`));
   out.push(...locations.map((l) => l.replace(/\b\w/g, (c) => c.toUpperCase())));
   if (r?.salaryMin != null || r?.salaryMax != null) {
     const lo = r.salaryMin ?? r.salaryMax!;
