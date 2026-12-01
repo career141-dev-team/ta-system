@@ -71,8 +71,8 @@ export function TeamPill({ pillClass }: { pillClass: string }) {
         Team · {members.length}
       </button>
       {shown && (
-        <div ref={panel} className="absolute left-0 top-full z-30 mt-2 w-[min(22rem,90vw)] rounded-md border border-border bg-surface p-3 shadow-float">
-          <ul ref={list} className="grid gap-1.5">
+        <div ref={panel} className="absolute left-0 top-full z-30 mt-2 w-[min(max(28rem,360px),90vw)] rounded-md border border-border bg-surface p-3 shadow-float">
+          <ul ref={list} className="grid grid-cols-1 gap-1.5">
             {members.map((m) => {
               const isPrimary = m.userId === primary;
               const mayStage = canEdit || m.userId === mine;
@@ -81,9 +81,9 @@ export function TeamPill({ pillClass }: { pillClass: string }) {
                   <span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-3 text-caption font-medium">{letters(m.name)}</span>
                   <span className="min-w-0 flex-1 truncate text-small">{m.name}</span>
                   {isPrimary ? (
-                    <span className="text-caption text-ink-3">Primary</span>
+                    <span className="shrink-0 text-caption text-ink-3">Primary</span>
                   ) : (
-                    canEdit && <button type="button" disabled={busy} onClick={() => void save(ids, m.userId)} className="text-caption text-ink-3 hover:text-ink">Make primary</button>
+                    canEdit && <button type="button" disabled={busy} onClick={() => void save(ids, m.userId)} className="shrink-0 whitespace-nowrap text-caption text-ink-3 hover:text-ink">Make primary</button>
                   )}
                   <select aria-label={`Work mode for ${m.name}`} disabled={busy || !mayStage} value={m.stage} className={SELECT}
                     onChange={(e) => void run(() => setStage({ openingId: job, userId: m.userId, stage: e.target.value }))}>

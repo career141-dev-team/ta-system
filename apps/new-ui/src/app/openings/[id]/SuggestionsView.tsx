@@ -14,6 +14,7 @@ import Toast from "./Toast";
 import WorkdayBlocked from "./WorkdayBlocked";
 import FindCvButton from "./FindCvButton";
 import { useOpeningView } from "./view";
+import MicButton from "../../MicButton";
 
 // Headhunting > Suggestions: real LinkedIn people to approach, in rounds (owner's
 // design "Suggestions", 13 Nov 2026). The rules are the old TA System's page:
@@ -947,6 +948,7 @@ function Ask({ onSend }: { onSend: (text: string) => void }) {
         aria-label="Tell AURA who to look for"
         className="min-w-0 flex-1 bg-transparent text-small outline-none placeholder:text-ink-3"
       />
+      <MicButton value={text} onChange={setText} max={500} />
       <button
         type="button"
         onClick={go}

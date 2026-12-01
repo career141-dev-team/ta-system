@@ -53,6 +53,10 @@ export const speechUndo = {
   },
 };
 
+/** Stops whichever mic is listening: the browser hears one at a time, and two on a page
+ *  (top bar and chat) would keep cutting each other off. */
+let stopCurrent: (() => void) | null = null;
+
 const join = (a: string, b: string) => (a && b ? a.replace(/\s+$/, "") + " " + b : a || b);
 
 /** The browser's own speech-to-text for a mic button. The words go into the box
@@ -146,13 +150,18 @@ export function useSpeech(value: string, onValue: (v: string) => void, max = Inf
   const toggle = useCallback(() => {
     const r = rec.current;
     if (!r) return;
-    if (want.current) {
+    const stop = () => {
       want.current = false;
       r.stop();
       setOn(false);
+    };
+    if (want.current) {
+      stop();
       blip(false);
     } else {
       try {
+        stopCurrent?.();
+        stopCurrent = stop;
         speechUndo.set(null);
         s.current = { start: box.current, base: box.current, written: box.current, skip: 0, seen: 0 };
         want.current = true;

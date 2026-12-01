@@ -178,6 +178,8 @@ export function RequestOpening({ rows, tell }: { rows: Opening[]; tell: (rest: s
       : rows
           .filter((o) => o.status === "active" && !o.team.includes(me.first))
           .map((o) => ({ id: o.id, title: o.title, clientName: o.client, leadName: "", status: asked.includes(o.id) ? ("pending" as const) : null }));
+  // The sign-in itself may not ask (e.g. an admin on "View as TA"): say why, with no empty list under it.
+  const barred = !!(live && got?.ok && !got.canRequest);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = list.filter((o) => words.every((w) => `${o.title} ${o.clientName}`.toLowerCase().includes(w)));
   const send = async (o: Joinable) => {
@@ -204,10 +206,12 @@ export function RequestOpening({ rows, tell }: { rows: Opening[]; tell: (rest: s
       {shown && (
         <div ref={panel} role="dialog" aria-label="Request an opening" className="absolute right-0 top-full z-30 mt-2 w-[min(26rem,92vw)] max-md:fixed max-md:inset-x-3 max-md:top-[18dvh] max-md:mt-0 max-md:w-auto rounded-md border border-border bg-surface p-3 shadow-float">
           <p className="px-1 pb-2 text-small text-ink-2">
-            {live && got?.ok && !got.canRequest
+            {barred
               ? "Only a TA asks to join an opening. You are signed in as a lead or admin, so you put people on openings instead."
               : `Pick an opening to join${list.length ? ` - ${list.length} open` : ""}. Its TA Lead gets the request and answers it.`}
           </p>
+          {!barred && (
+          <>
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -242,6 +246,8 @@ export function RequestOpening({ rows, tell }: { rows: Opening[]; tell: (rest: s
               </li>
             ))}
           </ul>
+          </>
+          )}
         </div>
       )}
     </div>

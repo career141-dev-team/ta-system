@@ -153,15 +153,19 @@ const moveOut = posts.split("export const moveToOpening")[1].split("export const
 eq("posts: moving to another opening needs the right to manage both", moveOut.includes("postFor(ctx, args.fromPostId)") && moveOut.includes("postFor(ctx, args.toPostId)"), true);
 eq("posts: someone already worked on never changes opening", moveOut.includes("a.ownerTaId || !MOVABLE.has(a.currentStage)"), true);
 eq("posts: nobody is put on an opening twice", moveOut.includes("by_candidate_job"), true);
-eq("posts: a moved CV says where it came from", moveOut.includes("movedFrom:"), true);
+eq("posts: a copied CV says where it came from", moveOut.includes("movedFrom:"), true);
+eq("posts: copying to another opening leaves the original alone", moveOut.includes('ctx.db.insert("applications"') && !/ctx\.db\.(patch|delete|replace)\(/.test(moveOut), true);
 
 const addLink = read("convex/ui/manage.ts").split("export const addLinkedin")[1].split("export const notForJob")[0];
 eq("linkedin: needs opening.act and respects another TA's claim", addLink.includes('"opening.act"') && addLink.includes("app.ownerTaId !== o.user._id"), true);
 eq("scoops: a claim hides contact from a TA, never from desk-wide roles", (() => { const b = read("convex/ui/opening.ts").split("export const scoops = query")[1].split("export const postApplicants")[0]; return b.includes("openFor(ctx") && b.includes("a.ownerTaId !== o.user._id && !isDeskWideUser(o.user)") && b.includes("phone: claimLocked ? null") && b.includes("email: claimLocked ? null"); })(), true);
+eq("linkedin: post applicants carry the JD match score", read("convex/ui/opening.ts").split("export const postApplicants")[1].split("export const matches")[0].includes("score: a.aiMatchScore ?? a.taMatchScore ?? null"), true);
+eq("linkedin: post applicants carry the profile link", read("convex/ui/opening.ts").split("export const postApplicants")[1].split("export const matches")[0].includes("linkedinUrl: c?.linkedinUrl ?? null"), true);
 eq("linkedin: only a profile link, never over one already there", addLink.includes("if (!slug) return refused") && addLink.includes("if (profileSlug(c.linkedinUrl)) return refused"), true);
 
 // The Openings list (ui/openings:list).
-const oc = openingCard.of({ id: "j", client: "C", title: "T", status: "cancelled", priorityTier: "P1", days: 3, team: ["Ann"], made: 1, website: true });
+const oc = openingCard.of({ id: "j", client: "C", title: "T", status: "cancelled", priorityTier: "P1", days: 3, team: ["Ann"], made: 1, website: true, confidential: true });
+eq("openings: a confidential opening says so on its card", oc.confidential, true);
 eq("openings: cancelled reads as lost", oc.status, "lost");
 eq("openings: P1 is priority 1", oc.priority, 1);
 eq("openings: draft is still open work", openingCard.status("draft"), "active");

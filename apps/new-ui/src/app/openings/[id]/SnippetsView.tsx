@@ -34,6 +34,7 @@ import Toast from "./Toast";
 import { useOpeningView } from "./view";
 import { door, jobFromAddress, useDoorMutation, useLive } from "@/lib/backend";
 import { refineSnippet, useSnippet, type SnipFields } from "./snippetLive";
+import MicButton from "../../MicButton";
 
 // The Snippets view (Figma 713:1721): the role as a 1080 x 1080 social card - made
 // here, live, so the colour, font, size and underline change it - with the buttons to
@@ -535,6 +536,7 @@ export default function SnippetsView() {
   const job = live ? jobFromAddress() : null;
   const real = useSnippet(live, job, sampleApproved);
   const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState("");
   const [filled, setFilled] = useState<string | null>(null);
   if (live && real?.ok && real.fields && filled !== job) {
     const f = real.fields;
@@ -1207,12 +1209,14 @@ export default function SnippetsView() {
               className="flex items-center gap-2.5 rounded-full bg-surface py-1.5 pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-brand/30"
               onSubmit={(e) => {
                 e.preventDefault();
-                const el = e.currentTarget.elements.namedItem("ask") as HTMLInputElement;
-                if (el.value.trim()) send(el.value.trim());
-                e.currentTarget.reset();
+                // No closing full stop (voice typing adds one): it would be printed on the card.
+                const said = draft.trim().replace(/\.$/, "");
+                if (said) send(said);
+                setDraft("");
               }}
             >
-              <input name="ask" aria-label="Ask for a change" placeholder={sel.length ? `Change ${sel.map((k) => "/" + k).join(" ")} - for example “to …”` : "Ask for a change…"} className="min-w-0 flex-1 bg-transparent text-small text-ink outline-none placeholder:text-ink-3" />
+              <input value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Ask for a change" placeholder={sel.length ? `Change ${sel.map((k) => "/" + k).join(" ")} - for example “to …”` : "Ask for a change…"} className="min-w-0 flex-1 bg-transparent text-small text-ink outline-none placeholder:text-ink-3" />
+              <MicButton value={draft} onChange={setDraft} />
               <button type="submit" aria-label="Send" className="flex size-[max(2.125rem,28px)] shrink-0 items-center justify-center rounded-full bg-brand text-white transition-colors hover:bg-brand-strong">
                 <Icon d="M12 19V5M5 12l7-7 7 7" className="size-[max(0.9375rem,13px)]" />
               </button>

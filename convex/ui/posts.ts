@@ -246,7 +246,9 @@ export const moveCvs = mutation({
 // messages and reviews that all belong to this opening.
 const MOVABLE = new Set(["new_cvs", "matched_candidates", "rejected"]);
 
-/** Moves the ticked CVs onto a post of another opening, where they arrive as New. */
+/** Copies the ticked CVs onto a post of another opening, where they arrive as New; the
+ *  originals stay (30 Nov 2026; it used to move them). Named "move" for the screens
+ *  already calling it. */
 export const moveToOpening = mutation({
   args: { fromPostId: v.string(), toPostId: v.string(), applicationIds: v.array(v.string()) },
   handler: async (ctx, args): Promise<Done> => {
@@ -259,7 +261,7 @@ export const moveToOpening = mutation({
     if (to.job.status !== "active") return refused("That opening is not active.");
     if (to.post.status !== "live") return refused("Choose a live post.");
     // ponytail: one transaction, so a cap; the screen ticks at most a page of 200.
-    if (args.applicationIds.length > 200) return refused("Move at most 200 CVs at a time.");
+    if (args.applicationIds.length > 200) return refused("Copy at most 200 CVs at a time.");
 
     const now = Date.now();
     let moved = 0;
@@ -278,35 +280,33 @@ export const moveToOpening = mutation({
         there++;
         continue;
       }
-      await ctx.db.patch(a._id, {
+      // Only the person and their CV travel: scores, answers, messages, notes and
+      // the claim belong to the old opening, where the application stays as it is.
+      await ctx.db.insert("applications", {
+        candidateId: a.candidateId,
         jobId,
         jobPostId: to.postId,
         currentStage: "new_cvs",
+        sourceChannel: a.sourceChannel,
+        taSourcingChannel: a.taSourcingChannel,
+        cvFileId: a.cvFileId,
+        candidateCvUploadId: a.candidateCvUploadId,
+        cvFileName: a.cvFileName,
+        candidateName: a.candidateName,
+        candidateEmail: a.candidateEmail,
+        candidatePhone: a.candidatePhone,
+        candidateTitle: a.candidateTitle,
+        candidateExperience: a.candidateExperience,
+        candidateCurrentSalary: a.candidateCurrentSalary,
+        candidateExpectedSalary: a.candidateExpectedSalary,
+        candidateNoticePeriodDays: a.candidateNoticePeriodDays,
+        createdAt: a.createdAt,
         lastStageChangedAt: now,
+        loopIteration: 0,
         isActive: true,
-        movedFrom: { jobId: p.post.openingId, jobTitle: p.job.title, postTitle: p.post.title, at: now, by: p.user._id },
-        stageHistory: [
-          ...(a.stageHistory ?? []),
-          { stage: "new_cvs", enteredAt: new Date(now).toISOString(), changedBy: p.user._id, note: `Moved from "${p.job.title}", post "${p.post.title}"` },
-        ],
-        // What was said or scored about them for the old opening stays behind.
-        workLocationId: undefined,
-        workdayReviewedAt: undefined,
-        workdayReviewedBy: undefined,
-        reappliedAt: undefined,
-        aiMatchScore: undefined,
-        aiMatchExplanation: undefined,
-        taMatchScore: undefined,
-        taMatchReason: undefined,
-        taRejectionReason: undefined,
-        rejectedFromStage: undefined,
-        rejectedBy: undefined,
-        rejectedAt: undefined,
-        rejectReason: undefined,
-        answers: undefined,
-        customFollowUpAnswers: undefined,
+        movedFrom: { jobId: p.post.openingId, jobTitle: p.job.title, postTitle: p.post.title, at: now, by: p.user._id, copied: true },
+        stageHistory: [{ stage: "new_cvs", enteredAt: new Date(now).toISOString(), changedBy: p.user._id, note: `Copied from "${p.job.title}", post "${p.post.title}"` }],
       });
-      await adjustJobStageStat(ctx, p.post.openingId, a.currentStage, a.currentStage, false, true);
       await adjustJobStageStat(ctx, jobId, null, "new_cvs", true);
       moved++;
     }
@@ -314,10 +314,9 @@ export const moveToOpening = mutation({
       started ? `${started} already being worked on` : "",
       there ? `${there} already on that opening` : "",
     ].filter(Boolean).join(", ");
-    if (!moved) return refused(left ? `Nothing moved: ${left}.` : "Those CVs are no longer on this post.");
-    await refreshWorkdayChecks(ctx, p.post.openingId, p.user._id);
+    if (!moved) return refused(left ? `Nothing copied: ${left}.` : "Those CVs are no longer on this post.");
     await refreshWorkdayChecks(ctx, jobId, p.user._id);
-    return { ok: true, message: `Moved ${moved} ${moved === 1 ? "CV" : "CVs"} to "${to.post.title}" on "${to.job.title}".${left ? ` Not moved: ${left}.` : ""}` };
+    return { ok: true, message: `Copied ${moved} ${moved === 1 ? "CV" : "CVs"} to "${to.post.title}" on "${to.job.title}".${left ? ` Not copied: ${left}.` : ""}` };
   },
 });
 

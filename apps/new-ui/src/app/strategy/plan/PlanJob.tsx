@@ -14,6 +14,7 @@ import AuraBarGlow from "../../AuraBarGlow";
 import { readPlan, type Said } from "./talk";
 import { putJob, usePlannerLive } from "../strategyLive";
 import { door, useDoorAction, useLive } from "@/lib/backend";
+import MicButton from "../../MicButton";
 
 // S3, planning one job (owner's design, 14 Nov 2026): what worked on roles like it,
 // where the job stands, AURA's suggested plan; every strategy with a switch, who and
@@ -434,6 +435,7 @@ function PlanChat({ onSend }: { onSend: (text: string) => string | Promise<strin
           aria-label="Tell AURA the plan"
           className="min-w-0 flex-1 truncate bg-transparent text-[max(1rem,13px)] text-ink outline-none placeholder:text-ink-3"
         />
+        <MicButton value={text} onChange={setText} max={300} />
         <button
           type="submit"
           disabled={!text.trim()}

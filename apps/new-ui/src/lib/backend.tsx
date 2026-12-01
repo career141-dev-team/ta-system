@@ -361,7 +361,7 @@ export type DoorBoard = Answer<{
   stats: { replied: number; noReply: number; byTa?: { name: string; replied: number; noReply: number }[] };
 }>;
 /** One card on the Openings page, as ui/openings:list sends it. */
-export type DoorOpening = { id: string; client: string; title: string; status: "active" | "hold" | "placed" | "lost"; priority: 1 | 2 | 3 | 4 | 5; days: number; team: string[]; made: number; website: boolean };
+export type DoorOpening = { id: string; client: string; title: string; status: "active" | "hold" | "placed" | "lost"; priority: 1 | 2 | 3 | 4 | 5; days: number; team: string[]; made: number; website: boolean; confidential?: boolean };
 export type DoorOpenings = Answer<{ openings: DoorOpening[]; capped: string[] }>;
 export type DoorDone = Answer<{ message: string }>;
 

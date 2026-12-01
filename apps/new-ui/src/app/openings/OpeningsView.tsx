@@ -10,6 +10,7 @@ import { clientOf, createFields, readOpeningForm, sendOpenings, type OpeningForm
 import { useFilters } from "@/lib/filters";
 import { NoResults, ResultLine } from "@/app/FilterBits";
 import Toast from "./[id]/Toast";
+import { Lock } from "./[id]/ConfidentialBadge";
 import { LIFT_OUT, useLiftMenu } from "./[id]/liftMenu";
 import { OPENINGS, ORDER, STATUS, TARGET, inList, type List, type Opening } from "./data";
 
@@ -362,7 +363,12 @@ function Card({
       <div className="flex items-center gap-2 text-small text-ink-3">
         <span className="truncate">{o.client}</span>
         {o.referee && <span className="shrink-0 rounded-full bg-violet-soft px-2.5 py-0.5 text-caption font-medium text-violet">Referee</span>}
-        {o.confidential && <span className="shrink-0 rounded-full bg-surface-2 px-2.5 py-0.5 text-caption font-medium text-ink-2">Confidential</span>}
+        {o.confidential && (
+          <span title="The client is not named to candidates" className="flex shrink-0 items-center gap-1 rounded-full bg-danger px-2.5 py-0.5 text-caption font-medium text-white">
+            <Lock />
+            Confidential
+          </span>
+        )}
         <span className="ml-auto shrink-0 text-caption">P{o.priority}</span>
       </div>
       <p className="line-clamp-2 text-h3 font-medium text-ink">{o.title}</p>

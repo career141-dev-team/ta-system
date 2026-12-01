@@ -7,6 +7,7 @@ import Image from "next/image";
 import { DUR, EASE, gsap, motionOK, useGSAP } from "@/lib/gsap";
 import CvPages, { cvText } from "./CvPages";
 import { boxLines, runAgent, type Box, type BoxContent } from "./cvAgent";
+import MicButton from "../../MicButton";
 
 // Placeholder: one sample CV laid out as in the owner's design (12 Nov 2026),
 // with the card's own name and title. With the backend this is the candidate's
@@ -677,7 +678,8 @@ function CvAgent({
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [talk]);
   const send = async (words: string) => {
-    const t = words.trim();
+    // No closing full stop (voice typing adds one): it would be written into the box on the CV.
+    const t = words.trim().replace(/\.$/, "");
     if (!t) return;
     setDraft("");
     const text = src ? await cvText(src).catch(() => "") : sampleText;
@@ -764,6 +766,7 @@ function CvAgent({
           aria-label="Tell AURA what to do on this CV"
           className="min-w-0 flex-1 bg-transparent px-3 text-body text-ink outline-none placeholder:text-ink-3"
         />
+        <MicButton value={draft} onChange={setDraft} />
         <button
           disabled={!draft.trim()}
           aria-label="Send"

@@ -136,7 +136,7 @@ const card = (a: Doc<"applications">, c: Doc<"candidates"> | null) => ({
   education: c?.educationInstitution ?? null,
   certifications: c?.certifications ?? [],
   ownerId: (a.ownerTaId ?? null) as string | null,
-  movedFrom: a.movedFrom ? { opening: a.movedFrom.jobTitle, post: a.movedFrom.postTitle } : null,
+  movedFrom: a.movedFrom ? { opening: a.movedFrom.jobTitle, post: a.movedFrom.postTitle, copied: !!a.movedFrom.copied } : null,
   addedAt: a._creationTime,
 });
 
@@ -198,7 +198,13 @@ export const postApplicants = query({
     const post = postId ? await ctx.db.get(postId) : null;
     if (!postId || !post || post.openingId !== o.jobId) return refused("That post is not on this opening.");
     const rows = await ctx.db.query("applications").withIndex("by_jobPostId", (q) => q.eq("jobPostId", postId)).order("desc").take(Math.min(args.limit ?? 50, 200));
-    const people = await Promise.all(rows.map(async (a) => ({ ...card(a, await ctx.db.get(a.candidateId)), stage: a.currentStage })));
+    // score = the JD match, as on Scoops; null until the JD is approved and the CV scored.
+    const people = await Promise.all(
+      rows.map(async (a) => {
+        const c = await ctx.db.get(a.candidateId);
+        return { ...card(a, c), stage: a.currentStage, score: a.aiMatchScore ?? a.taMatchScore ?? null, linkedinUrl: c?.linkedinUrl ?? null };
+      }),
+    );
     const who = await names(ctx, people.map((p) => p.ownerId).filter((x): x is string => !!x));
     return { ok: true as const, me: o.user._id as string, people, names: who };
   },
