@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { DUR, EASE, gsap, motionOK, useGSAP } from "@/lib/gsap";
 import CvPages, { cvText } from "./CvPages";
-import { boxLines, runAgent, type Box, type BoxContent } from "./cvAgent";
+import { boxLines, fromSaved, runAgent, toSaved, type Box, type BoxContent, type Page, type Saved } from "./cvAgent";
 import MicButton from "../../MicButton";
 
 // Placeholder: one sample CV laid out as in the owner's design (12 Nov 2026),
@@ -89,22 +89,57 @@ export default function CvPreview({
   const [held, setHeld] = useState<BoxContent | null>(null);
   const [saveNote, setSaveNote] = useState("");
   const savedText = useRef("");
+  // The position last saved, as sent ("" = no box on the CV).
+  const savedAt = useRef("");
+  const page = useRef<Page | null>(null);
+  // Saves still waiting for their pause: run at once if the CV is closed first.
+  const waitingText = useRef<(() => void) | null>(null);
+  const waitingAt = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      waitingText.current?.();
+      waitingAt.current?.();
+    },
+    [],
+  );
+  const pageSize = async (app: string): Promise<Page> => {
+    if (!page.current) {
+      const layout = preparedCvUrl(app, { layout: "1" });
+      const got = await fetch(layout, { headers: await cvHeaders(layout) }).then((res) => (res.ok ? res.json() : null)).catch(() => null);
+      page.current = (got as { page?: Page } | null)?.page ?? { width: 595, height: 842 };
+    }
+    return page.current;
+  };
   useEffect(() => {
     if (!live || !appId) return;
+    let off = false;
     const url = `${OLD_SERVER}/api/ui/cv-box?app=${encodeURIComponent(appId)}`;
     void (async () => {
-      const got = (await fetch(url, { headers: await cvHeaders(url) }).then((res) => res.json()).catch(() => null)) as { ok?: boolean; content?: RecordBox } | null;
-      if (!got?.ok || !got.content) return;
+      const got = (await fetch(url, { headers: await cvHeaders(url) }).then((res) => res.json()).catch(() => null)) as { ok?: boolean; content?: RecordBox; at?: Saved | null } | null;
+      if (off || !got?.ok || !got.content) return;
       const c = fromRecord(got.content);
       savedText.current = JSON.stringify(c);
+      // A box put on this CV before is on it again (1 Dec 2026: it was gone on reopening).
+      if (got.at) {
+        const pg = await pageSize(appId);
+        if (off) return;
+        const kept = fromSaved(got.at, pg, c);
+        savedAt.current = JSON.stringify(toSaved(kept, pg));
+        setBox(kept);
+      }
       setHeld(c);
     })();
+    return () => {
+      off = true;
+    };
   }, [live, appId]);
   useEffect(() => {
+    waitingText.current = null;
     if (!live || !appId || !openingId || !held || !box) return;
     const now = JSON.stringify(box.content);
     if (now === savedText.current) return;
-    const t = setTimeout(async () => {
+    const save = async () => {
+      waitingText.current = null;
       const c = box.content;
       const notesChanged = JSON.stringify(c.notes) !== JSON.stringify(JSON.parse(savedText.current).notes ?? []);
       const url = `${OLD_SERVER}/api/ui/cv-box`;
@@ -121,37 +156,38 @@ export default function CvPreview({
       }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; message?: string } | null;
       if (res?.ok) savedText.current = now;
       setSaveNote(res?.message ?? "Could not save the box's details - check your connection.");
-    }, 1200);
+    };
+    waitingText.current = save;
+    const t = setTimeout(save, 1200);
     return () => clearTimeout(t);
   }, [box, held, live, appId, openingId]);
-  const page = useRef<{ width: number; height: number } | null>(null);
-  const firstBox = useRef(true);
   useEffect(() => {
-    if (firstBox.current) {
-      firstBox.current = false;
-      return;
-    }
-    if (!live || !appId || !openingId) return;
-    const t = setTimeout(async () => {
-      const layout = preparedCvUrl(appId, { layout: "1" });
-      if (!page.current) {
-        const got = await fetch(layout, { headers: await cvHeaders(layout) }).then((res) => (res.ok ? res.json() : null)).catch(() => null);
-        page.current = (got as { page?: { width: number; height: number } } | null)?.page ?? { width: 595, height: 842 };
-      }
-      const pg = page.current;
+    waitingAt.current = null;
+    // Nothing is sent before the record is read: an early save could undo what it holds.
+    if (!live || !appId || !openingId || !held) return;
+    if (!box && !savedAt.current) return;
+    const save = async () => {
+      waitingAt.current = null;
+      const at = box ? toSaved(box, await pageSize(appId)) : null;
+      const now = at ? JSON.stringify(at) : "";
+      const was = savedAt.current;
+      if (now === was) return;
+      // Marked at once, so a box taken off while this is on its way is still sent.
+      savedAt.current = now;
       const url = `${OLD_SERVER}/api/ui/prepared-cv-box`;
-      await fetch(url, {
+      const res = (await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await cvHeaders(url)) },
-        body: JSON.stringify(
-          box
-            ? { appId, openingId, x: (box.x * pg.width) / 100, y: (box.y * pg.height) / 100, width: (box.w * pg.width) / 100 }
-            : { appId, openingId, reset: "1" },
-        ),
-      }).catch(() => undefined);
-    }, 900);
+        body: JSON.stringify(at ? { appId, openingId, ...at } : { appId, openingId, reset: "1" }),
+      }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; message?: string } | null;
+      if (res?.ok) return;
+      savedAt.current = was;
+      setSaveNote(res?.message ?? "Could not save where the box sits - check your connection.");
+    };
+    waitingAt.current = save;
+    const t = setTimeout(save, 900);
     return () => clearTimeout(t);
-  }, [box, live, appId, openingId]);
+  }, [box, held, live, appId, openingId]);
   // The Prepared CV as the email will attach it: the CV with this box's details stamped.
   const downloadPrepared = () => {
     if (!appId || !box) return;
@@ -257,6 +293,7 @@ export default function CvPreview({
       const c = card.getBoundingClientRect();
       const ghost = newGhost(card);
       const details = detailsOf(ghost);
+      const mine = root.current;
       // Start states first (a timeline's first tick comes a frame late).
       gsap.set(ghost, shapeOf(card));
       gsap.set(frame, { opacity: 0 });
@@ -312,6 +349,7 @@ export default function CvPreview({
         gsap.killTweensOf(board ? [board, card] : [card]);
         if (board) gsap.set(board, { clearProps: "transform,transformOrigin,filter,opacity,willChange" });
         gsap.set(card, { clearProps: "opacity" });
+        settle(mine, board, card, false);
       };
     },
     { scope: root },
@@ -353,6 +391,7 @@ export default function CvPreview({
       .to(card, { opacity: 1, duration: 0.1, ease: "none", clearProps: "opacity" }, out + GROW - 0.1);
     // A plain timer, not onComplete (gsap.ts: a busy tab can hold frames back).
     setTimeout(onClose, motionOK() ? (out + GROW) * 1000 : 30);
+    settle(root.current, board, card, true);
   };
 
   // Escape closes the same way; the listener reads the newest `close`.
@@ -387,7 +426,7 @@ export default function CvPreview({
   }, []);
 
   return createPortal(
-    <div ref={root} className="fixed inset-0 z-[85]">
+    <div ref={root} data-cv-preview className="fixed inset-0 z-[85]">
       <div
         data-veil
         className={
@@ -490,7 +529,7 @@ export default function CvPreview({
           </article>
         </div>
         )}
-        <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={src} start={held ?? start} box={box} setBox={setBox} sampleText={sampleText(name, title)} ai={live && !!appId} note={saveNote} />
+        <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={src} start={held ?? start} box={box} setBox={setBox} sampleText={sampleText(name, title)} ai={live && !!appId} note={saveNote} reading={live && !!appId && !held} />
         </div>
       </section>
       {live && appId && box && !auraOpen && (
@@ -527,6 +566,26 @@ export default function CvPreview({
 }
 
 const NO_DETAILS: BoxContent = { notes: [] };
+
+/** A safety net (1 Dec 2026: now and then the board stayed zoomed and blurred after a
+ *  CV closed, until a reload; the cause was not reproduced). Well after a close, with
+ *  no other CV open, the board and card are put back and a preview left behind is
+ *  hidden so it cannot cover the page. A plain timer: it outlives the preview. */
+function settle(mine: HTMLElement | null, board: HTMLElement | null | undefined, card: HTMLElement, closed: boolean) {
+  setTimeout(() => {
+    if ([...document.querySelectorAll("[data-cv-preview]")].some((el) => el !== mine)) return;
+    // Still on the page without having been closed (React re-running effects): leave it.
+    if (mine?.isConnected) {
+      if (!closed) return;
+      mine.style.display = "none";
+    }
+    gsap.killTweensOf(board ? [board, card] : [card]);
+    if (board) gsap.set(board, { clearProps: "transform,transformOrigin,filter,opacity,willChange" });
+    gsap.set(card, { clearProps: "opacity" });
+  }, SETTLE_MS);
+}
+/** Longer than the close (0.7 s) and the fade after it. */
+const SETTLE_MS = 1600;
 
 /** The grow from a card (seconds), its curve, and where the board goes meanwhile:
  *  it zooms toward you, goes soft and fades back, as the video's diagram does. */
@@ -634,7 +693,7 @@ function GreenBox({ box, setBox }: { box: Box; setBox: (b: Box) => void }) {
         onPointerDown={drag}
         title="Drag to move"
         style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%` }}
-        className="pointer-events-auto absolute cursor-grab touch-none border-[0.25cqw] border-brand bg-white p-[1.35cqw] font-[Arial,Helvetica,sans-serif] text-brand shadow-card active:cursor-grabbing"
+        className="pointer-events-auto absolute cursor-grab touch-none border-[0.25cqw] border-paper-ink bg-paper p-[1.35cqw] font-[Arial,Helvetica,sans-serif] text-paper-ink shadow-card active:cursor-grabbing"
       >
         {boxLines(box.content).map((l, i) => (
           <p key={i} className={i === 0 || l === "NOTE:-" ? "text-[1.6cqw] font-bold leading-[2.1cqw]" : "text-[1.43cqw] leading-[2.1cqw]"}>
@@ -657,6 +716,7 @@ function CvAgent({
   sampleText,
   ai,
   note,
+  reading,
 }: {
   open: boolean;
   onClose: () => void;
@@ -669,6 +729,9 @@ function CvAgent({
   ai?: boolean;
   /** The last save of the box's details, as the TA System answered it. */
   note?: string;
+  /** The candidate's record is still being read: no box yet, or it would start blank
+   *  and save those blanks over the record. */
+  reading?: boolean;
 }) {
   const ask = useDoorAction(door.cvAsk);
   const [draft, setDraft] = useState("");
@@ -684,6 +747,10 @@ function CvAgent({
     setDraft("");
     const text = src ? await cvText(src).catch(() => "") : sampleText;
     const r = runAgent(t, box, start, text);
+    if (reading && r.box !== box) {
+      setTalk((x) => [...x, { me: t, aura: "I could not read this candidate's record yet. Try again in a moment, or reopen the CV." }]);
+      return;
+    }
     if (!(r.asked && ai)) {
       setBox(r.box);
       setTalk((x) => [...x, { me: t, aura: r.reply }]);
@@ -698,6 +765,7 @@ function CvAgent({
     if (!d) return say(r.reply);
     if (!d.ok) return say(d.message);
     if (d.kind === "answer") return say(d.say);
+    if (reading) return say("I could not read this candidate's record yet. Try again in a moment, or reopen the CV.");
     const content = fromRecord(d.content);
     setBox(box ? { ...box, content } : runAgent("add the green box", null, content, "").box);
     say(d.reply);
@@ -709,7 +777,7 @@ function CvAgent({
   // The same chat as the Database board (DESIGN.md: the AURA chat bar): AURA's lines
   // beside its mark, the person's in a soft bubble, one-tap chips, the rounded bar.
   return (
-    <div className="absolute inset-x-0 bottom-0 z-10 flex max-h-[min(58%,460px)] flex-col rounded-t-lg bg-surface shadow-float">
+    <div className="relative z-10 flex max-h-[min(58%,460px)] shrink-0 flex-col rounded-t-lg bg-surface shadow-float">
       <div className="flex items-center gap-3 px-[max(1.5rem,14px)] pt-[max(1rem,10px)]">
         <Image src="/aura-mark.png" alt="AURA" width={40} height={40} className="size-[max(2.75rem,34px)] rounded-full bg-black" />
         <p className="text-body font-medium text-ink">Tell me what to do on this CV, or ask about it</p>
@@ -758,13 +826,19 @@ function CvAgent({
         }}
         className="mx-[max(1.5rem,14px)] mb-[max(1rem,10px)] flex items-center gap-[max(0.75rem,8px)] rounded-xl bg-surface p-2 shadow-float ring-1 ring-border/60 transition-shadow focus-within:ring-2 focus-within:ring-brand/30"
       >
-        <input
+        <textarea
           autoFocus
+          rows={1}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            send(draft);
+          }}
           placeholder="e.g. add the green box with expected salary 550k"
-          aria-label="Tell AURA what to do on this CV"
-          className="min-w-0 flex-1 bg-transparent px-3 text-body text-ink outline-none placeholder:text-ink-3"
+          aria-label="Tell AURA what to do on this CV (Shift+Enter for a new line)"
+          className="max-h-32 min-w-0 flex-1 resize-none bg-transparent px-3 text-body text-ink outline-none [field-sizing:content] placeholder:text-ink-3"
         />
         <MicButton value={draft} onChange={setDraft} />
         <button

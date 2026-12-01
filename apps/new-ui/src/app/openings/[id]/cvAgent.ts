@@ -20,6 +20,17 @@ export type BoxContent = {
 /** Where the box sits on page 1, in % of the page: left, top, width. */
 export type Box = { x: number; y: number; w: number; content: BoxContent };
 
+/** A page's size, and a box position as the TA System saves it, both in points. */
+export type Page = { width: number; height: number };
+export type Saved = { x: number; y: number; width?: number };
+export const toSaved = (b: Box, p: Page) => ({ x: (b.x * p.width) / 100, y: (b.y * p.height) / 100, width: (b.w * p.width) / 100 });
+export const fromSaved = (at: Saved, p: Page, content: BoxContent): Box => ({
+  x: (at.x / p.width) * 100,
+  y: (at.y / p.height) * 100,
+  w: ((at.width ?? 260) / p.width) * 100,
+  content,
+});
+
 const PAGE = 595; // an A4 page in points, as the TA System lays the box out
 export const MIN_W = (180 / PAGE) * 100;
 export const MAX_W = (380 / PAGE) * 100;
@@ -57,7 +68,7 @@ const LABEL: Record<string, string> = {
 
 function readDetails(text: string): Partial<BoxContent> {
   const out: Partial<BoxContent> = {};
-  for (const part of text.split(/,|;|\band\b(?=\s+(?:current|expected|notice|designation|company|title|note))/i)) {
+  for (const part of text.split(/,|;|\n|\band\b(?=\s+(?:current|expected|notice|designation|company|title|note))/i)) {
     const p = part.trim();
     const low = p.toLowerCase();
     const note = low.match(/\bnote[s]?\s*(?:[:=-]|to say|that|is)?\s*(.+)/i);

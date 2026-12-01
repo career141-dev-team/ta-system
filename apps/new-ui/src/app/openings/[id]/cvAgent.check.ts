@@ -1,6 +1,6 @@
 // node "src/app/openings/[id]/cvAgent.check.ts"
 import assert from "node:assert/strict";
-import { boxLines, runAgent, MAX_W, type BoxContent } from "./cvAgent.ts";
+import { boxLines, fromSaved, runAgent, toSaved, MAX_W, type BoxContent } from "./cvAgent.ts";
 
 const start: BoxContent = { designation: "UI/UX Designer", company: "MAS Bodyline", notice: "30 Days", notes: [] };
 const cv = "Rashini. 5 years of experience. Skills: Figma, Prototyping.";
@@ -39,3 +39,11 @@ assert.match(r.reply, /Figma/);
 r = runAgent("remove the green box", b, start, cv);
 assert.equal(r.box, null);
 console.log("cv agent: ok");
+
+// A saved position comes back where it was left.
+const page = { width: 595, height: 842 };
+const back = fromSaved(toSaved({ x: 40, y: 12, w: 45, content: start }, page), page, start);
+assert.deepEqual([back.x, back.y, back.w].map((n) => Math.round(n * 100) / 100), [40, 12, 45]);
+// Lines typed with Shift+Enter are separate details.
+const two = runAgent("add the green box with expected salary 200k" + String.fromCharCode(10) + "notice 1 month", null, { notes: [] }, cv).box!;
+assert.deepEqual([two.content.expectedSalary, two.content.notice], ["200k", "1 month"]);

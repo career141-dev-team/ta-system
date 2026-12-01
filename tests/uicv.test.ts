@@ -35,6 +35,10 @@ ok("the CV routes load one opening, not every application on the desk", () => {
   const p = read("src/lib/primeApplication.ts");
   assert.ok(p.includes("{ openingId: row.openingId }"));
 });
+ok("a row newer than the opening held makes that opening be read again", () => {
+  const p = read("src/lib/primeApplication.ts");
+  assert.ok(p.includes("!repo.application(appId)") && p.includes("staleOpening(row.openingId)"));
+});
 
 ok("Prepared CV runs the old prepared-cv route", () => {
   assert.ok(read("src/app/api/ui/prepared-cv/route.ts").includes('from "@/app/api/prepared-cv/[appId]/route"'));

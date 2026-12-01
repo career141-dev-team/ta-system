@@ -61,6 +61,9 @@ html {
   --color-marker: #1f2a37;
   /* Brand: Career141 green for actions. */
   --color-brand: #165b42;
+  /* What is printed on a CV's page (the green box): the same in light and dark. */
+  --color-paper: #ffffff;
+  --color-paper-ink: #165b42;
   --color-brand-strong: #0b3f2c;
   --color-brand-soft: #e6f2ec;
   --color-brand-tint: #f2f8f5;

@@ -159,7 +159,12 @@ const makeNumber = (val: any) => {
 // would turn "" into 0, which is an answer ("no pay"), not a blank.
 const makeSalary = (val: any) => {
   if (val === null || val === undefined) return null;
-  const num = typeof val === "number" ? val : Number(String(val).replace(/[,\s]/g, ""));
+  let num = val;
+  if (typeof val !== "number") {
+    // "150k" and "1.2M" are figures too (1 Dec 2026: they were read as blank).
+    const m = String(val).replace(/[,\s]/g, "").match(/^(\d+(?:\.\d+)?)([km])?$/i);
+    num = m ? Number(m[1]) * (m[2] ? (m[2].toLowerCase() === "k" ? 1_000 : 1_000_000) : 1) : NaN;
+  }
   return Number.isFinite(num) && num > 0 ? num : null;
 };
 

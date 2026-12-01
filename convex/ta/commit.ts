@@ -32,6 +32,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { validateWorkLocations, requireWorkLocation } from "../../src/lib/workLocations";
 import { raiseOpsEvent } from "../lib/opsEvents";
 
+const PAY_FIELDS = ["currentSalary", "expectedSalary", "noticePeriodDays"];
+
 const opValidator = v.object({
   table: v.string(),
   kind: v.union(v.literal("insert"), v.literal("update"), v.literal("delete")),
@@ -199,6 +201,19 @@ export const apply = internalMutation({
       // field the app holds, so it is kept in step here.
       if (model.backend === "candidates" && ("currentEmployer" in patch || unsets.includes("currentEmployer"))) {
         await refreshEmployersText(ctx, doc._id as never);
+      }
+      // Each application keeps a copy of salary and notice for its lists; a save
+      // from the CV, the green box or the daily email refreshes them (1 Dec 2026).
+      if (model.backend === "candidates" && PAY_FIELDS.some((f) => f in patch || unsets.includes(f))) {
+        const c = (await ctx.db.get(doc._id as never)) as Doc<"candidates">;
+        const apps = await ctx.db.query("applications").withIndex("by_candidateId", (q) => q.eq("candidateId", c._id)).collect();
+        for (const a of apps) {
+          await ctx.db.patch(a._id, {
+            candidateCurrentSalary: c.currentSalary,
+            candidateExpectedSalary: c.expectedSalary,
+            candidateNoticePeriodDays: c.noticePeriodDays,
+          });
+        }
       }
     }
 

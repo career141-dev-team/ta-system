@@ -9,7 +9,8 @@
  *
  * GET ?app= gives the box as the record holds it (mayOpenCv, as the Prepared CV
  * itself): `content` (with this application's own notes) and `answers` (the
- * opening's follow-up answers, which the Prepared CV adds - shown, not edited here).
+ * opening's follow-up answers, which the Prepared CV adds - shown, not edited here)
+ * and `at` (where the box was left, so the CV opens with it again).
  * POST { appId, openingId, designation, company, currentSalary, expectedSalary,
  * notice, notes? } runs the old saveReviewDetails (opening.act, the TA who owns the
  * candidate, the same write as the Director-review details). Without `notes` the
@@ -63,6 +64,8 @@ export async function GET(req: NextRequest) {
       notes: own.notes,
     },
     answers: all.notes.slice(own.notes.length),
+    // Where the box was left on page 1 (points from the top left); null = never put on.
+    at: app.preparedCvBox ?? null,
   });
 }
 

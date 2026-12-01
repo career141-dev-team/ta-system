@@ -41,7 +41,9 @@ function plainCv(src: string) {
   if (!p) {
     p = cvHeaders(src).then(async (headers) => {
       const res = await fetch(src, { headers });
-      if (!res.ok) return null;
+      // Not remembered: a CV asked for while it was still being filed stayed "could
+      // not be opened" until a refresh (1 Dec 2026).
+      if (!res.ok) throw new Error(`CV ${res.status}`);
       const b = new Uint8Array(await res.arrayBuffer());
       const head = String.fromCharCode(...b.slice(0, 4));
       // A real PDF, Word (zip) or old Word file that still failed: not text.
@@ -139,16 +141,23 @@ export default function CvPages({
 
   useEffect(() => {
     let off = false;
-    openPdf(src).then(
-      (d) => !off && setDoc(d),
-      () =>
-        plainCv(src).then(
-          (t) => !off && (t ? setText(t) : setFailed(true)),
-          () => !off && setFailed(true),
-        ),
-    );
+    let again: ReturnType<typeof setTimeout> | undefined;
+    // A CV just uploaded can be a few seconds behind its row: asked for again, five times.
+    const load = (left: number) => {
+      const fail = () => {
+        if (off) return;
+        setFailed(true);
+        if (left) again = setTimeout(() => load(left - 1), 3000);
+      };
+      openPdf(src).then(
+        (d) => !off && (setFailed(false), setDoc(d)),
+        () => plainCv(src).then((t) => (t ? !off && (setFailed(false), setText(t)) : fail()), fail),
+      );
+    };
+    load(5);
     return () => {
       off = true;
+      clearTimeout(again);
     };
   }, [src]);
 
@@ -262,7 +271,9 @@ export default function CvPages({
   }, [doc, size, fit, src, calm]);
 
   return (
-    <div ref={box} className="h-full w-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    // The big viewer shows its scrollbar and leaves room under the last page (1 Dec 2026:
+    // the end of a CV sat under the screen's edge and its buttons, with no sign of more).
+    <div ref={box} className={"h-full w-full overflow-y-auto " + (fit === "width" ? "pb-6 [scrollbar-width:thin] max-md:pb-24" : "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden")}>
       {failed ? (
         <p className="flex h-full items-center justify-center text-[max(0.9125rem,13px)] text-ink-2">This CV could not be opened.</p>
       ) : text ? (

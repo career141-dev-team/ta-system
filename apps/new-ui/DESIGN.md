@@ -42,6 +42,7 @@ colour is always paired with its soft tint. **The AURA colours are for AI only.*
 | | `ink-2` | #4E5862 | secondary text |
 | | `ink-3` | #8A939C | hints, placeholders, disabled |
 | | `marker` | #1F2A37 | the "pen" colour for hand-drawn marks |
+| Paper | `paper` / `paper-ink` | #FFFFFF / #165B42 | printed on a CV page (the green box); never changes in dark mode |
 | Brand | `brand` | #165B42 | actions: primary buttons, links, selected |
 | | `brand-strong` | #0B3F2C | hover / pressed of a brand action |
 | | `brand-soft` | #E6F2EC | success-ish tint behind brand text |

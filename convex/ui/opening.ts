@@ -384,7 +384,7 @@ export const queueScoop = mutation({
       return refused(no);
     }
     try {
-      const id = await ctx.runMutation(internal.ta.scoopUpload.queue, {
+      const queued: { cvUploadId: string } = await ctx.runMutation(internal.ta.scoopUpload.queue, {
         actorId: user._id,
         openingId: args.openingId,
         fromUserId: args.fromUserId,
@@ -393,7 +393,9 @@ export const queueScoop = mutation({
         fileSize: file!.size,
         fileType: file!.contentType ?? "application/pdf",
       });
-      return { ok: true, cvUploadId: String(id), message: `Reading ${args.fileName}.` };
+      // The id itself: the whole answer as a string was "[object Object]", which no
+      // status read matched, so the bar sat at 4% until a refresh (1 Dec 2026).
+      return { ok: true, cvUploadId: queued.cvUploadId, message: `Reading ${args.fileName}.` };
     } catch (error) {
       return refused(inWords(error, "The CV could not be added. Try again."));
     }

@@ -31,7 +31,8 @@ export function cvTurn(o: { said: string; box: BoxText | null; cvText: string })
   return [
     `GREEN BOX: ${o.box ? JSON.stringify(o.box) : "(not on the CV yet - a change adds it)"}`,
     `CV TEXT:\n${o.cvText.slice(0, 12000) || "(the CV's text could not be read)"}`,
-    `RECRUITER: ${clip(o.said, 500)}`,
+    // Their own lines (Shift+Enter) are kept.
+    `RECRUITER: ${o.said.trim().slice(0, 500)}`,
   ].join("\n\n");
 }
 

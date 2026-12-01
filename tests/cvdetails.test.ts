@@ -62,3 +62,9 @@ test("each fact decides on its own", () => {
   assert.equal(patch.currentSalary, 120);
   assert.ok(!("expectedSalary" in patch));
 });
+
+test("an expected salary below the current one is kept, and 150k is a figure", () => {
+  const r = cvExtractionSchema.parse({ fullName: "A", currentSalary: "250k", expectedSalary: "150k" });
+  assert.deepEqual([r.currentSalary, r.expectedSalary], [250000, 150000]);
+  assert.equal(cvExtractionSchema.parse({ fullName: "A", expectedSalary: "1.2M" }).expectedSalary, 1200000);
+});

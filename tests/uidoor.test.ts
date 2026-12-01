@@ -112,6 +112,7 @@ eq("recent jobs: the running job first, then the latest end year, three at most"
 eq("recent jobs: none is none", recentJobs(undefined), []);
 eq("matches: the career is read from candidateResumes too", read("convex/ui/opening.ts").split("export const matches")[1].includes("candidateResumes"), true);
 eq("scoop status: own uploads only, the reader's own stage", read("convex/ui/opening.ts").includes("up.scoopedBy === user._id") && read("convex/ui/opening.ts").includes("internal.ta.scoopUpload.status"), true);
+eq("scoop upload: the screen gets the upload's id, which its status read matches", read("convex/ui/opening.ts").includes("cvUploadId: queued.cvUploadId"), true);
 eq("scoop: over 10 MB", scoopFileRefusal("a.pdf", 11 * 1024 * 1024, "application/pdf"), "a.pdf is over 10 MB. Save a smaller PDF and try again.");
 eq("scoop: rtf refused", scoopFileRefusal("a.rtf", 100, "application/rtf"), "a.rtf is not a PDF or a Word document.");
 eq("scoop: docx fine", scoopFileRefusal("a.docx", 100, ""), null);

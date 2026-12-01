@@ -1,4 +1,4 @@
-import { primeStore } from "@/data/prime";
+import { primeStore, staleOpening } from "@/data/prime";
 import { repo } from "@/data/store";
 import * as backend from "@/data/convex/backend";
 
@@ -15,4 +15,10 @@ export async function primeApplication(appId: string, actorId: string | null): P
   if (!appId || repo.application(appId)) return;
   const row = await backend.application({ id: actorId }, appId).catch(() => null);
   await primeStore(row?.openingId ? { openingId: row.openingId } : { allApplications: true });
+  // The opening was held from before this row existed (a CV just uploaded): its
+  // CV answered "Not found" until the rows aged out (1 Dec 2026). Read it again.
+  if (row?.openingId && !repo.application(appId)) {
+    staleOpening(row.openingId);
+    await primeStore({ openingId: row.openingId });
+  }
 }
