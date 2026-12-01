@@ -63,9 +63,10 @@ export const vectors = internalAction({
     const which = a.which ?? "false";
     const p: VPage = await ctx.runQuery(vectorPageRef, { which, cursor: a.cursor ?? null, n: 20 });
     let done = a.done ?? 0, failed = a.failed ?? 0;
-    // Four at a time: the backend's action slots stay free for live work.
-    for (let i = 0; i < p.ids.length; i += 4) {
-      const r = await Promise.allSettled(p.ids.slice(i, i + 4).map((candidateId) =>
+    // Eight at a time (owner 1 Dec: "raise it to 8"; was 4, ~140 a minute). The backend has 16 V8
+    // action slots: this job holds 9 (8 + itself), 7 stay free for live work.
+    for (let i = 0; i < p.ids.length; i += 8) {
+      const r = await Promise.allSettled(p.ids.slice(i, i + 8).map((candidateId) =>
         ctx.runAction(internal.matching.agent2.generateAndStoreEmbedding, { candidateId: candidateId as any })));
       for (const x of r) x.status === "fulfilled" ? done++ : failed++;
     }
