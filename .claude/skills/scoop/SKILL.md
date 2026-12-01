@@ -246,9 +246,9 @@ Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex impor
 - 2026-10-28 `d34d9a6` a scoop moved to Follow-up or Director Shortlist gets the opening's only active work location (`placeInOnlyLocation` in `ta/applications.ts`); Try again / Remove on failed scoop cards (`ta/hhUpload:retry`).
 
 <!-- skill-meta
-verified-commit: 4eed6a8c
-verified-hash: a8ae31512c30f7fa9a0bff857a1c66d4f4b4ca6b
-verified-date: 2026-11-27
+verified-commit: 9c37d198
+verified-hash: 9ca1fefbea0c3738dc55103dfc16271f27d9b045
+verified-date: 2026-12-01
 sources:
   convex/ta/scoopUpload.ts
   convex/lib/scoopMail.ts

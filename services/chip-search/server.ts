@@ -39,14 +39,16 @@ const PREFER_OPENROUTER = (process.env.C141_LLM_PROVIDER || "").trim().toLowerCa
 const MODEL = process.env.CHIP_MODEL || "claude-haiku-5-5";
 // Both agents on Haiku 5.5 (1 Dec 2026, owner: the API credit is $100 a month). Haiku 5.5 is $0.10/$0.50 per
 // million tokens against Sonnet 5.5's $2/$10, and keeps adaptive thinking and effort, so the query agent
-// still plans and checks its own queries. CHIP_AGENT_MODEL / CHIP_AGENT2_MODEL bring Sonnet back without a deploy.
+// still plans and checks its own queries. CHIP_AGENT_MODEL / CHIP_AGENT2_MODEL in /opt/chip-search/agent.env
+// (start.sh passes it) bring Sonnet back with a restart, no release.
 const AGENT_MODEL = process.env.CHIP_AGENT_MODEL || "claude-haiku-5-5";
 // The query agent (agent2.ts, 28 Nov 2026), on for everyone since 30 Nov (start.sh):
 // "on" = every /agent call, "test" = only calls that ask for it (body.v2), anything else = the first agent.
 const AGENT2_MODE = (process.env.C141_CHIP_AGENT2 || "").trim().toLowerCase();
 const AGENT2_MODEL = process.env.CHIP_AGENT2_MODEL || "claude-haiku-5-5";
-// "high", one step above Haiku's default: the query agent writes its own SQL, where thinking pays; on Haiku it costs cents.
-const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "high";
+// Haiku's default, "medium". "high" (1 Dec, #169) took 8-12 s a round live, 46-61 s a search, and the
+// first search ran out of time; Sonnet at medium was 7-15 s a search.
+const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "medium";
 const DEEPSEEK_MODEL = process.env.CHIP_FALLBACK_MODEL || "deepseek/deepseek-v4-flash";
 // A day's AI spend stops at this; the search then runs on the word rules alone.
 const DAILY_USD = Number(process.env.CHIP_DAILY_USD || 10);
