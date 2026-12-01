@@ -202,7 +202,21 @@ export const postApplicants = query({
     const people = await Promise.all(
       rows.map(async (a) => {
         const c = await ctx.db.get(a.candidateId);
-        return { ...card(a, c), stage: a.currentStage, score: a.aiMatchScore ?? a.taMatchScore ?? null, linkedinUrl: c?.linkedinUrl ?? null };
+        // The dated job history is on candidateResumes (as matches below).
+        const resume = c ? await ctx.db.query("candidateResumes").withIndex("by_candidateId", (q) => q.eq("candidateId", c._id)).first() : null;
+        const career = (resume?.jobHistory?.length ? resume.jobHistory : c?.jobHistory) ?? [];
+        const recent = recentJobs(career);
+        const base = card(a, c);
+        return {
+          ...base,
+          title: base.title ?? recent[0]?.title ?? null,
+          company: base.company ?? recent[0]?.company ?? null,
+          years: (c ? liveFacts(c, career).totalExperienceYears : null) ?? base.years,
+          jobs: recent.map((j) => ({ title: j.title ?? null, company: j.company ?? null, startDate: j.startDate ?? null, endDate: j.endDate ?? null })),
+          stage: a.currentStage,
+          score: a.aiMatchScore ?? a.taMatchScore ?? null,
+          linkedinUrl: c?.linkedinUrl ?? null,
+        };
       }),
     );
     const who = await names(ctx, people.map((p) => p.ownerId).filter((x): x is string => !!x));

@@ -352,7 +352,7 @@ export type DoorCard = {
   id: string; stage: string; name: string; title: string | null; company: string | null;
   location: string | null; years: number | null; noticeDays: number | null; phone: string | null;
   email: string | null; channel: string | null; replied: boolean; setNumber: number | null; addOn: boolean;
-  backup: boolean; linkedinUrl?: string | null; candidateId?: string | null; stopped?: boolean; owned: boolean; mine: boolean; lockedBy: string | null; missing: string[];
+  backup: boolean; linkedinUrl?: string | null; candidateId?: string | null; stopped?: boolean; fromLinkedInJobs?: boolean; owned: boolean; mine: boolean; lockedBy: string | null; missing: string[];
   gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[];
 };
 export type DoorBoard = Answer<{
