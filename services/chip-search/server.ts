@@ -35,12 +35,16 @@ const KEY = (process.env.ANTHROPIC_API_KEY || "").trim();
 const OPENROUTER_KEY = (process.env.OPENROUTER_API_KEY || "").trim();
 const PREFER_OPENROUTER = (process.env.C141_LLM_PROVIDER || "").trim().toLowerCase() === "openrouter";
 const MODEL = process.env.CHIP_MODEL || "claude-haiku-5-5";
-const AGENT_MODEL = process.env.CHIP_AGENT_MODEL || "claude-sonnet-5-5";
+// Both agents on Haiku 5.5 (1 Dec 2026, owner: the API credit is $100 a month). Haiku 5.5 is $0.10/$0.50 per
+// million tokens against Sonnet 5.5's $2/$10, and keeps adaptive thinking and effort, so the query agent
+// still plans and checks its own queries. CHIP_AGENT_MODEL / CHIP_AGENT2_MODEL bring Sonnet back without a deploy.
+const AGENT_MODEL = process.env.CHIP_AGENT_MODEL || "claude-haiku-5-5";
 // The query agent (agent2.ts, 28 Nov 2026), on for everyone since 30 Nov (start.sh):
 // "on" = every /agent call, "test" = only calls that ask for it (body.v2), anything else = the first agent.
 const AGENT2_MODE = (process.env.C141_CHIP_AGENT2 || "").trim().toLowerCase();
-const AGENT2_MODEL = process.env.CHIP_AGENT2_MODEL || "claude-sonnet-5-5";
-const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "medium";
+const AGENT2_MODEL = process.env.CHIP_AGENT2_MODEL || "claude-haiku-5-5";
+// "high", one step above Haiku's default: the query agent writes its own SQL, where thinking pays; on Haiku it costs cents.
+const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "high";
 const DEEPSEEK_MODEL = process.env.CHIP_FALLBACK_MODEL || "deepseek/deepseek-v4-flash";
 // A day's AI spend stops at this; the search then runs on the word rules alone.
 const DAILY_USD = Number(process.env.CHIP_DAILY_USD || 10);
@@ -69,8 +73,10 @@ const addSpend = (u: { input_tokens?: number; output_tokens?: number; prompt_tok
   const outTok = u?.output_tokens ?? u?.completion_tokens ?? 0;
   const sonnet = /sonnet/i.test(model);
   const deepseek = /deepseek/i.test(model);
-  const inRate = sonnet ? 2 : deepseek ? 0.3 : 1;
-  const outRate = sonnet ? 10 : deepseek ? 1.2 : 5;
+  // Haiku 5.5 is $0.10 / $0.50 (up to 100K tokens a prompt); older Haiku was $1 / $5.
+  const haiku55 = /haiku-5-5/i.test(model);
+  const inRate = sonnet ? 2 : deepseek ? 0.3 : haiku55 ? 0.1 : 1;
+  const outRate = sonnet ? 10 : deepseek ? 1.2 : haiku55 ? 0.5 : 5;
   spend.usd += (inTok * inRate + outTok * outRate) / 1e6;
 };
 
