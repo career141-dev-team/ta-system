@@ -78,5 +78,26 @@ console.log("what the agent is told");
 const d = describeTable(db);
 ok("names the tables and the real values", /create table people/.test(d) && /Eastern \(3\)/.test(d) && /Batticaloa \(2\)/.test(d) && /not on file \(1\)/.test(d), d.slice(-600));
 
+console.log("1 Dec 2026: places from the record, the unreachable left out, a CV headline not taken as the job");
+{
+  const t = buildTable(
+    [
+      person("ras", null, { place: place("Sri Lanka") }),
+      person("gone", "Colombo"),
+      person("amee", "Ampara", { title: "Civil Site Supervisor/Site Engineer", roles: ["civil_engineer"], jobs: [{ title: "Civil Site Supervisor/Site Engineer", company: "JK Garment" }, { title: "Machine Operator", company: "JK Garment", start: "2022", end: "present" }] }),
+    ],
+    ":memory:",
+    [
+      { id: "ras", n: "R W", e: true, p: true, t: "Location: No 249/8, Pipe Road, Koswatta, Battharamulla" },
+      { id: "gone", e: false, p: false, t: "Location: Colombo" },
+      { id: "amee", n: "A S", e: true, p: true },
+    ],
+  );
+  const q = (sql: string) => { const a = runQuery(t, sql); return a.ok ? JSON.stringify(a.rows) : a.error; };
+  ok("a card with no town takes it from the record's Location line, spelling and all", q("select district, province from people where id='ras'") === '[["Colombo","Western"]]', q("select town, district, province from people where id='ras'"));
+  ok("no name, no email, no phone: not in the table", q("select count(*) from people where id='gone'") === "[[0]]");
+  ok("the present job is the title, the headline's role not trusted", q("select title, role from people where id='amee'") === '[["Machine Operator",null]]', q("select title, role from people where id='amee'"));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

@@ -28,7 +28,7 @@ import { cachedEngineSearch, deskCriteria, engineSearch, incompleteProblem, quic
 import { conversationText, describe, parseBoolean, parseConversation, parseQuery } from "@/lib/query";
 import { keywordRetrieve } from "@/lib/retrieve";
 import { currentUser } from "@/lib/session";
-import { countFits, searchStart, personOf, asNear, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
+import { cleanReply, countFits, searchStart, personOf, asNear, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
 import { uiCors } from "@/lib/uiCors";
 import { safeErrorMessage } from "@/lib/userError";
 
@@ -96,14 +96,16 @@ export async function POST(req: NextRequest) {
   const vocab = repo.vocabulary();
   const all = q.split("\n");
   // "doctors" must find the title "Doctor": the message is read as typed and with plurals made single.
-  const titlesOf = (s: string) => [...new Set([...parseQuery(s, vocab).criteria.titles, ...parseQuery(s.replace(/([a-z]{3,})s/gi, "$1"), vocab).criteria.titles])];
+  const titlesOf = (s: string) => [...new Set([...parseQuery(s, vocab).criteria.titles, ...parseQuery(s.replace(/\b([a-z]{3,})s\b/gi, "$1"), vocab).criteria.titles])];
   const from = searchStart(all, titlesOf);
   const current = all.slice(from).join("\n");
   const said = guide ? `${guide}\n${current}` : current;
   const want = genderAsked(said);
   const edu = educationAsked(said);
-  const askedLimit = limitAsked(said, ROWS);
-  const cap = askedLimit ?? ROWS;
+  // Up to 200 when the recruiter asks for all of them (1 Dec 2026: "give me all 154").
+  const askedLimit = limitAsked(said, 200);
+  // At least 20 shown whatever number is asked (owner 30 Nov 2026); a bigger number wins.
+  const cap = askedLimit ? Math.max(askedLimit, 20) : ROWS;
   const turns = guide ? [`Project guidelines (keep them for every search here): ${guide}`, ...q.split("\n")] : q.split("\n");
 
   // 27 Nov 2026: try the tool-calling agent over the 94,830-card chip search engine first.
@@ -170,15 +172,14 @@ export async function POST(req: NextRequest) {
       const ed = byEducation(found.map(({ a, c }) => ({ ...personOf(c, a.fit, a.reason), ...(a.tier === "unconfirmed" ? { unsure: true } : {}) })), edu);
       const rows = ed.rows.slice(0, cap);
       // The chat shows plain text: a model's **bold** or `code` marks would show as symbols.
-      // Kept as lines (the screen draws a first line and "- " points); bold, code and heading marks go.
-      const plain = (s: string) => s.replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "").replace(/^\s*[*•]\s+/gm, "- ").replace(/\n{3,}/g, "\n\n").trim();
+      const plain = cleanReply;
       if (rows.length || agentAns.reply) {
         return answer(req, {
           ok: true,
           total: askedLimit || edu ? rows.length : Math.max(rows.length, agentAns.total),
           rows: await withCvs(rows),
           read: agentAns.read || null,
-          reply: agentAns.reply ? countFits(plain(agentAns.reply), rows.length) : null,
+          reply: agentAns.reply ? countFits(plain(agentAns.reply), rows.length, agentAns.total) : null,
           trail: agentAns.trail?.length ? agentAns.trail.slice(0, 12) : undefined,
           chips: [],
           refining: false,
@@ -232,7 +233,7 @@ export async function POST(req: NextRequest) {
       const rows = ed.rows.slice(0, cap);
       // 30 Nov 2026: fewer than asked (10 when no number) - fill with the nearest others, marked and
       // scored low. A gender asked for is never loosened.
-      const short = (askedLimit ?? 10) - rows.length;
+      const short = Math.max(askedLimit ?? 0, 20) - rows.length;
       if (short > 0 && chip.near?.length) {
         const spare = chip.near.slice(0, short * 4);
         await primeStore({ candidateIds: spare.map((h) => h.id) });

@@ -87,6 +87,9 @@ export async function chipAgent(body: {
 /** Explicit result count asked in a prompt ("show top 10", "first 5", "give me 15"), clamped 1..max. */
 export function limitAsked(text: string, max = 60): number | null {
   const t = text.toLowerCase();
+  // "give me all 154 candidates", "show all of them" (1 Dec 2026): the number, or as many as can be shown.
+  const all = t.match(/\b(?:show|give(?:\s+me)?|list|send|get)\s+(?:me\s+)?all\b(?:\s+(?:the\s+|of\s+the\s+)?(\d{1,3})\b)?/);
+  if (all) return all[1] ? Math.min(max, Number(all[1])) || max : max;
   const m =
     t.match(/\b(?:show|give(?:\s+me)?|list|return|send|get|only)\s+(?:the\s+)?(?:top|first|best)?\s*(\d{1,2})\b/) ??
     t.match(/\b(?:top|first|best)\s+(\d{1,2})\b/);
