@@ -42,6 +42,11 @@ const NEAR_FILL = 20;
 const NEAR_FIT = 39;
 const FINAL_MAX = 5000;
 const CV_READ_MAX = 3000;
+// Asked about a few people (up to 3), each one's CV is read in full - live from Cloudflare when the
+// bridge has it - instead of the first 3,000 characters (owner, 1 Dec 2026: "connect the chat to the raw
+// text and find the details they want").
+const CV_FULL_MAX = 12000;
+const CV_FULL_PEOPLE = 3;
 
 const system = (tables: string) => `You are AURA, searching a recruitment firm's CV database in Sri Lanka for a recruiter. You search by writing SQL yourself.
 
@@ -128,6 +133,8 @@ const clip = (v: unknown) => (typeof v === "string" && v.length > 300 ? `${v.sli
 export type Extras = {
   rank?: (ids: Set<string>, job: string) => Promise<{ placed: number; hits: { id: string; score: number; why: string[] }[] }>;
   similar?: Similar;
+  /** The whole CV of a few people, read live from Cloudflare (the bridge, 1 Dec 2026). Missing people are left out. */
+  cvFull?: (ids: string[]) => Promise<Map<string, string>>;
 };
 const LIST_MAX = 5000;
 const RANK_TOOL = {
@@ -439,8 +446,15 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
           // The ids are our own (looked up in the cards above), so they can go into the query as they are.
           const cv = new Map<string, string>();
           if (withCv && found.length) {
-            const a = await query(`select person_id, substr(body, 1, ${CV_READ_MAX}) from cv_text where person_id in (${found.map((c) => `'${String(c.id).replace(/'/g, "''")}'`).join(",")})`, 10);
-            if (a.ok) for (const r of a.rows) cv.set(String(r[0]), String(r[1] ?? ""));
+            const few = found.length <= CV_FULL_PEOPLE;
+            if (few && extras.cvFull) {
+              try { for (const [id, t] of await extras.cvFull(found.map((c) => String(c.id)))) if (t.trim()) cv.set(id, t.slice(0, CV_FULL_MAX)); } catch { /* the copy below */ }
+            }
+            const rest = found.filter((c) => !cv.has(c.id));
+            if (rest.length) {
+              const a = await query(`select person_id, substr(body, 1, ${few ? CV_FULL_MAX : CV_READ_MAX}) from cv_text where person_id in (${rest.map((c) => `'${String(c.id).replace(/'/g, "''")}'`).join(",")})`, 10);
+              if (a.ok) for (const r of a.rows) cv.set(String(r[0]), String(r[1] ?? ""));
+            }
           }
           // The cards in memory hold no names; the table does.
           const where = await placesOf(found.map((c) => String(c.id)));

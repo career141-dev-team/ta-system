@@ -385,6 +385,29 @@ console.log("CV text: what no column holds");
   ]);
   await createQueryAgent(cards, cvq, "", m.call)({ turns: ["who speaks tamil"] });
   ok("the agent can read a CV; a person with none says so", /team of 20/.test(read.people[0].cv) && read.people[1].cv === "no CV text on file", JSON.stringify(read).slice(0, 300));
+
+  // The bridge (1 Dec 2026): a question about a few people reads each one's whole CV live; the table's copy
+  // is the fallback for anyone the bridge cannot open, and nobody is asked of the bridge for a long list.
+  const kdb = buildTable(cards, ":memory:", [{ id: "batti-f", t: "Accountant.", k: "cv-rawtext/b.txt" }]);
+  ok("each CV's key is kept in its own table", JSON.stringify((runQuery(kdb, "select person_id, key from cv_keys") as { rows?: unknown }).rows) === JSON.stringify([["batti-f", "cv-rawtext/b.txt"]]));
+  ok("the agent is not told about the keys", !/cv_keys/.test(describeTable(kdb)));
+  let asked: string[] = [];
+  const bridge = { cvFull: async (ids: string[]) => { asked = ids; return new Map([["batti-f", "Full CV: notice period two months. ".repeat(10)]]); } };
+  let full: any;
+  const fm = scripted([
+    () => ({ content: [tool("read_people", { ids: ["batti-f", "ampara-f"], with_cv: true })] }),
+    (msgs) => { full = lastResult(msgs); return { content: [{ type: "text", text: "Done." }] }; },
+  ]);
+  await createQueryAgent(cards, cvq, "", fm.call, bridge)({ turns: ["batti-f notice period"] });
+  ok("a few people: the whole CV comes from the bridge, the rest from the table", /notice period two months/.test(full.people[0].cv) && full.people[1].cv === "no CV text on file" && asked.length === 2, JSON.stringify(full).slice(0, 300));
+  asked = [];
+  const many = ["batti-f", "ampara-f", "kandy-f", "katt-m"];
+  const mm = scripted([
+    () => ({ content: [tool("read_people", { ids: many, with_cv: true })] }),
+    () => ({ content: [{ type: "text", text: "Done." }] }),
+  ]);
+  await createQueryAgent(cards, cvq, "", mm.call, bridge)({ turns: ["eastern accountants"] });
+  ok("a long list never goes to the bridge", asked.length === 0);
 }
 
 console.log("the table built in its own process, from the files");
