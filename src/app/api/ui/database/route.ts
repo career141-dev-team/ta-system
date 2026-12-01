@@ -96,13 +96,14 @@ export async function POST(req: NextRequest) {
   const vocab = repo.vocabulary();
   const all = q.split("\n");
   // "doctors" must find the title "Doctor": the message is read as typed and with plurals made single.
-  const titlesOf = (s: string) => [...new Set([...parseQuery(s, vocab).criteria.titles, ...parseQuery(s.replace(/([a-z]{3,})s/gi, "$1"), vocab).criteria.titles])];
+  const titlesOf = (s: string) => [...new Set([...parseQuery(s, vocab).criteria.titles, ...parseQuery(s.replace(/\b([a-z]{3,})s\b/gi, "$1"), vocab).criteria.titles])];
   const from = searchStart(all, titlesOf);
   const current = all.slice(from).join("\n");
   const said = guide ? `${guide}\n${current}` : current;
   const want = genderAsked(said);
   const edu = educationAsked(said);
-  const askedLimit = limitAsked(said, ROWS);
+  // Up to 200 when the recruiter asks for all of them (1 Dec 2026: "give me all 154").
+  const askedLimit = limitAsked(said, 200);
   // At least 20 shown whatever number is asked (owner 30 Nov 2026); a bigger number wins.
   const cap = askedLimit ? Math.max(askedLimit, 20) : ROWS;
   const turns = guide ? [`Project guidelines (keep them for every search here): ${guide}`, ...q.split("\n")] : q.split("\n");
@@ -178,7 +179,7 @@ export async function POST(req: NextRequest) {
           total: askedLimit || edu ? rows.length : Math.max(rows.length, agentAns.total),
           rows: await withCvs(rows),
           read: agentAns.read || null,
-          reply: agentAns.reply ? countFits(plain(agentAns.reply), rows.length) : null,
+          reply: agentAns.reply ? countFits(plain(agentAns.reply), rows.length, agentAns.total) : null,
           trail: agentAns.trail?.length ? agentAns.trail.slice(0, 12) : undefined,
           chips: [],
           refining: false,

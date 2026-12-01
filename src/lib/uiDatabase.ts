@@ -113,10 +113,11 @@ export function searchStart(turns: string[], titlesOf: (s: string) => string[]):
  * IT Directors" over 6 rows, "15 accountants in Jaffna" over 13). A smaller number is left alone: the
  * list may hold near matches after the ones that met everything.
  */
-export const countFits = (reply: string, shown: number) => {
+export const countFits = (reply: string, shown: number, total?: number) => {
   if (!shown) return reply;
   const [first, ...rest] = reply.split("\n");
-  const fixed = first.replace(/\b(\d{1,3})\b/, (n) => (Number(n) > shown ? String(shown) : n));
+  // The search's own total stays (1 Dec 2026: "154 civil engineers" became "8"); the list says how many show.
+  const fixed = first.replace(/\b(\d{1,3})\b/, (n) => (Number(n) > shown && Number(n) !== total ? String(shown) : n));
   return [fixed, ...rest].join("\n");
 };
 
@@ -126,7 +127,10 @@ export const countFits = (reply: string, shown: number) => {
  * (owner 30 Nov 2026) - dropped with the line that introduces it.
  */
 export const cleanReply = (s: string) =>
-  s.replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "").replace(/^\s*[*•]\s+/gm, "- ")
+  s.replace(/\*\*|__|`/g, "")
+    // "6 Sales Executives in Kandy. Here are the best 10 ..." (1 Dec 2026): the promise goes; the list shows them.
+    .replace(/([.!:]) +here are (the )?(top|best|\d)[^\n]*/gi, "$1")
+    .replace(/^#+\s*/gm, "").replace(/^\s*[*•]\s+/gm, "- ")
     .split("\n").filter((l) => !/^\s*\d+[.)]\s/.test(l) && !/^\s*-?\s*here are (the )?(top|best|\d)/i.test(l)).join("\n")
     .replace(/\n{3,}/g, "\n\n").trim();
 

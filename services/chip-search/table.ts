@@ -19,6 +19,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { PLACE_BY_ID, COUNTRY_BY_CODE, lineage } from "../../convex/lib/search/lists/places";
 import { LEVELS } from "../../convex/lib/search/lists/levels";
+import { placeOfText } from "../../convex/lib/search/lkPlaces";
 import { runQuery } from "./sql";
 export { runQuery, type QueryAnswer } from "./sql";
 
@@ -122,9 +123,13 @@ export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iter
     const pl = placeColumns(c.place, c.country);
     const jobs: any[] = Array.isArray(c.jobs) ? c.jobs : [];
     const lv = num(c.level) ?? num(jobs[0]?.level);
+    // A CV headline read as an undated first job while a dated job is "present" (129 cards; 1 Dec 2026: a
+    // machine operator listed as a civil engineer from "Civil Site Supervisor" at the top of his CV): the
+    // present job is the title, and the role group read from the headline is not trusted.
+    const now = !jobs[0]?.start && !jobs[0]?.end ? jobs.find((j, i) => i > 0 && j.end === "present" && j.start) : undefined;
     const age = c.dob && Number.isFinite(Date.parse(c.dob)) ? Math.floor(year - Date.parse(c.dob) / (365.25 * 864e5)) : null;
     person.run(
-      c.id, null, str(c.title) ?? str(jobs[0]?.title), str(c.roles?.[0]), str(c.family), lv, lv != null ? LEVELS[lv]?.label ?? null : null,
+      c.id, null, now ? str(now.title) : str(c.title) ?? str(jobs[0]?.title), now ? null : str(c.roles?.[0]), str(c.family), lv, lv != null ? LEVELS[lv]?.label ?? null : null,
       num(c.years), age, c.gender === "female" || c.gender === "male" ? c.gender : null,
       pl.town, pl.district, pl.province, pl.country, pl.country_code, str(c.nationality),
       num(c.noticeDays), num(c.salary?.usdMonthly), str(jobs[0]?.company),
@@ -150,16 +155,34 @@ export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iter
     const contact = db.prepare("update people set has_email = ?, has_phone = ? where id = ?");
     // Gender read from the first name (gender.ts), only where the card has none of its own.
     const byName = db.prepare("update people set gender = ?, gender_from = 'name' where id = ? and gender is null");
-    const known = db.prepare("select 1 from people where id = ?");
+    const known = db.prepare("select town from people where id = ?");
+    // A card with no town (29% of cards: built once, from the CV as it was, against a short place list) takes
+    // its place from the record's Location line, read against every place in Sri Lanka with its spellings
+    // (1 Dec 2026, live: "Koswatta, Battharamulla" on screen, "no town on file" from the AI). Code only.
+    const placed = db.prepare("update people set town = ?, district = ?, province = ?, country = 'Sri Lanka', country_code = 'LK' where id = ?");
     const put = withText ? db.prepare("insert into cv_text (person_id, body) values (?, ?)") : null;
     db.exec("begin");
     for (const r of extra) {
-      if (!r?.id || !known.get(r.id)) continue;
+      const row = r?.id ? (known.get(r.id) as { town: string | null } | undefined) : undefined;
+      if (!row) continue;
+      const loc = !row.town && r.t ? /^Location: (.+)$/m.exec(r.t)?.[1] : undefined;
+      if (loc) {
+        const p = placeOfText(loc);
+        if (p.precision === "town" || p.precision === "district") placed.run(p.precision === "town" ? p.name ?? null : null, p.district ?? null, p.province?.replace(/ Province$/, "") ?? null, r.id);
+      }
       if (r.n) name.run(String(r.n), r.id);
       if (typeof r.e === "boolean") contact.run(r.e ? 1 : 0, r.p === true ? 1 : 0, r.id);
       if (r.g === "f" || r.g === "m") byName.run(r.g === "f" ? "female" : "male", r.id);
       if (put && r.t) put.run(r.id, r.t);
     }
+    db.exec("commit");
+    // People a recruiter cannot reach - no name, no email, no phone (the Aug-Sep import, ~29%) - are never
+    // shown (route.ts `reachable`), so they leave the table too (1 Dec 2026, live: "154 civil engineers"
+    // counted and picked them, the screen hid them, and 8 rows showed). Counts and picks now match the rows.
+    db.exec("begin");
+    db.exec("delete from people where name is null and has_email = 0 and has_phone = 0");
+    for (const t of ["jobs", "job_company_types", "qualifications", "skills", "languages"]) db.exec(`delete from ${t} where person_id not in (select id from people)`);
+    if (withText) db.exec("delete from cv_text where person_id not in (select id from people)");
     db.exec("commit");
   }
   db.exec("pragma query_only = on");

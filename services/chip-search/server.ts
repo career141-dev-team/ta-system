@@ -348,7 +348,7 @@ const server = http.createServer(async (req, res) => {
       const names: Record<string, string> = {};
       if (body.names && typeof body.names === "object") for (const id of currentIds) if (typeof body.names[id] === "string") names[id] = body.names[id].slice(0, 80);
       const wantGender = body.wantGender === "female" || body.wantGender === "male" ? body.wantGender : null;
-      const limit = Number.isFinite(Number(body.limit)) && Number(body.limit) > 0 ? Math.min(60, Math.round(Number(body.limit))) : null;
+      const limit = Number.isFinite(Number(body.limit)) && Number(body.limit) > 0 ? Math.min(200, Math.round(Number(body.limit))) : null;
       // The query agent when it is switched on; if it cannot answer, the first agent does, so the chat is never worse off.
       const v2 = !!agent2 && (AGENT2_MODE === "on" || (AGENT2_MODE === "test" && body.v2 === true));
       const cacheKey = JSON.stringify({ turns, currentIds, wantGender, limit, g: Object.keys(genders).length, n: Object.keys(names).length, v2 });
@@ -361,9 +361,15 @@ const server = http.createServer(async (req, res) => {
         lastSearch.set(key, { at: Date.now(), last: r2.last });
       }
       const r = r2 ?? (await agent({ turns, currentIds, genders, names, wantGender, limit }));
+      // One line per search, so a slow or unfinished one can be read afterwards (1 Dec 2026: no trace of a
+      // "ran out of time" run). No words of the search, only its shape.
+      if (v2) log(`agent2: ${r2 ? `${r2.steps} rounds, ${r2.ms} ms, ${r2.candidates.length} people${r2.unfinished ? ", unfinished" : ""}` : "no answer"}, ${turns.length} messages, ${claudeOut() ? "DeepSeek" : "Claude first"}`);
       if (!r) return send(res, 502, { ok: false, message: "Agent could not answer." });
-      if (agentCache.size > 100) agentCache.clear();
-      agentCache.set(cacheKey, { at: Date.now(), r });
+      // An unfinished answer is not kept: its reply says "ask again", which must search again.
+      if (!(r as { unfinished?: boolean }).unfinished) {
+        if (agentCache.size > 100) agentCache.clear();
+        agentCache.set(cacheKey, { at: Date.now(), r });
+      }
       return send(res, 200, r);
     }
     if (req.url === "/check") {

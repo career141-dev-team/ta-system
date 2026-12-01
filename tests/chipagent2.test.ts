@@ -122,7 +122,8 @@ console.log("the first live run's fault: people described in the reply, none han
   ok("the model is told to hand people over by id, and what a null email flag means", /selects people\.id/.test(m.seen[0].system) && /not known yet/.test(m.seen[0].system));
   const fdb = buildTable(cards.map((c) => ({ ...c, hasEmail: undefined })), ":memory:", [{ id: "kandy-f", e: true, p: false }, { id: "india-f", e: false }], { cvText: false });
   const flags = runQuery(fdb, "select id, has_email, has_phone from people where id in ('kandy-f','india-f','batti-f') order by id");
-  ok("email / phone flags come with the names file; no line means not known", flags.ok && JSON.stringify(flags.rows) === JSON.stringify([["batti-f", null, null], ["india-f", 0, 0], ["kandy-f", 1, 0]]), JSON.stringify(flags));
+  // india-f has no name, no email and no phone: nobody can reach them, so they are not in the table (1 Dec 2026).
+  ok("email / phone flags come with the names file; no line means not known; the unreachable are left out", flags.ok && JSON.stringify(flags.rows) === JSON.stringify([["batti-f", null, null], ["kandy-f", 1, 0]]), JSON.stringify(flags));
   ok("the agent is told how many have an email, and how many are not known yet", /Has an email: .*not known yet \(3\)/.test(describeTable(fdb)), describeTable(fdb).split("\n").find((l) => l.startsWith("Has an email")));
 }
 
@@ -291,6 +292,19 @@ console.log("every list shows at least 20 (owner 30 Nov)");
   const c = r?.candidates ?? [];
   ok("10 asked: 20 shown, the 3 matches first, the rest marked and scored under 40", c.length === 20 && c.slice(0, 3).every((x) => x.tier === "confirmed") && c.slice(3).every((x) => x.tier === "unconfirmed" && x.fit < 40), JSON.stringify(c.map((x) => `${x.id}:${x.tier[0]}${x.fit}`)));
   ok("never the other gender", c.every((x) => x.gender === "female"));
+}
+
+console.log("a place asked is never topped up from other towns (owner 1 Dec)");
+{
+  const many = Array.from({ length: 30 }, (_, i) => person(`p${i}`, i < 3 ? "Colombo" : "Kandy"));
+  const pdb = buildTable(many);
+  const pq: Query = async (sql, max) => runQuery(pdb, sql, max);
+  let ranked = 0;
+  const rank = async () => { ranked++; return { placed: 30, hits: many.map((c, i) => ({ id: c.id, score: 300 - i, why: [] })) }; };
+  const m = scripted([() => ({ content: [tool("finish", { reply: "3 in Colombo.", searched: "x", final_sql: "select id from people where town = 'Colombo'", candidates: [{ id: "p0", fit: 90, reason: "r" }] })] })]);
+  const r = await createQueryAgent(many, pq, "", m.call, { rank })({ turns: ["accountants only in Colombo"] });
+  const c = r?.candidates ?? [];
+  ok("only the 3 Colombo people, nobody from Kandy", c.length === 3 && c.every((x) => ["p0", "p1", "p2"].includes(x.id)), JSON.stringify(c.map((x) => x.id)));
 }
 
 console.log("the chat: what it searched, and the search before");

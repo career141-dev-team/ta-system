@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Candidate } from "../src/data/types";
+import { limitAsked } from "../src/lib/chipSearchClient";
 import { MAX_TURNS, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf, searchStart, countFits, cleanReply } from "../src/lib/uiDatabase";
 
 let n = 0;
@@ -64,6 +65,14 @@ ok("the first line never promises more people than the list shows", () => {
   assert.equal(countFits("15 accountants in Jaffna.", 13), "13 accountants in Jaffna.");
   assert.equal(countFits("Only 1 meets everything.", 3), "Only 1 meets everything.");
   assert.equal(countFits("Top 10.", 0), "Top 10.");
+  assert.equal(countFits("154 civil engineers with 8+ years.", 60, 154), "154 civil engineers with 8+ years.", "the search's own total stays");
+  assert.equal(cleanReply("6 Sales Executives in Kandy. Here are the best 10 by title."), "6 Sales Executives in Kandy.");
+  assert.equal(limitAsked("give me all 154 candidates", 200), 154);
+  assert.equal(limitAsked("show all of them", 200), 200);
+  assert.equal(limitAsked("top 10 accountants", 200), 10);
+  // 1 Dec 2026: script edits had turned "\b" into a backspace character, so two word patterns never matched.
+  for (const f of ["src/app/api/ui/database/route.ts", "src/lib/chipSearchClient.ts", "src/lib/uiDatabase.ts", "services/chip-search/agent2.ts", "services/chip-search/table.ts"])
+    assert.ok(!fs.readFileSync(f, "utf8").includes(String.fromCharCode(8)), `${f} holds a backspace character`);
 });
 
 ok("the reply never lists the people the list shows", () => {

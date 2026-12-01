@@ -65,6 +65,7 @@ function cleanPart(p: string): string {
 const SPELLINGS: Record<string, string> = {
   gothatuwa: "kolonnawa", // not in the place list; Gothatuwa sits in Kolonnawa
   boralasgamuwa: "boralesgamuwa",
+  battharamulla: "battaramulla", // owner, 1 Dec 2026: a record spelled it so; the AI said "no town on file"
 };
 
 export function placeOfText(raw: string | null | undefined): CandidatePlace {
