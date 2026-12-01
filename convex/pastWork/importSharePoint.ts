@@ -1,0 +1,108 @@
+/**
+ * Brings the old L lists from SharePoint into the Master Sheet tables (stage A,
+ * 1 Dec 2026). SharePoint is only read. Running it again updates a list, never
+ * doubles it.
+ *
+ * Run through the production release pipeline (run_function
+ * pastWork/importSharePoint:run, run_args {"dryRun": true, "limit": 20}). The
+ * result lands in the Actions log of a public repository, so it carries counts
+ * only: no file name, path or person.
+ */
+import { v } from "convex/values";
+import { makeFunctionReference } from "convex/server";
+import { internalAction, internalMutation } from "../_generated/server";
+import { getGraphToken } from "../communications/emailAgent";
+import { CV_SITE, graphReader } from "../lib/graphRead";
+import { readPastList, type Sheet } from "../lib/pastList";
+
+const person = v.object({
+  linkKey: v.optional(v.string()), url: v.optional(v.string()), name: v.optional(v.string()),
+  title: v.optional(v.string()), company: v.optional(v.string()), phone: v.optional(v.string()),
+  comment: v.optional(v.string()), sheet: v.number(), row: v.number(),
+});
+const list = v.object({
+  sourceId: v.string(), path: v.string(), fileName: v.string(),
+  client: v.optional(v.string()), position: v.optional(v.string()), year: v.optional(v.number()),
+  status: v.union(v.literal("ok"), v.literal("check")), why: v.array(v.string()),
+});
+
+/** One list and its people, replacing what an earlier run saved for the same file. */
+export const save = internalMutation({
+  args: { list, people: v.array(person) },
+  handler: async (ctx, args) => {
+    const row = { ...args.list, peopleCount: args.people.length, importedAt: Date.now() };
+    const old = await ctx.db.query("pastAssignments").withIndex("by_sourceId", (q) => q.eq("sourceId", args.list.sourceId)).first();
+    if (old) {
+      for (const p of await ctx.db.query("pastProfiles").withIndex("by_assignment", (q) => q.eq("assignmentId", old._id)).take(4000)) await ctx.db.delete(p._id);
+      await ctx.db.replace(old._id, row);
+    }
+    const assignmentId = old?._id ?? (await ctx.db.insert("pastAssignments", row));
+    for (const p of args.people) await ctx.db.insert("pastProfiles", { assignmentId, ...p });
+    return assignmentId;
+  },
+});
+
+const saveRef = makeFunctionReference<"mutation">("pastWork/importSharePoint:save");
+
+/** ponytail: sheets and people per file are capped; the old lists run to about 100 rows. */
+const MAX_SHEETS = 6;
+const MAX_PEOPLE = 1500;
+
+export const run = internalAction({
+  args: { dryRun: v.optional(v.boolean()), limit: v.optional(v.number()), start: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const dryRun = args.dryRun !== false;
+    const limit = Math.min(args.limit ?? 20, 100);
+    const started = Date.now();
+    const token = await getGraphToken();
+    if (!token) throw new Error("No Microsoft token: check the MS_ settings on the server.");
+    const get = graphReader(token);
+    const site = await get(`https://graph.microsoft.com/v1.0/sites/${CV_SITE}`);
+    const drive = `https://graph.microsoft.com/v1.0/sites/${site.id}/drive`;
+
+    const files: { id: string; name: string; path: string }[] = [];
+    let url: string | undefined = `${drive}/root/delta?$top=2000&$select=id,name,file,parentReference`;
+    while (url) {
+      const page: any = await get(url);
+      for (const x of page.value) {
+        if (!x.file || !/\.(xlsx|xlsm)$/i.test(x.name) || x.name.startsWith("~") || /mastersheet/i.test(x.name)) continue;
+        files.push({ id: x.id, name: x.name, path: decodeURIComponent((x.parentReference?.path ?? "").split("root:")[1] ?? "") });
+      }
+      url = page["@odata.nextLink"];
+    }
+    // The same order every run, so `start` continues where the last run stopped.
+    files.sort((a, b) => `${a.path}/${a.name}`.localeCompare(`${b.path}/${b.name}`));
+
+    const totals = { lists: 0, people: 0, withLink: 0, withPhone: 0, ok: 0, check: 0, noPeople: 0, failed: 0 };
+    const why: Record<string, number> = {};
+    let next = args.start ?? 0;
+    for (; next < files.length && totals.lists < limit && Date.now() - started < 8 * 60_000; next++) {
+      const file = files[next];
+      try {
+        const book = await get(`${drive}/items/${file.id}/workbook/worksheets`);
+        const sheets: Sheet[] = [];
+        for (const s of book.value.slice(0, MAX_SHEETS)) {
+          sheets.push(await get(`${drive}/items/${file.id}/workbook/worksheets/${encodeURIComponent(s.id)}/usedRange(valuesOnly=true)?$select=text,formulas`));
+        }
+        const read = readPastList(file.name, sheets);
+        // A spreadsheet with nobody in it is not an L list (a count sheet, a plan).
+        if (!read.people.length) { totals.noPeople++; continue; }
+        const people = read.people.slice(0, MAX_PEOPLE);
+        totals.lists++;
+        totals.people += people.length;
+        totals.withLink += people.filter((p) => p.url).length;
+        totals.withPhone += people.filter((p) => p.phone).length;
+        totals[read.status]++;
+        for (const reason of read.why) why[reason] = (why[reason] ?? 0) + 1;
+        if (!dryRun) {
+          const { client, position, year, status } = read;
+          await ctx.runMutation(saveRef, { list: { sourceId: file.id, path: file.path, fileName: file.name, client, position, year, status, why: read.why }, people });
+        }
+      } catch {
+        // Counted, not logged: the error text can carry a file name.
+        totals.failed++;
+      }
+    }
+    return { dryRun, spreadsheets: files.length, start: args.start ?? 0, next: next < files.length ? next : null, ...totals, why };
+  },
+});

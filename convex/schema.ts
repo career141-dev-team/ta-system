@@ -3073,6 +3073,22 @@ export default defineSchema({
     // Profile Feedback numbers (30 Nov): one TA's eye-marks in one month.
     .index("by_addedBy_eyeMarkedAt", ["addedBy", "eyeMarkedAt"]),
 
+  /** Master Sheet (stage A, 1 Dec): one old L list from SharePoint. Old people are
+   *  kept apart from candidates and the pipeline; nothing here counts as effort. */
+  pastAssignments: defineTable({
+    sourceId: v.string(), path: v.string(), fileName: v.string(),
+    client: v.optional(v.string()), position: v.optional(v.string()), year: v.optional(v.number()),
+    status: v.union(v.literal("ok"), v.literal("check")), why: v.array(v.string()),
+    peopleCount: v.number(), importedAt: v.number(),
+  }).index("by_sourceId", ["sourceId"]),
+
+  pastProfiles: defineTable({
+    assignmentId: v.id("pastAssignments"),
+    linkKey: v.optional(v.string()), url: v.optional(v.string()), name: v.optional(v.string()),
+    title: v.optional(v.string()), company: v.optional(v.string()), phone: v.optional(v.string()),
+    comment: v.optional(v.string()), sheet: v.number(), row: v.number(),
+  }).index("by_assignment", ["assignmentId"]),
+
   /** Calls made to find a contact number for somebody being headhunted. */
   refereeCalls: defineTable({
     openingId: v.id("jobs"),

@@ -10,9 +10,8 @@ import { v } from "convex/values";
 import { paginationOptsValidator, makeFunctionReference } from "convex/server";
 import { internalAction, internalQuery } from "../_generated/server";
 import { getGraphToken } from "../communications/emailAgent";
+import { CV_SITE, graphReader } from "../lib/graphRead";
 import { nameKey, report, type SpFile } from "../lib/sharePointCompare";
-
-const SITE = "careerc141.sharepoint.com:/sites/CVRepository";
 
 export const page = internalQuery({
   args: { table: v.union(v.literal("cvUploads"), v.literal("candidates")), paginationOpts: paginationOptsValidator },
@@ -51,20 +50,9 @@ export const run = internalAction({
 
     const token = await getGraphToken();
     if (!token) throw new Error("No Microsoft token: check the MS_ settings on the server.");
-    const get = async (url: string): Promise<any> => {
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(45_000) });
-        if (res.status === 429 || res.status >= 500) {
-          await new Promise((r) => setTimeout(r, 1000 * (Number(res.headers.get("retry-after")) || 3)));
-          continue;
-        }
-        if (!res.ok) throw new Error(`SharePoint answered ${res.status}. The server's Microsoft app may not have file read access.`);
-        return res.json();
-      }
-      throw new Error("SharePoint kept refusing (throttled).");
-    };
+    const get = graphReader(token);
 
-    const site = await get(`https://graph.microsoft.com/v1.0/sites/${SITE}`);
+    const site = await get(`https://graph.microsoft.com/v1.0/sites/${CV_SITE}`);
     const files: SpFile[] = [];
     let url: string | undefined = `https://graph.microsoft.com/v1.0/sites/${site.id}/drive/root/delta?$top=2000&$select=name,file,size,parentReference`;
     while (url) {
