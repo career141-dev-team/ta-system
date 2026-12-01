@@ -26,6 +26,8 @@ import { createQueryAgent, type LastSearch } from "./agent2";
 import { createQuerier } from "./query";
 import { createSimilar } from "./vectors";
 import { agentOpenRouter } from "./openrouter";
+import { r2FromEnv, r2Get, cachePath } from "./r2";
+import { scrub } from "./read";
 
 const FILE = process.env.CHIP_CARDS || "/data/cards.jsonl";
 // Each candidate's CV text for the query agent's word search, written nightly by build.ts beside the cards.
@@ -234,6 +236,29 @@ const AGENT_CACHE_MS = 15 * 60_000;
 const lastSearch = new Map<string, { at: number; last: LastSearch }>();
 const LAST_MS = 2 * 60 * 60_000;
 
+// The bridge (owner, 1 Dec 2026): a question about one person reads that person's whole CV, from the disk
+// copy the nightly job keeps, else straight from Cloudflare. Nothing is written (the data folder is read
+// only here); a slow or refused fetch leaves the person to the table's own copy.
+const R2 = r2FromEnv();
+const RAW_DIR = path.join(path.dirname(FILE), "raw");
+async function cvFull(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!querier || !ids.length) return out;
+  const a = await querier.query(`select person_id, key from cv_keys where person_id in (${ids.map((id) => `'${id.replace(/'/g, "''")}'`).join(",")})`, ids.length);
+  if (!a.ok) return out;
+  await Promise.all(a.rows.map(async ([id, key]) => {
+    const k = String(key ?? "");
+    const file = cachePath(RAW_DIR, k);
+    let text: string | null = null;
+    if (file) try { text = fs.readFileSync(file, "utf8"); } catch { /* not on disk */ }
+    if (text == null && R2) {
+      try { text = await Promise.race([r2Get(R2, k), new Promise<null>((done) => setTimeout(() => done(null), 8000))]); } catch { /* left to the table */ }
+    }
+    if (text) out.set(String(id), scrub(text.replace(/\s+/g, " ").trim()));
+  }));
+  return out;
+}
+
 /** Reads the cards line by line (the file is ~400 MB); the model's raw answer is dropped to save memory. */
 async function load(): Promise<void> {
   const t0 = Date.now();
@@ -294,6 +319,7 @@ async function load(): Promise<void> {
         return { placed: hits.length, hits: hits.slice(0, 60).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
       },
       ...(similar ? { similar } : {}),
+      cvFull: async (ids) => cvFull(ids),
     });
     meaningSearch = !!similar;
     tableRows = built.rows;

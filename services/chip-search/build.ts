@@ -154,7 +154,9 @@ if (mode !== "plan") {
       // e / p: whether the record holds an email / a phone (the cards get these only when a card is built).
       const f = contactFlags(p.c);
       const g = genderOfName(n, known);
-      fs.writeSync(out, JSON.stringify({ id: p.id, t, n, e: f.hasEmail, p: f.hasPhone, ...(g ? { g } : {}) }) + "\n");
+      // k: where the CV's full text sits in Cloudflare, so a question about one person can read the whole CV
+      // live (the bridge, 1 Dec 2026), not only the first part kept here.
+      fs.writeSync(out, JSON.stringify({ id: p.id, t, n, e: f.hasEmail, p: f.hasPhone, ...(g ? { g } : {}), ...(p.key ? { k: p.key } : {}) }) + "\n");
       if (g) fs.writeSync(gout, JSON.stringify({ id: p.id, g }) + "\n");
     }
   }));
