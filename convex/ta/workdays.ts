@@ -15,6 +15,7 @@ import {
 import { mapUser } from "../../src/data/convex/map";
 import { expectedSalaryOnFile, noticePeriodOnFile, toTaStage } from "./stages";
 import { isGone } from "../../src/lib/bin";
+import { historyOf } from "../ui/planRules";
 import { workingStageKey } from "../../src/lib/workingStage";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { assertWorkdayScope } from "../lib/workdayScope";
@@ -1888,6 +1889,42 @@ export const addPosition = internalMutation({
     );
     await refreshWorkdayChecks(ctx, args.jobId);
     return { pending: false };
+  },
+});
+
+/** Take a position off today (1 Dec 2026, meeting 1.1): a wrong pick can be undone while
+ *  nothing was emailed for it. Its record of checks goes; its open plan tasks are
+ *  skipped with the reason. The clock and every other position stay as they are. */
+export const removePosition = internalMutation({
+  args: { actorId: v.string(), workdayId: v.id("taWorkdays"), jobId: v.id("jobs") },
+  handler: async (ctx, args) => {
+    const user = await requireActor(ctx, args.actorId); requireWorker(user);
+    const day = await ownedActive(ctx, user, args.workdayId);
+    const entry = day.jobs.find(j => j.jobId === args.jobId);
+    if (!entry) return { ok: true };
+    if (entry.carried) throw new Error("This position carries work from an earlier day, so it stays until that work is done.");
+    if (day.jobs.length === 1) throw new Error("Keep at least one position on today's workday. Add another first.");
+    const sent = await ctx.db.query("taWorkdayMail").withIndex("by_workday_job", q => q.eq("workdayId", day._id).eq("jobId", args.jobId)).collect();
+    if (sent.some(r => r.status !== "failed")) throw new Error("An email has gone for this position, so it stays on today's workday.");
+    const rest = day.jobs.filter(j => j.jobId !== args.jobId);
+    await ctx.db.patch(day._id, { jobs: rest });
+    const lists = await ctx.db.query("taWorkdayChecklists").withIndex("by_workday_job", q => q.eq("workdayId", day._id).eq("jobId", args.jobId)).collect();
+    for (const row of lists) await ctx.db.delete(row._id);
+    if (entry.leadId && !rest.some(j => j.leadId === entry.leadId)) {
+      const leads = await ctx.db.query("taWorkdayLeads").withIndex("by_workday", q => q.eq("workdayId", day._id)).collect();
+      for (const row of leads) if (row.leadId === entry.leadId) await ctx.db.delete(row._id);
+    }
+    const now = Date.now();
+    const plan = await ctx.db.query("auraDayPlans").withIndex("by_user_date", q => q.eq("userId", user._id).eq("date", day.date)).first();
+    if (plan && plan.state !== "closed") {
+      const tasks = await ctx.db.query("auraPlanTasks").withIndex("by_plan", q => q.eq("planId", plan._id)).take(100);
+      for (const t of tasks) {
+        if (t.jobId !== args.jobId || (t.state !== "planned" && t.state !== "doing")) continue;
+        await ctx.db.patch(t._id, { state: "skipped", reason: "Position taken off today", history: historyOf(t.history, { at: now, by: "ta", what: "Position taken off today" }) });
+      }
+    }
+    await autoCompleteWorkday(ctx, day._id);
+    return { ok: true };
   },
 });
 

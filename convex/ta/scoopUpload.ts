@@ -15,6 +15,8 @@ import { assertWorkdayScope } from "../lib/workdayScope";
 import { internalMutation, internalQuery } from "../_generated/server";
 import { enqueueExtraction } from "../cvs/cvUploads";
 import type { Id } from "../_generated/dataModel";
+import { internal } from "../_generated/api";
+import { mapUser } from "../../src/data/convex/map";
 import { requireActor, assertJobAccess, optionalActor, WORKS_THE_DESK } from "./guard";
 import { toTaStage } from "./stages";
 import { isScoopSender, scoopFlag } from "../lib/scoopMail";
@@ -39,7 +41,8 @@ export const queue = internalMutation({
     const jobId = ctx.db.normalizeId("jobs", args.openingId);
     const job = jobId ? await ctx.db.get(jobId) : null;
     if (!job) throw new Error("That opening no longer exists.");
-    await assertJobAccess(ctx, user, job._id, WORKS_THE_DESK);
+    // A TA Lead drops scoops on any opening, seat or no seat (1 Dec 2026, meeting 1.5).
+    if (mapUser(user as never).role !== "ta_lead") await assertJobAccess(ctx, user, job._id, WORKS_THE_DESK);
     await assertWorkdayScope(ctx, user, job._id);
 
     // The lead who sent it is optional, but if named it has to be one of them.
@@ -117,6 +120,24 @@ export const fileScoop = internalMutation({
 
     const patch = scoopFlag(app, Date.now(), upload.scoopFromUserId ?? null);
     if (patch) await ctx.db.patch(app._id, patch);
+    // The first time this scoop is filed, the opening's TAs hear of it (not the uploader).
+    const job = !app.scoopReceivedAt && patch ? await ctx.db.get(jobId) : null;
+    if (job) {
+      const seats = await ctx.db.query("jobAssignments").withIndex("by_jobId_userId", (q) => q.eq("jobId", jobId)).take(50);
+      const tas = new Set(seats.filter((s) => s.isActive && s.assignmentRole.endsWith("_recruiter") && s.userId !== upload.scoopedBy).map((s) => s.userId));
+      for (const userId of tas) {
+        await ctx.db.insert("notifications", {
+          userId,
+          jobId,
+          type: "scoop_received",
+          title: `New Scoop for ${job.title}`,
+          body: candidate.fullName ?? "A new CV",
+          read: false,
+          createdAt: new Date().toISOString(),
+        });
+        await ctx.runMutation(internal.ui.plan.suggestScoop, { userId, jobId, jobTitle: job.title });
+      }
+    }
     if (app.ownerTaId && app.ownerTaId !== upload.scoopedBy) {
       const owner = await ctx.db.get(app.ownerTaId);
       await ctx.db.patch(upload._id, {

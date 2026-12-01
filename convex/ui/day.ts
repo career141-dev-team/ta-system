@@ -100,6 +100,11 @@ export const addPosition = mutation({
   handler: (ctx, a): Promise<Done> => act(ctx, "addPosition", (actorId): Promise<unknown> => ctx.runMutation(internal.ta.workdays.addPosition, { actorId, ...a })),
 });
 
+export const removePosition = mutation({
+  args: { workdayId: v.id("taWorkdays"), jobId: v.id("jobs") },
+  handler: (ctx, a): Promise<Done> => act(ctx, "removePosition", (actorId): Promise<unknown> => ctx.runMutation(internal.ta.workdays.removePosition, { actorId, ...a })),
+});
+
 export const setWorkType = mutation({
   args: { workdayId: v.id("taWorkdays"), jobId: v.id("jobs"), workType },
   handler: (ctx, a): Promise<Done> => act(ctx, "setWorkType", (actorId): Promise<unknown> => ctx.runMutation(internal.ta.workdays.setWorkType, { actorId, ...a })),
