@@ -13,12 +13,15 @@
  * return is dropped and counted.
  *
  * On when the key is there, unless C141_API_SEARCH=off. Costs about one cent a
- * search ($10 per 1,000 + Haiku tokens), so a day is capped at
- * C141_API_SEARCH_DAILY searches (default 300, about $3.30 - the $100 a month of API credit); past it SearXNG answers.
+ * search ($10 per 1,000 + Haiku tokens). It counts toward the $5 a day on the
+ * Anthropic API (src/lib/apiSpend.ts, 1 Dec 2026 - the old count lived in memory and
+ * a restart reset it, so 1 Dec spent $4.04 on search alone); past it SearXNG answers.
  */
 import type { SearchHit, SearchResult } from "./serper";
 import { jsonArrayIn } from "./claudeSub";
 import { keepHit, parseBooleanQuery } from "./websearch";
+import { apiSpend } from "./apiSpend";
+import { haikuUsd } from "../../convex/lib/aiSpend";
 
 const MODEL = "claude-haiku-5-5";
 const TIMEOUT_MS = 30_000;
@@ -26,27 +29,6 @@ const TIMEOUT_MS = 30_000;
 export function apiSearchEnabled(): boolean {
   if ((process.env.C141_API_SEARCH ?? "").trim().toLowerCase() === "off") return false;
   return (process.env.ANTHROPIC_API_KEY ?? "").trim().length > 10;
-}
-
-// ponytail: an in-process count per Colombo day, reset by a restart. A stored
-// ledger if restarts ever make the cap leak.
-let day = "";
-let used = 0;
-const colomboDay = (now = Date.now()) => new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10);
-export function dailyCap(): number {
-  const n = Number(process.env.C141_API_SEARCH_DAILY ?? "");
-  return Number.isFinite(n) && n >= 0 && (process.env.C141_API_SEARCH_DAILY ?? "").trim() !== "" ? n : 300;
-}
-/** Takes one search from today's allowance; false when the day's cap is reached. */
-export function takeSearch(now = Date.now()): boolean {
-  const d = colomboDay(now);
-  if (d !== day) {
-    day = d;
-    used = 0;
-  }
-  if (used >= dailyCap()) return false;
-  used++;
-  return true;
 }
 
 interface ApiBlock {
@@ -97,8 +79,8 @@ export function parseApiSearch(json: { content?: ApiBlock[]; error?: { message?:
   return { hits: hits.slice(0, num), credits: 1, ungrounded };
 }
 
-export async function anthropicWebSearch(q: string, num = 10): Promise<SearchResult> {
-  if (!takeSearch()) return { hits: [], credits: 0, error: "anthropic: today's search cap reached", provider: "anthropic" };
+export async function anthropicWebSearch(q: string, num = 10, feature = "search"): Promise<SearchResult> {
+  if (!(await apiSpend.allowed())) return { hits: [], credits: 0, error: "anthropic: today's $5 API cap reached", provider: "anthropic" };
   try {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -110,6 +92,8 @@ export async function anthropicWebSearch(q: string, num = 10): Promise<SearchRes
       body: JSON.stringify({
         model: MODEL,
         max_tokens: 1500,
+        // Thinking off: it only copies results into JSON (Haiku 5.5 thinks by default and bills it).
+        thinking: { type: "disabled" },
         tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 1 }],
         messages: [
           {
@@ -126,7 +110,8 @@ Only addresses the search returned. If it returned nothing, answer [].`,
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    const json = (await res.json().catch(() => ({}))) as Parameters<typeof parseApiSearch>[0];
+    const json = (await res.json().catch(() => ({}))) as Parameters<typeof parseApiSearch>[0] & { usage?: Parameters<typeof haikuUsd>[0] };
+    await apiSpend.add(haikuUsd(json.usage), feature);
     if (!res.ok && !json.error) return { hits: [], credits: 0, error: `anthropic: ${res.status}`, provider: "anthropic" };
     return { ...parseApiSearch(json, q, num), provider: "anthropic" };
   } catch (e) {

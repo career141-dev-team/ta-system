@@ -5892,7 +5892,7 @@ export async function verifyReferee(formData: FormData) {
   const result = await checkCandidateReferee(user, openingId, refereeId, null, {
     convexQuery,
     searchConfigured: serperConfigured,
-    search: (query, limit) => import("@/lib/serper").then(({ search }) => search(query, limit)),
+    search: (query, limit) => import("@/lib/serper").then(({ search }) => search(query, limit, 1, "referee")),
   });
   if (!result.ok) {
     if (result.notice) await note(result.message);

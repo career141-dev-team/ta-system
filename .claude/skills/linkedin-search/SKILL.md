@@ -70,15 +70,16 @@ Run `node tests/run.mjs linkedinSearch` (fake Crustdata, no spend), `npx tsc --n
 - Test `tests/linkedinSearch-wiring.test.ts` runs start -> run -> read on an in-memory database with the fake Crustdata. Never run against the real backend or real Crustdata.
 
 ## History
+- 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day). The web-search fallback (`apps/new-ui/src/lib/linkedinWebSearch.ts`) needs `C141_AI_SPEND_URL` + `C141_CLAUDE_BRIDGE_SECRET` in the new UI server's env; without them it does not search.
 
 - 25-26 Nov 2026: engine built outside the repo by the owner with Claude; 2 rounds of adversarial checks (31 defects fixed); 4 paid Crustdata tests; owner decisions recorded in the README section 4. Moved into the repo in this pull request.
 - 26 Nov 2026: wired to tables, background runs and the new UI page.
 - 26 Nov 2026: a question about two places came back after every answer (the form's signals stay). `linkedinRun` now accepts every answered question and carries `accepted` on every result (more, widen, refine too). The page does not offer "Both - two searches" (nothing runs the second one). One search = one person location; no place named = Sri Lanka; another country = Sri Lankans living there unless locals are asked (`form.ts`).
 
 <!-- skill-meta
-verified-commit: 701e0971
-verified-hash: feb4d93d5ed7833eff2a0c5ad09b261d4c44a482
-verified-date: 2026-11-26
+verified-commit: 0419cf66
+verified-hash: 0ac60e76e3a73ff489848b9b82f167769ccb93a9
+verified-date: 2026-12-01
 sources:
   convex/linkedinSearch/**
   convex/ui/linkedin*.ts

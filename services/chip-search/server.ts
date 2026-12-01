@@ -41,14 +41,17 @@ const MODEL = process.env.CHIP_MODEL || "claude-haiku-5-5";
 // million tokens against Sonnet 5.5's $2/$10, and keeps adaptive thinking and effort, so the query agent
 // still plans and checks its own queries. CHIP_AGENT_MODEL / CHIP_AGENT2_MODEL in /opt/chip-search/agent.env
 // (start.sh passes it) bring Sonnet back with a restart, no release.
-const AGENT_MODEL = process.env.CHIP_AGENT_MODEL || "claude-haiku-5-5";
+// Haiku is the only Claude model on the API credit (owner, 1 Dec 2026): a Sonnet or Opus name in the env is read as Haiku.
+const haikuOnly = (m: string) => (/^claude-/i.test(m) && !/haiku/i.test(m) ? "claude-haiku-5-5" : m);
+const AGENT_MODEL = haikuOnly(process.env.CHIP_AGENT_MODEL || "claude-haiku-5-5");
 // The query agent (agent2.ts, 28 Nov 2026), on for everyone since 30 Nov (start.sh):
 // "on" = every /agent call, "test" = only calls that ask for it (body.v2), anything else = the first agent.
 const AGENT2_MODE = (process.env.C141_CHIP_AGENT2 || "").trim().toLowerCase();
-const AGENT2_MODEL = process.env.CHIP_AGENT2_MODEL || "claude-haiku-5-5";
-// Haiku's default, "medium". "high" (1 Dec, #169) took 8-12 s a round live, 46-61 s a search, and the
-// first search ran out of time; Sonnet at medium was 7-15 s a search.
-const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "medium";
+const AGENT2_MODEL = haikuOnly(process.env.CHIP_AGENT2_MODEL || "claude-haiku-5-5");
+// "high" (owner, 1 Dec 2026: "I can't compromise the DB accuracy"). Live, "medium" (#173) was faster
+// (24-43 s) but read a notice-period follow-up wrongly; "high" was right every time at 46-61 s.
+// This is the only AI in the system that thinks hard; everything else runs with thinking off.
+const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "high";
 const DEEPSEEK_MODEL = process.env.CHIP_FALLBACK_MODEL || "deepseek/deepseek-v4-flash";
 // A day's AI spend stops at this; the search then runs on the word rules alone.
 const DAILY_USD = Number(process.env.CHIP_DAILY_USD || 10);

@@ -114,17 +114,38 @@ export function serperConfigured(): boolean {
  * could not answer. Page two and beyond are the engine's: Claude's search has
  * no pages.
  */
-export async function search(q: string, num = 10, page = 1): Promise<SearchResult> {
-  // Whoever answered, an adult page is dropped before any caller sees it (12 Nov).
-  const r = await searchUnfiltered(q, num, page);
-  return { ...r, hits: r.hits.filter((h) => !adultHit(h)) };
+export async function search(q: string, num = 10, page = 1, feature = "search"): Promise<SearchResult> {
+  // The same query asked again within 7 days, or twice at once in one run, is answered
+  // from the first (1 Dec 2026: every search costs a cent on the API). Only answers with hits are kept.
+  const key = `${page}|${num}|${q.trim().toLowerCase()}`;
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < SEARCH_CACHE_MS) {
+    const r = await hit.result;
+    console.info(`[search] ${feature} · cached · ${r.hits.length} hits · ${q.slice(0, 120)}`);
+    return r;
+  }
+  const result = (async () => {
+    // Whoever answered, an adult page is dropped before any caller sees it (12 Nov).
+    const r = await searchUnfiltered(q, num, page, feature);
+    return { ...r, hits: r.hits.filter((h) => !adultHit(h)) };
+  })();
+  searchCache.set(key, { at: Date.now(), result });
+  const r = await result;
+  if (!r.hits.length) searchCache.delete(key);
+  if (searchCache.size > 5_000) searchCache.delete(searchCache.keys().next().value!);
+  console.info(`[search] ${feature} · ${r.provider ?? "none"} · ${r.hits.length} hits${r.error ? ` · ${r.error}` : ""} · ${q.slice(0, 120)}`);
+  return r;
 }
 
-async function searchUnfiltered(q: string, num: number, page: number): Promise<SearchResult> {
+// ponytail: kept in the app's memory, so a restart empties it; a stored cache if restarts make it miss often.
+const SEARCH_CACHE_MS = 7 * 24 * 3_600_000;
+const searchCache = new Map<string, { at: number; result: Promise<SearchResult> }>();
+
+async function searchUnfiltered(q: string, num: number, page: number, feature: string): Promise<SearchResult> {
   // The Anthropic API's web search answers first when its key is there (25 Nov):
   // SearXNG's free engines block this server after a few dozen searches.
   if (page === 1 && apiSearchEnabled()) {
-    const r = await searxngSlot(() => anthropicWebSearch(q, num), API_MAX_IN_FLIGHT, 0, "anthropic");
+    const r = await searxngSlot(() => anthropicWebSearch(q, num, feature), API_MAX_IN_FLIGHT, 0, "anthropic");
     if (r.hits.length) return r;
     if (r.error) console.warn(`[search] ${r.error} — asking the next engine: ${q.slice(0, 120)}`);
   }

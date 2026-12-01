@@ -269,6 +269,7 @@ Pre-merge checklist:
 Repo hard rules that apply: never run `convex deploy/run/import/env set` against live from a laptop; live changes only via the release pipeline; outbound only through `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`; data changes are `dryRun` internal functions run by the pipeline; branch `<person>/<topic>` + PR, never push to `main`/`production`; no secrets in code or docs.
 
 ## History
+- 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 - 2026-11-30 Today's plan chat: AURA (ui/aura:askToday) now gets each today position's open checks (`today[].open`, from the rail) and must give every open check and due strategy its own step; an earlier plan goes back to it as JSON with 24-hour times so a change edits it; it may place the Midday/EOD email at a time the TA gives. Once the plan is approved, a non-question in the Today chat goes to ui/planTalk:change (keeps the plan, saves) instead of a new plan. planRules.readChange: naming the Midday or End of day email with a time moves the plan's own one (it used to add a second).
 - 2026-11-30 Today's AURA chat keeps its talk for the workday (localStorage `ta-ui:today-chat:<workdayId>`, last 40 answered turns), so going to an opening and back no longer starts it again; the approved plan shows on return (`TodaysPlan` in `PlanApproval.tsx`) when no chat card carries it. "My strategies" is answered at once from `ui/desk:desk`, no model: every strategy on the person (today's positions first) with its due day, how to do it (the strategy list's description) and what is left (accept / do / submit), each opening the position's Strategies tab. `ui/desk:desk` strategies gain `due`, `done`, `how`; Haiku gets the due day in words.
 - 2026-11-20 (D11 item 2) Plan my day with Haiku: ui/aura:askToday plan steps now carry `start` (minutes after midnight) and `minutes` (length) from `convex/ui/auraRules.ts` cleanReply/clockMin. Steps are sorted, one without a time is dropped, and a length never runs into the next step. Before this a live plan was saved with every task at midnight (the UI passed 0 as the start). The prompt asks for 24-hour times and lengths, and leaves the Midday/EOD tasks to saveDraft (withDayEmails).
@@ -300,9 +301,9 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` against
 - 2026-11-20 `ui/myDay:today` (convex/ui/myDay.ts): the signed-in person's own day in numbers for the AURA pet's Ask box and Today - workday, plan progress, the day's checks (stored checklist), and per position CVs in today, own shortlists today (`by_workday_owner`), own moves to Director today (`lastStageChangedAt`), CVs sent to the Director today/yesterday by accepted emails (revisions not counted). Read only, own data, 30 positions, 100 rows per count.
 
 <!-- skill-meta
-verified-commit: 6567ae9a
-verified-hash: 8792b3e1403541e0ad493f4949b69aa3eac77f9e
-verified-date: 2026-11-30
+verified-commit: 0419cf66
+verified-hash: 053126fbb11bb9dc92abc22a6cd0b5ff95c3a0e7
+verified-date: 2026-12-01
 sources:
   convex/ta/workdays.ts
   convex/lib/workdayChecks.ts

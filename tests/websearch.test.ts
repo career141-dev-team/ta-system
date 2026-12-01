@@ -204,7 +204,8 @@ console.log("\nSearXNG: one request per engine, and a refusal is one engine's an
     eq("every engine is asked, one to a request", [...asked].sort(), ["bing", "google"]);
     eq("Google's CAPTCHA does not stop Bing's answer", [r.hits.map((h) => h.url), r.error ?? null], [["https://www.hayleys.com"], null]);
     reply = (e) => ({ results: [], unresponsive_engines: [[e, e === "google" ? "Suspended: CAPTCHA" : "too many requests"]] });
-    const none = await search(`"Hayleys" conglomerate`, 10);
+    // Another query: the first is answered from the 7-day cache now (1 Dec 2026).
+    const none = await search(`"Hayleys" group`, 10);
     eq("when every engine refuses, each refusal is named", none.error, "google: Suspended: CAPTCHA, bing: too many requests");
     reply = () => ({ results: [] });
     const empty = await search(`"Nobody Ltd" xyzzy`, 10);
