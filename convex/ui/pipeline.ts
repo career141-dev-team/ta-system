@@ -103,9 +103,12 @@ export const board = query({
             }
           rows.push(...got);
         }
-        // Meeting 26 Nov (PR 2): in the follow-up columns the people who replied come
-        // first, newest reply first, so they are among the cards shown (25 a column).
-        if (FOLLOW_UP_STAGES.has(stage)) rows.sort((a, b) => (b.lastCandidateReplyAt ?? 0) - (a.lastCandidateReplyAt ?? 0));
+        // In the follow-up columns the newest news comes first - a reply (meeting 26 Nov)
+        // or a shortlist (1 Dec 2026: an older applicant just shortlisted sat in the
+        // middle), so both are among the cards shown (25 a column).
+        // shortcut: sorted within the newest 501 rows created; index by shortlist time past that.
+        const news = (a: Doc<"applications">) => Math.max(a.lastCandidateReplyAt ?? 0, a.shortlistedAt ?? 0);
+        if (FOLLOW_UP_STAGES.has(stage)) rows.sort((a, b) => news(b) - news(a));
         return { stage, rows, replied, noReply: counted - replied, byOwner };
       }),
     );
@@ -116,6 +119,10 @@ export const board = query({
     await Promise.all(
       [...owners.keys()].map(async (id) => owners.set(id, (await ctx.db.get(id as Id<"users">))?.fullName ?? null)),
     );
+
+    // The opening's LinkedIn posts: a card that came through one says so.
+    const posts = await ctx.db.query("jobPosts").withIndex("by_opening", (q) => q.eq("openingId", jobId)).take(200);
+    const linkedinPosts = new Set(posts.filter((p) => (p.channel ?? "linkedin") === "linkedin").map((p) => p._id as string));
 
     const out = await Promise.all(
       columns.map(async ({ stage, rows, replied, noReply }) => {
@@ -139,7 +146,7 @@ export const board = query({
             );
             // Follow-up stopped by hand (a TA took the conversation): nothing is sent
             // until it is resumed (handed back).
-            return { ...card, stopped: !!a.taTookOverAt };
+            return { ...card, stopped: !!a.taTookOverAt, fromLinkedInJobs: !scoop && !!a.jobPostId && linkedinPosts.has(a.jobPostId) };
           }),
         );
         return { stage, label: LABEL[stage], ...columnCount(rows.length), replied, noReply, cards };
