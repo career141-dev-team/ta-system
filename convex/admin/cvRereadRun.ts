@@ -9,8 +9,9 @@ import { makeFunctionReference } from "convex/server";
 import { internalAction } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { callOpenRouterLLM } from "../cvs/cvExtraction";
-import { isPlausibleReferee, cleanRefereeName } from "../lib/refereeCheck";
-import type { Page } from "./cvReread";
+import { isPlausibleReferee, cleanRefereeName, hasRefereeSection } from "../lib/refereeCheck";
+import type { Page, Who } from "./cvReread";
+import { v } from "convex/values";
 
 const log = (...a: unknown[]) => console.log("[cvReread]", ...a);
 const pageRef = makeFunctionReference<"query", { cursor: string | null; n: number }, Page>("admin/cvReread:page");
@@ -64,6 +65,76 @@ export const dryRun = internalAction({
 
     // DeepSeek v4 flash on the CV reader's window (up to 20,000 characters, ~6,000 tokens in, ~1,500 out).
     const out = { job: "cvReread", dryRun: true, ...t, estimatedCostUsd: +(((t.neverFullyRead ?? 0) * (6000 * 0.09 + 1500 * 0.18)) / 1e6).toFixed(2) };
+    log(JSON.stringify(out));
+    return out;
+  },
+});
+
+// ── The re-read (owner 2 Dec 2026: "you can use the DeepSeek model to correct all") ─────────────
+
+const whoPageRef = makeFunctionReference<"query", { cursor: string | null; n: number }, { live: number; people: Who[]; isDone: boolean; cursor: string }>("admin/cvReread:whoPage");
+const fillJobsRef = makeFunctionReference<"mutation", { candidateId: string; jobHistory: { company: string; title: string; startDate?: string; endDate?: string; description?: string }[] }, boolean>("admin/cvReread:fillJobs");
+const runRef = makeFunctionReference<"action", { dryRun: boolean; cursor?: string | null; tally?: Record<string, number> }, unknown>("admin/cvRereadRun:run");
+
+async function fullText(ctx: any, id: string): Promise<string> {
+  const { text, key } = await ctx.runQuery(textForRef, { candidateId: id });
+  if (text.trim().length >= 200 || !key) return text;
+  try { return (await ctx.runAction(internal.storage.r2.getResumeRawText, { rawTextKey: key })) ?? ""; } catch { return ""; }
+}
+
+/** Runs `f` over `xs`, `n` at a time. */
+async function inBatches<T>(xs: T[], n: number, f: (x: T) => Promise<void>) {
+  for (let i = 0; i < xs.length; i += n) await Promise.all(xs.slice(i, i + n).map(f));
+}
+
+/**
+ * One page, then it schedules the next itself, so one call does everyone; progress in the backend
+ * log ("[cvReread]"). The dry run reads the CV text (no AI) and counts who would be read; the real
+ * run asks the CV reader's model (DeepSeek, callOpenRouterLLM) and saves only into empty places.
+ */
+export const run = internalAction({
+  args: { dryRun: v.boolean(), cursor: v.optional(v.union(v.string(), v.null())), tally: v.optional(v.any()) },
+  handler: async (ctx, a): Promise<unknown> => {
+    const t: Record<string, number> = { ...(a.tally ?? {}) };
+    const add = (k: string, n = 1) => { t[k] = (t[k] ?? 0) + n; };
+    const p = await ctx.runQuery(whoPageRef, { cursor: a.cursor ?? null, n: a.dryRun ? 100 : 25 });
+    add("livePeople", p.live);
+    add("noRefereesWithText", p.people.length);
+    await inBatches(p.people, a.dryRun ? 10 : 6, async (w) => {
+      const text = await fullText(ctx, w.id);
+      if (text.trim().length < 200) { add("textNotReadable"); return; }
+      const section = hasRefereeSection(text);
+      if (!section && !w.noJobs) return;
+      add("toRead");
+      if (section) add("toRead_refereeSection");
+      if (w.noJobs) add("toRead_noJobHistory");
+      if (a.dryRun) return;
+      try {
+        const got = await callOpenRouterLLM(ctx, text);
+        if (!got) { add("modelFailed"); return; }
+        const refs = (got.referees ?? [])
+          .filter((r) => r?.name)
+          .map((r) => ({ name: cleanRefereeName(r.name!), designation: r.designation || undefined, company: r.company || undefined, contactNo: r.contactNo || undefined, email: r.email || undefined, relationship: r.relationship || undefined, notes: r.notes || undefined }))
+          .filter((r) => isPlausibleReferee(r));
+        if (refs.length) {
+          const saved = await ctx.runMutation(internal.candidates.referees.saveExtractedReferees, { candidateId: w.id as any, referees: refs, onlyIfNone: true });
+          if ((saved as unknown[]).length) { add("peopleGotReferees"); add("refereesSaved", (saved as unknown[]).length); }
+        }
+        if (w.noJobs && got.jobHistory?.length) {
+          const jobs = got.jobHistory.map((j) => ({ company: j.company ?? "Unknown Company", title: j.title ?? "Unknown Title", startDate: j.startDate ?? undefined, endDate: j.endDate ?? undefined, description: j.description ?? undefined }));
+          if (await ctx.runMutation(fillJobsRef, { candidateId: w.id, jobHistory: jobs })) add("peopleGotJobHistory");
+        }
+      } catch {
+        add("modelFailed");
+      }
+    });
+    const est = { estimatedCostUsd: +(((t.toRead ?? 0) * (6000 * 0.09 + 1500 * 0.18)) / 1e6).toFixed(2) };
+    if (!p.isDone) {
+      await ctx.scheduler.runAfter(a.dryRun ? 100 : 500, runRef, { dryRun: a.dryRun, cursor: p.cursor, tally: t });
+      if (Math.random() < 0.05) log(`progress ${JSON.stringify({ dryRun: a.dryRun, ...t })}`);
+      return { started: true, dryRun: a.dryRun, ...t, note: "carries on by itself; the total is in the backend log at the end" };
+    }
+    const out = { job: "cvRereadRun", dryRun: a.dryRun, finished: true, ...t, ...(a.dryRun ? est : {}) };
     log(JSON.stringify(out));
     return out;
   },

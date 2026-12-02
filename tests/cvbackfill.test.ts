@@ -41,7 +41,9 @@ ok("text but no job history = never fully read", neverFullyRead([{ rawText: long
 ok("any CV row with jobs = read", !neverFullyRead([{ rawText: long }, { rawTextKey: "k", jobHistory: [{}] }]));
 ok("no text at all (a scan) = not this job", !neverFullyRead([{ rawText: "short" }]) && !neverFullyRead([]));
 const reread = fs.readFileSync("convex/admin/cvRereadRun.ts", "utf8") + fs.readFileSync("convex/admin/cvReread.ts", "utf8");
-ok("the re-read dry run saves nothing", !/runMutation|ctx\.db\.(insert|patch|replace|delete)/.test(reread));
+ok("the re-read adds referees only to people with none", /onlyIfNone: true/.test(reread) && !/ctx\.db\.(insert|delete)\(/.test(reread));
+ok("job history is written only where none is on file", /resumes\.some\(\(x\) => \(x\.jobHistory\?\.length \?\? 0\) > 0\)\) return false/.test(reread));
+ok("the dry run stops before the model", /if \(a\.dryRun\) return;\s*\n\s*try \{\s*\n\s*const got = await callOpenRouterLLM/.test(reread));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

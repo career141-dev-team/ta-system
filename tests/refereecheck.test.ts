@@ -2,7 +2,7 @@
  * A referee is a person (30 Sep): the CV reading returned a Security Manager's
  * duty bullets as seven referees. These are those lines, word for word.
  */
-import { cleanRefereeName, cvTextForModel, isPlausibleReferee, looksLikePersonName } from "../convex/lib/refereeCheck";
+import { cleanRefereeName, cvTextForModel, hasRefereeSection, isPlausibleReferee, looksLikePersonName } from "../convex/lib/refereeCheck";
 
 let pass = 0, fail = 0;
 const eq = (l: string, got: unknown, want: unknown) => {
@@ -50,6 +50,13 @@ const sent = cvTextForModel(long);
 eq("long CV keeps its referees", sent.includes("Mr. Nimal Perera, Manager, X Ltd, 0771234567"), true);
 eq("long CV keeps its start", sent.startsWith("Work Work"), true);
 eq("long CV stays bounded", sent.length <= 16_000 + 4_000 + 60, true);
+
+console.log("\na referee section in the CV text (2 Dec 2026)");
+eq("heading line", hasRefereeSection("SKILLS\nJava\n\nREFEREES\nMr. A Perera, Manager"), true);
+eq("non-related heading", hasRefereeSection("x\n Non related referees\n01. Mr. Gihan"), true);
+eq("inline heading", hasRefereeSection("REFEREES: Mr. Jude, Head of Marketing"), true);
+eq("available on request", hasRefereeSection("REFERENCES\nAvailable upon request."), false);
+eq("no section", hasRefereeSection("SKILLS\nJava\nEDUCATION\nBSc"), false);
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);
