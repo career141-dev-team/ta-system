@@ -744,7 +744,7 @@ export async function runSourcing(spec: SourcingSpec, round: number): Promise<So
   const deep = new Set(queries.slice(0, 4));
   const asked = queries.flatMap((q) => (deep.has(q) ? [[q, 1], [q, 2]] : [[q, 1]])) as [string, number][];
   const pageQueries = asked.map(([q]) => q);
-  const pages = await inParallel(asked, 6, ([q, page]) => search(q, 10, page));
+  const pages = await inParallel(asked, 6, ([q, page]) => search(q, 10, page, "suggestions"));
   for (const [i, r] of pages.entries()) {
     credits += r.credits;
     const phrases = [...(pageQueries[i] ?? "").matchAll(/(?<!-)"([^"]+)"/g)].map((m) => m[1]);
@@ -786,7 +786,7 @@ export async function runSourcing(spec: SourcingSpec, round: number): Promise<So
     const angles = [`"${name}" ${where} ${discipline}`];
 
     const pages: string[] = [];
-    for (const r of await Promise.all(angles.map((a) => search(a, 6)))) {
+    for (const r of await Promise.all(angles.map((a) => search(a, 6, 1, "suggestions")))) {
       credits += r.credits;
       for (const h of r.hits.slice(0, 5)) {
         if (h.snippet && !c.snippets.includes(h.snippet) && !c.enriched.includes(h.snippet)) {
@@ -990,7 +990,7 @@ export async function benchmarkViaSearch(
   const byKey = new Map<string, { url: string; title: string; snippet: string }>();
   // All at once, then read in order: one after another took about half a
   // minute of the run (testing, 22 Sep). The order of the results is kept.
-  const results = await Promise.all(queries.map((q) => search(q, 10)));
+  const results = await Promise.all(queries.map((q) => search(q, 10, 1, "benchmark")));
   for (const r of results) credits += r.credits;
   if (results.some((r) => r.error === "spend_cap")) return { ...empty, queries, credits, cost, error: "spend_cap" };
   for (const r of results) {

@@ -224,6 +224,7 @@ export const door = {
   summary: makeFunctionReference<"query">("ui/opening:summary"),
   openingTargets: makeFunctionReference<"query">("ui/opening:targets"),
   saveJd: makeFunctionReference<"mutation">("ui/opening:saveJd"),
+  saveRequirements: makeFunctionReference<"mutation">("ui/opening:saveRequirements"),
   team: makeFunctionReference<"query">("ui/team:team"),
   setTeam: makeFunctionReference<"mutation">("ui/team:setTeam"),
   setTeamStage: makeFunctionReference<"mutation">("ui/team:setStage"),
@@ -311,6 +312,9 @@ export const door = {
   refreshChecks: makeFunctionReference<"mutation">("ui/day:refreshChecks"),
   startDay: makeFunctionReference<"mutation">("ui/day:start"),
   addPosition: makeFunctionReference<"mutation">("ui/day:addPosition"),
+  removePosition: makeFunctionReference<"mutation">("ui/day:removePosition"),
+  planApproveChanges: makeFunctionReference<"mutation">("ui/plan:approveChanges"),
+  planKeep: makeFunctionReference<"mutation">("ui/plan:keepPlan"),
   setWorkType: makeFunctionReference<"mutation">("ui/day:setWorkType"),
   excuseCheck: makeFunctionReference<"mutation">("ui/day:excuseCheck"),
   saveCheck: makeFunctionReference<"mutation">("ui/day:saveCheck"),
@@ -352,7 +356,7 @@ export type DoorCard = {
   id: string; stage: string; name: string; title: string | null; company: string | null;
   location: string | null; years: number | null; noticeDays: number | null; phone: string | null;
   email: string | null; channel: string | null; replied: boolean; setNumber: number | null; addOn: boolean;
-  backup: boolean; linkedinUrl?: string | null; candidateId?: string | null; stopped?: boolean; owned: boolean; mine: boolean; lockedBy: string | null; missing: string[];
+  backup: boolean; linkedinUrl?: string | null; candidateId?: string | null; stopped?: boolean; fromLinkedInJobs?: boolean; owned: boolean; mine: boolean; lockedBy: string | null; missing: string[];
   gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[];
 };
 export type DoorBoard = Answer<{
@@ -484,6 +488,7 @@ function LiveBell() {
       got.rows.notifications.map((n) => ({
         id: n.id, title: n.title, body: n.body, unread: !n.read, needs: NEEDS.has(n.type), icon: ICON[n.type] ?? "bell",
         href: bellHref(n.type, n.jobId, n.title),
+        scoop: n.type === "scoop_received",
       })),
       (id) => void (id ? one({ notificationId: id }) : all({})).catch(() => {}),
     );

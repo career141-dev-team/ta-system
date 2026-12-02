@@ -19,12 +19,12 @@ import MicButton from "../MicButton";
 
 type TaskState = "planned" | "doing" | "done" | "skipped" | "carried";
 type Task = { key: string; title: string; kind: string; jobId: string | null; startMin: number; minutes: number; priority: string; state: TaskState; reason: string | null; doneBy?: "system" | "ta" | null };
-type DayPlanView = { state: "draft" | "approved" | "closed"; finishMin: number; tasks: Task[]; tally: { done: number; of: number; open: number }; summary?: string | null };
+type DayPlanView = { state: "draft" | "approved" | "closed"; finishMin: number; tasks: Task[]; tally: { done: number; of: number; open: number }; summary?: string | null; pending?: string[] };
 /** What the last plan left open (phase 5), offered first in today's draft. */
 type Carried = { key: string; title: string; detail: string | null; kind: string; jobId: string | null; minutes: number; priority: string };
 type Answer = { ok: true; message: string } | { ok: false; message: string };
 
-const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+export const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 /** AURA's plan writes "2:30" for half past two in the afternoon; the day runs 7:00-19:00. */
 const minutesOf = (at: string) => {
   const [h, m] = at.split(":").map(Number);
@@ -77,7 +77,7 @@ const tallyOf = (tasks: Task[]) => {
   return { done: counted.filter((t) => t.state === "done").length, of: counted.length, open: counted.filter((t) => t.state === "planned" || t.state === "doing").length };
 };
 
-function useDayPlan() {
+export function useDayPlan() {
   const live = useSignedInPerson() !== null;
   const read = useDoorQuery(door.planToday, live ? {} : "skip") as { ok: true; plan: DayPlanView | null; carried?: { from: string | null; tasks: Carried[] } } | { ok: false; message: string } | undefined;
   const local = useSyncExternalStore(
@@ -93,6 +93,9 @@ function useDayPlan() {
   const setTaskIt = useDoorMutation(door.planSetTask);
   const closeIt = useDoorMutation(door.planClose);
   const snoozeIt = useDoorMutation(door.planSnooze);
+  const approveUpdate = useDoorMutation(door.planApproveChanges);
+  const keepIt = useDoorMutation(door.planKeep);
+  const decide = async (take: boolean): Promise<Answer> => (await (take ? approveUpdate({}) : keepIt({}))) as Answer;
   const plan = live ? (read?.ok ? read.plan : null) : local;
 
   const carried = live && read?.ok ? read.carried ?? null : null;
@@ -139,7 +142,7 @@ function useDayPlan() {
   // Reminders run in the backend, so quieting them is for a signed-in plan only.
   const snooze = async (key: string | undefined, minutes: number): Promise<Answer> =>
     live ? ((await snoozeIt({ key, minutes })) as Answer) : { ok: true, message: "Reminders run when you are signed in." };
-  return { live, plan, carried, loading: live && read === undefined, approve, setTask, close, snooze };
+  return { live, plan, carried, loading: live && read === undefined, approve, setTask, close, snooze, decide };
 }
 
 const BTN_DARK = "flex h-[max(2.75rem,36px)] items-center gap-2 rounded-full bg-ink px-[max(1.25rem,14px)] text-[max(0.9375rem,13px)] font-medium text-white transition-colors hover:bg-black disabled:opacity-50";

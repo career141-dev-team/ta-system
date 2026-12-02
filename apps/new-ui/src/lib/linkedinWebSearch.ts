@@ -68,6 +68,30 @@ export function toWebFound(hit: { url: string; title: string; snippet: string },
 
 type Block = { type?: string; text?: string; content?: unknown };
 
+/**
+ * The $5 a day on the Anthropic API (1 Dec 2026, owner), shared with the TA System:
+ * the backend keeps the day's total (convex/aiSpend.ts, POST /ai-spend). Sends `usd`
+ * (0 only reads) and answers the total, or null - then nothing is spent. Needs
+ * C141_AI_SPEND_URL (the backend's actions address + /ai-spend) and C141_CLAUDE_BRIDGE_SECRET.
+ */
+async function spendTotal(usd: number): Promise<number | null> {
+  const url = (process.env.C141_AI_SPEND_URL ?? "").trim();
+  const secret = (process.env.C141_CLAUDE_BRIDGE_SECRET ?? "").trim();
+  if (!url || secret.length < 16) return null;
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-c141-secret": secret },
+      body: JSON.stringify({ usd, feature: "linkedin-web" }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    const json = (await res.json().catch(() => ({}))) as { total?: unknown };
+    return res.ok && typeof json.total === "number" ? json.total : null;
+  } catch {
+    return null;
+  }
+}
+
 async function oneSearch(key: string, q: string): Promise<{ url: string; title: string; snippet: string }[]> {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -75,6 +99,7 @@ async function oneSearch(key: string, q: string): Promise<{ url: string; title: 
     body: JSON.stringify({
       model: "claude-haiku-5-5",
       max_tokens: 1500,
+      thinking: { type: "disabled" },
       tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 1 }],
       messages: [
         {
@@ -108,11 +133,17 @@ async function oneSearch(key: string, q: string): Promise<{ url: string; title: 
 
 export async function linkedinWebSearch(key: string, a: Ask, why: string): Promise<Response> {
   const queries = webQueries(a);
+  const spent = await spendTotal(0);
+  if (spent === null || spent >= 5) {
+    console.warn(`[linkedin-web] not searched: ${spent === null ? "today's API spend could not be read" : "today's $5 API cap is reached"}`);
+    return Response.json({ error: spent === null ? "LinkedIn web search is off: the day's Claude API spend could not be checked." : "LinkedIn web search is paused for today: the $5 a day on the Claude API is used up." }, { status: 429 });
+  }
   const seen = new Map<string, Found>();
   let ran = 0;
   for (const hits of await Promise.all(queries.map((q) => oneSearch(key, q).then((h) => (ran++, h)).catch(() => [])))) {
     for (const h of hits) if (!seen.has(slug(h.url)) && !abroad(h, a)) seen.set(slug(h.url), toWebFound(h, a));
   }
+  await spendTotal(ran * SEARCH_PRICE);
   const score = (f: Found) => f.checks.filter((c) => c.ok).length;
   const checked = [...seen.values()].sort((x, y) => score(y) - score(x));
   const result: SearchResult = {

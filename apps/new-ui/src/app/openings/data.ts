@@ -131,6 +131,8 @@ export type Read = {
   salary: string;
   extra: { label: string; value: string }[];
   hiringFor: string;
+  /** Where the job is (createRules COUNTRIES). */
+  country: string;
   gender: string;
   autoFollowUp: boolean;
   referee: boolean;
@@ -154,6 +156,7 @@ export const EMPTY: Read = {
   extra: [],
   // The TA System's default is a local hire.
   hiringFor: "Local",
+  country: "Sri Lanka",
   gender: "Any",
   // Off until someone switches it on, as in the TA System.
   autoFollowUp: false,

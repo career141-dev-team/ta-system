@@ -460,3 +460,19 @@ export function summaryOf(tasks: SumTask[]): string {
   parts.push(carried.length ? `Carried to tomorrow: ${names(carried)}.` : "Nothing carried to tomorrow.");
   return parts.join(" ");
 }
+
+/** What the plan would look like with the suggested changes applied in order, in words.
+ *  A change that no longer fits (its task was finished) is left out. */
+export function preview(tasks: TalkTask[], changes: Change[], finishMin: number, nowMin: number): { lines: string[]; tasks: TalkTask[]; finishMin: number } {
+  let list = tasks;
+  let finish = finishMin;
+  const lines: string[] = [];
+  for (const c of changes) {
+    const r = applyChange(list, c, finish, nowMin);
+    if ("refused" in r) continue;
+    lines.push([r.say, ...r.clashes].join(" "));
+    list = r.tasks;
+    finish = r.finishMin;
+  }
+  return { lines, tasks: list, finishMin: finish };
+}

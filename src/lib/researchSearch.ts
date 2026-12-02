@@ -54,7 +54,7 @@ export type ResearchRun =
 
 /** The real web: Serper, page reads, and the cheap structuring model. */
 export const DEFAULT_DEPS: ResearchDeps = {
-  search: (q, num) => serperSearch(q, num),
+  search: (q, num) => serperSearch(q, num, 1, "research"),
   readPage: fetchPage,
   model: (s, p, max) => askModel(s, p, max, "plan"),
 };

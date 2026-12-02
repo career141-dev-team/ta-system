@@ -9,6 +9,8 @@
  */
 
 import type * as admin_activateReactDev from "../admin/activateReactDev.js";
+import type * as aiSpend from "../aiSpend.js";
+import type * as lib_aiSpend from "../lib/aiSpend.js";
 import type * as admin_addTaWhatsAppNumbers from "../admin/addTaWhatsAppNumbers.js";
 import type * as admin_backfillEmbeddingFlags from "../admin/backfillEmbeddingFlags.js";
 import type * as admin_backfillStuckUploads from "../admin/backfillStuckUploads.js";
@@ -366,6 +368,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   "admin/activateReactDev": typeof admin_activateReactDev;
+  aiSpend: typeof aiSpend;
+  "lib/aiSpend": typeof lib_aiSpend;
   "admin/addTaWhatsAppNumbers": typeof admin_addTaWhatsAppNumbers;
   "admin/backfillEmbeddingFlags": typeof admin_backfillEmbeddingFlags;
   "admin/backfillStuckUploads": typeof admin_backfillStuckUploads;

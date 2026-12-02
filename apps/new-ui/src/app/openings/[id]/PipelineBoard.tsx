@@ -86,6 +86,8 @@ type Card = Person & {
   noticeDays: number;
   /** Follow-up stopped by hand: nothing is sent until it is resumed (meeting 26 Nov). */
   stopped?: boolean;
+  /** Applied through one of this opening's LinkedIn posts. */
+  fromJobs?: boolean;
   /** The person (the card's id is the application), for the List view's ticks (PR 3). */
   candidateId?: string;
   /** Gender, education and the raw place on file, for the shared filters (26 Nov). */
@@ -154,6 +156,7 @@ const fromDoor = (c: DoorCard): Card => ({
   linkedin: c.linkedinUrl ?? undefined,
   candidateId: c.candidateId ?? undefined,
   stopped: !!c.stopped,
+  fromJobs: !!c.fromLinkedInJobs,
   gender: c.gender,
   qualification: c.qualification,
   education: c.education,
@@ -1308,6 +1311,7 @@ const CandidateCard = memo(function CandidateCard({
         </p>
         <p className="truncate">P : {p.phone}</p>
         <p className="truncate">M : {p.email}</p>
+        {p.fromJobs && <p><span className="rounded-md bg-info-soft px-1.5 py-0.5 text-chip font-medium text-info">From LinkedIn Jobs</span></p>}
       </div>
 
       <div className="mt-[max(0.7rem,8px)] flex items-center gap-[max(0.35rem,4px)] whitespace-nowrap text-chip">
@@ -1483,6 +1487,7 @@ function ListView({
                   {chip("Salary")}
                   {chip("Notice Period")}
                   {p.stopped && <span title="Nothing is sent to them until follow-up is resumed (card menu)" className={pill + "bg-warn-soft text-warn"}>Follow-up stopped</span>}
+                  {p.fromJobs && <span className={pill + "bg-info-soft text-info"}>From LinkedIn Jobs</span>}
                 </span>
                 <button
                   type="button"

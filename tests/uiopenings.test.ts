@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { localNationalities } from "../src/lib/intakeOptions";
 import { readUiBody } from "../src/lib/uiLinks";
 import { OPENING_ACTIONS } from "../src/lib/uiOpenings";
 
@@ -19,6 +20,13 @@ ok("a button carries only its old form's fields; the team may be a list", () => 
   assert.equal(readUiBody(OPENING_ACTIONS, { do: "create", title: "x", priority: "1" }).ok, false);
   assert.equal(readUiBody(OPENING_ACTIONS, { do: "bin", openingId: ["a", "b"] }).ok, false);
   assert.equal(readUiBody(OPENING_ACTIONS, { do: "drop", id: "x" }).ok, false);
+});
+ok("a job abroad: country and hiring-for pass, and \"local\" is stored as that country's nationality", () => {
+  const r = readUiBody(OPENING_ACTIONS, { do: "create", clientId: "c", title: "T", country: "Qatar", hiringFor: "" });
+  assert.ok(r.ok && r.fields.some(([k, v]) => k === "country" && v === "Qatar"));
+  assert.deepEqual(localNationalities("Qatar"), ["Qatari"]);
+  assert.deepEqual(localNationalities("Japan"), []);
+  assert.ok(fs.readFileSync("convex/ta/openings.ts", "utf8").includes('args.hiringFor === "local"'));
 });
 ok("every button runs the old action", () => {
   for (const fn of ["createOpeningInline(form)", "createClientInline(form)", "setOpeningOnWebsite(form)", "deleteOpening", "restoreFromBin", "deleteFromBinNow"]) assert.ok(route.includes(fn), fn);

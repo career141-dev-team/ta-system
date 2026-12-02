@@ -122,6 +122,7 @@ export default function CvPages({
   fit,
   overlay,
   calm = 0,
+  room = false,
 }: {
   src: string;
   fit: "page" | "width";
@@ -130,6 +131,8 @@ export default function CvPages({
   /** Milliseconds to keep the page free first (an opening motion is running): page 1
    *  is shown from the copy drawn ahead if there is one, everything else is drawn after. */
   calm?: number;
+  /** Space under the last page for a bar lying over the bottom (AURA's type bar). */
+  room?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -273,7 +276,7 @@ export default function CvPages({
   return (
     // The big viewer shows its scrollbar and leaves room under the last page (1 Dec 2026:
     // the end of a CV sat under the screen's edge and its buttons, with no sign of more).
-    <div ref={box} className={"h-full w-full overflow-y-auto " + (fit === "width" ? "pb-6 [scrollbar-width:thin] max-md:pb-24" : "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden")}>
+    <div ref={box} className={"h-full w-full overflow-y-auto " + (fit === "width" ? (room ? "pb-28" : "pb-6 max-md:pb-24") + " [scrollbar-width:thin]" : "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden")}>
       {failed ? (
         <p className="flex h-full items-center justify-center text-[max(0.9125rem,13px)] text-ink-2">This CV could not be opened.</p>
       ) : text ? (

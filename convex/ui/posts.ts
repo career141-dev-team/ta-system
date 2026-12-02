@@ -17,6 +17,7 @@ import { can } from "../../src/lib/auth";
 import { isGone } from "../../src/lib/bin";
 import { makeCampaignCode } from "../../src/lib/routing";
 import { linkedinPostUrl } from "../../src/lib/workdayRequirements";
+import { colomboDayStart } from "../../src/lib/calendar";
 import { adjustJobStageStat } from "../jobs/stats";
 import { linkedinJobId } from "../lib/postRouting";
 import { refreshWorkdayChecks } from "../ta/workdays";
@@ -29,6 +30,9 @@ const refused = (message: string): Refused => ({ ok: false, message });
 const JD_NOT_APPROVED = "This job cannot go live until its JD is approved. Approve the JD first, then set the advert live.";
 const BAD_LINK = "Paste a valid LinkedIn job, Recruiter project, or job post link.";
 const BAD_PUBLIC = "The public job link must be the job's own page, like https://www.linkedin.com/jobs/view/4123456789 (not a Recruiter link).";
+
+/** The job's own LinkedIn page, the link candidates are sent. */
+const isPublicJobPage = (url: string) => /linkedin\.com\/(?:comm\/)?jobs\/view\//i.test(url) && !!linkedinJobId(url);
 
 /** The person may manage this opening (opening.manage), or the sentence why not. */
 async function manager(ctx: MutationCtx, jobId: Id<"jobs">): Promise<Refused | { ok: true; user: Doc<"users">; job: Doc<"jobs"> }> {
@@ -92,6 +96,7 @@ export const addPost = mutation({
     channel: v.optional(v.string()),
     live: v.optional(v.boolean()),
     link: v.optional(v.string()),
+    publicLink: v.optional(v.string()),
     referee: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<Done> => {
@@ -103,6 +108,8 @@ export const addPost = mutation({
     if (!title) return refused("A post needs the title candidates see.");
     const link = args.link?.trim() || null;
     if (link && !linkedinPostUrl(link)) return refused(BAD_LINK);
+    const publicLink = args.publicLink?.trim() || null;
+    if (publicLink && !isPublicJobPage(publicLink)) return refused(BAD_PUBLIC);
     if (args.live && !isApproved(m.job)) return refused(JD_NOT_APPROVED);
     const channel = (["linkedin", "facebook", "email_campaign"] as const).find((c) => c === args.channel) ?? "linkedin";
 
@@ -136,6 +143,7 @@ export const addPost = mutation({
       routingEmailAlias: `jobs+${slug}-${siblings.length + 1}${now.toString(36).slice(-3)}@career141.com`,
       assignedTaId: owner as Id<"users">,
       externalUrl: link,
+      publicUrl: publicLink,
       referee: args.referee ?? false,
       postedAt: args.live ? now : null,
       status: args.live ? "live" : "draft",
@@ -181,7 +189,7 @@ export const updatePost = mutation({
     }
     if (args.publicLink !== undefined) {
       const url = args.publicLink.trim();
-      if (url && !(/linkedin\.com\/(?:comm\/)?jobs\/view\//i.test(url) && linkedinJobId(url))) return refused(BAD_PUBLIC);
+      if (url && !isPublicJobPage(url)) return refused(BAD_PUBLIC);
       patch.publicUrl = url || null;
     }
     if (args.referee !== undefined) patch.referee = args.referee;
@@ -338,6 +346,22 @@ export const list = query({
     const ownerIds = [...new Set(rows.flatMap((p) => (p.assignedTaId ? [p.assignedTaId] : [])))];
     const owners = await Promise.all(ownerIds.map((id) => ctx.db.get(id)));
     const nameOf = new Map(owners.flatMap((u) => (u ? [[u._id as string, u.fullName.split(" ")[0]] as const] : [])));
+    // Counted from the applications: nothing ever wrote jobPosts.cvCountToday, and New was
+    // known only for a post already opened, so both read 0 (1 Dec 2026).
+    // shortcut: newest 1000 per read; index applications by post and stage past that.
+    const [fresh, matched, sinceMidnight] = await Promise.all([
+      ctx.db.query("applications").withIndex("by_job_stage", (q) => q.eq("jobId", jobId).eq("currentStage", "new_cvs")).order("desc").take(1000),
+      ctx.db.query("applications").withIndex("by_job_stage", (q) => q.eq("jobId", jobId).eq("currentStage", "matched_candidates")).order("desc").take(1000),
+      ctx.db.query("applications").withIndex("by_jobId", (q) => q.eq("jobId", jobId).gte("_creationTime", colomboDayStart(Date.now()))).take(1000),
+    ]);
+    const perPost = (apps: Doc<"applications">[]) => {
+      const n = new Map<string, number>();
+      for (const a of apps) if (a.jobPostId) n.set(a.jobPostId, (n.get(a.jobPostId) ?? 0) + 1);
+      return n;
+    };
+    const waiting = perPost([...fresh, ...matched]);
+    // Scoops are a lead's CVs, not applicants of the day.
+    const today = perPost(sinceMidnight.filter((a) => !a.scoopReceivedAt && !a.scoopByUserId && !a.scoopFromUserId));
     return {
       ok: true as const,
       me: user._id as string,
@@ -355,7 +379,8 @@ export const list = query({
         referee: p.referee ?? false,
         ownerId: (p.assignedTaId ?? null) as string | null,
         owner: p.assignedTaId ? nameOf.get(p.assignedTaId as string) ?? "" : "",
-        today: p.cvCountToday ?? 0,
+        today: today.get(p._id) ?? 0,
+        waiting: waiting.get(p._id) ?? 0,
       })),
     };
   },

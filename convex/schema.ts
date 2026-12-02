@@ -186,6 +186,9 @@ export default defineSchema({
     leadTold: v.optional(v.boolean()),
     // Phase 5 (20 Nov): the day's summary, written when the plan closes.
     summary: v.optional(v.string()),
+    // Changes suggested to the approved plan (1 Dec 2026), waiting for the TA: nothing
+    // moves until they approve. `change` is a planRules Change; `key` stops repeats.
+    pending: v.optional(v.array(v.object({ change: v.any(), said: v.string(), at: v.number(), key: v.optional(v.string()) }))),
   }).index("by_user_date", ["userId", "date"]),
   /* One task of a day plan. Never deleted: skipped and carried keep their reason, and
    * every change is a line in `history`. */
@@ -3842,6 +3845,13 @@ export default defineSchema({
     costUsd: v.number(),
     ok: v.boolean(),
     error: v.optional(v.string()),
+  }).index("by_day", ["day"]),
+
+  // Anthropic API spend per Colombo day (1 Dec 2026): the $5 a day cap (convex/aiSpend.ts).
+  apiSpend: defineTable({
+    day: v.string(),
+    usd: v.number(),
+    calls: v.number(),
   }).index("by_day", ["day"]),
 
   // LinkedIn Search (26 Nov): the engine's memory (convex/linkedinSearch/db.ts).

@@ -90,7 +90,7 @@ type DoorMatches = Answer<{
 }>;
 
 /** "2020 – Now", "2016 – 2020", or one year. The CV's own dates are free text, so only the year is read. */
-function periodOf(start: string | null, end: string | null): string {
+export function periodOf(start: string | null, end: string | null): string {
   const year = (s: string | null) => s?.match(/(?:19|20)\d{2}/)?.[0] ?? "";
   const from = year(start);
   const to = !end?.trim() || /present|current|now|ongoing|date/i.test(end) ? "Now" : year(end);

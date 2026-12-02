@@ -12,6 +12,7 @@ import { useSpeech } from "@/lib/useSpeech";
 import ListenPulse from "../ListenPulse";
 import { door, useDoorAction, useDoorMutation, useDoorQuery, type AuraReply, type DayPayload, type DoorDeskPosition, type DoorDone } from "@/lib/backend";
 import ChecksList from "./ChecksList";
+import RailPanels from "./RailPanels";
 import { checksFor, KNOWN, progress, type Check, type CheckKey } from "./checks";
 import PillMenu, { type MenuOption } from "../openings/[id]/PillMenu";
 import { aboutTheDay, planDay, type DayPosition, type Plan } from "./plan";
@@ -191,6 +192,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const liveDay = desk?.active ?? null;
   const startDay = useDoorMutation(door.startDay);
   const addPos = useDoorMutation(door.addPosition);
+  const removePos = useDoorMutation(door.removePosition);
   const saveType = useDoorMutation(door.setWorkType);
   const excuse = useDoorMutation(door.excuseCheck);
   // AURA (E5 group 1, 19 Nov): the TA's real desk, and Claude Haiku answering from it.
@@ -307,7 +309,8 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
 
   const toggle = (p: Position) => {
     setRefusal("");
-    if (picked[p.id] && desk) return setRefusal("A position stays on today's workday once it is added.");
+    // The backend holds the rules for taking one off (an email gone, the last position).
+    if (picked[p.id] && desk) return liveDay ? answered(removePos({ workdayId: liveDay.id, jobId: p.id }), () => setActive("")) : undefined;
     if (picked[p.id]) {
       if (eodSent(p.id)) return setRefusal("This position's EOD has been sent. It stays on today's workday.");
       // A day needs at least one position (old Workday: no day without one).
@@ -555,6 +558,8 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
           )}
         </div>
 
+        <RailPanels />
+
         {active && picked[active] && (
           <ChecksList
             key={active}
@@ -668,6 +673,12 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
                 ),
               )}
             </div>
+            {ranked.some((r) => r.suggested && !picked[r.d.id]) && (
+              <p className="-mt-[max(1.25rem,10px)] flex items-center gap-2 pl-[max(3.375rem,0px)] text-[max(0.8125rem,11.5px)] text-ink-3 max-md:pl-0">
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-violet" />
+                AURA suggests it today: P1 or P2, past its target, or a strategy due
+              </p>
+            )}
             <p data-say className="-mt-[max(1rem,8px)] pl-[max(3.375rem,0px)] text-[max(0.875rem,12px)] text-ink-3 max-md:pl-0">
               {startLine(ranked.filter((r) => picked[r.d.id]))}
             </p>

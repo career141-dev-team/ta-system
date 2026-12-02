@@ -34,6 +34,7 @@ import {
 } from "./integrations/opsWriteHttp";
 import { contactsDiscover, contactsDiscoverUnder } from "./integrations/contactsHttp";
 import { websiteJobs } from "./integrations/websiteHttp";
+import { addHttp as aiSpendHttp } from "./aiSpend";
 import type { Id } from "./_generated/dataModel";
 import {
   isFreshVoiceAgentTimestamp,
@@ -42,6 +43,9 @@ import {
 } from "./lib/voiceAgentWebhook";
 
 const http = httpRouter();
+
+// The $5 a day Anthropic ledger, for this backend's own actions (convex/aiSpend.ts).
+http.route({ path: "/ai-spend", method: "POST", handler: aiSpendHttp });
 
 // The partner integration is authenticated and scoped to these explicit routes;
 // no database admin credential is given to the Capacity Planner.

@@ -10,7 +10,7 @@ import { useMe } from "@/lib/role";
 import { useFilters } from "@/lib/filters";
 import { useWorkdayGate } from "@/lib/workday";
 import { BackButton, LinkedInIcon } from "./PipelineBoard";
-import { FitTick, Ring } from "./DatabaseCvsView";
+import { FitTick, periodOf, Ring } from "./DatabaseCvsView";
 import MoveForm from "./MoveForm";
 import MoveDialog from "./MoveDialog";
 import { profileUrl } from "./filters";
@@ -177,18 +177,19 @@ const STATUS_CHIP: Record<Status, string> = {
 const REFEREE_CHIP = CHIP + " bg-violet-soft text-violet";
 const FADE_OUT = { opacity: 0 };
 
-const count = (p: Post, t: Tab) => p.applicants[t].length + p.more[t];
+// Signed in, New is the backend's count for every post, opened or not.
+const count = (p: Post & { waiting?: number }, t: Tab) => (t === "new" && p.waiting !== undefined ? p.waiting : p.applicants[t].length + p.more[t]);
 
 /** The LinkedIn Job view: the opening's posts on the left, the chosen post's (or all
  *  posts') applicants on the right, each to be shortlisted or marked not a fit. */
 type DoorPosts = Answer<{
   me: string;
-  posts: { id: string; title: string; status: Status; channel: string; aliases: string[]; city: string; country: string; code: string | null; link: string; publicLink: string; referee?: boolean; owner: string; today: number }[];
+  posts: { id: string; title: string; status: Status; channel: string; aliases: string[]; city: string; country: string; code: string | null; link: string; publicLink: string; referee?: boolean; owner: string; today: number; waiting?: number }[];
 }>;
 type DoorApps = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null }[];
+  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
 // A post's applicant by its stage: still to look at, shortlisted (any stage after), or turned down.
 const tabOf = (stage: string): Tab => (stage === "new_cvs" || stage === "matched_candidates" ? "new" : stage === "rejected" ? "notfit" : "shortlisted");
@@ -225,7 +226,7 @@ export default function LinkedInJobView() {
         realPosts.posts.map((p) => ({
           id: p.id, title: p.title, aliases: p.aliases, city: p.city, country: p.country, owner: p.owner,
           channel: (["linkedin", "facebook", "email_campaign"].includes(p.channel) ? p.channel : "linkedin") as Channel,
-          code: p.code ?? undefined, recruiterLink: p.link, publicLink: p.publicLink, referee: p.referee, status: p.status, today: p.today,
+          code: p.code ?? undefined, recruiterLink: p.link, publicLink: p.publicLink, referee: p.referee, status: p.status, today: p.today, waiting: p.waiting,
           more: ZERO(), applicants: old.find((o) => o.id === p.id)?.applicants ?? NONE(),
         })),
       );
@@ -307,6 +308,7 @@ export default function LinkedInJobView() {
           fit: Math.round(x.score ?? 0), years: x.years ?? 0, notice: x.noticeDays ?? 0, yearsOnFile: x.years != null, noticeOnFile: x.noticeDays != null,
           age: x.age, gender: x.gender, qualification: x.qualification, education: x.education,
           industry: x.company ?? undefined,
+          career: x.jobs?.length ? x.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
           lockedBy: x.ownerId && x.ownerId !== realApps.me ? firstName(realApps.names[x.ownerId]) ?? "another TA" : undefined,
           movedFrom: x.movedFrom,
         });
@@ -491,7 +493,7 @@ export default function LinkedInJobView() {
       // ponytail: the dialog picks the owner by name and the backend wants a person's id,
       // so changing who owns a post stays in AURA until the dialog lists real people.
       const call = isNew
-        ? doAdd({ openingId: job, title: p.title, channel: p.channel, live: p.status === "live", link: p.recruiterLink, referee: p.referee })
+        ? doAdd({ openingId: job, title: p.title, channel: p.channel, live: p.status === "live", link: p.recruiterLink, publicLink: p.publicLink, referee: p.referee })
         : doUpdate({ postId: p.id, title: p.title, city: p.city, country: p.country, aliases: p.aliases, link: p.recruiterLink, publicLink: p.publicLink, referee: p.referee });
       return void saved(call, p.title, isNew ? " added" : " saved");
     }
@@ -750,7 +752,7 @@ export default function LinkedInJobView() {
                           <span className="truncate text-h3 font-medium text-ink hover:text-brand">{a.name}</span>
                           {a.lockedBy && <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-caption font-medium text-warn">Shortlisted by {a.lockedBy}</span>}
                         </span>
-                        <span className="truncate text-small text-ink-3">{a.years} years · {a.location}</span>
+                        <span className="truncate text-small text-ink-3">{a.yearsOnFile === false ? "" : `${a.years} years · `}{a.location}</span>
                         {a.movedFrom && (
                           <span className="mt-1 self-start rounded-full bg-violet-soft px-2 py-0.5 text-caption text-violet">
                             {a.movedFrom.copied ? "Copied" : "Moved"} from {a.movedFrom.opening} · {a.movedFrom.post}
@@ -914,11 +916,11 @@ function PostHeader({
 }) {
   const applicants = (["new", "shortlisted", "notfit"] as Tab[]).reduce((n, t) => n + count(post, t), 0);
   const targets = live.filter((p) => p.id !== post.id);
-  // The TA System's rule within an opening: CVs move only from a paused post that has
-  // them, into a live post. Another opening needs only the CVs.
+  // Within an opening CVs move from a post that has them into a live post (no paused
+  // post asked for since Pause was removed). Another opening needs only the CVs.
   const noRights = canEdit ? "" : `Only ${post.owner} or a TA Lead can change this post`;
   const emptyWhy = noRights || (!applicants ? "This post has no CVs to move" : "");
-  const postWhy = emptyWhy || (post.status !== "paused" ? "Pause this post first" : !targets.length ? "There is no live post to move them to" : "");
+  const postWhy = emptyWhy || (!targets.length ? "There is no live post to move them to" : "");
   const toLive = post.status !== "live";
   const JD_APPROVED = useJdApproved();
   const liveWhy = toLive && !JD_APPROVED ? "The job description is not approved yet" : "";
@@ -935,9 +937,12 @@ function PostHeader({
         <span className={CHIP + " " + STATUS_CHIP[post.status]}>{STATUS_LABEL[post.status]}</span>
         {post.referee && <span className={REFEREE_CHIP}>Referee opening</span>}
         <div className="flex gap-3 sm:ml-auto">
-          <button type="button" disabled={!!statusWhy} title={statusWhy || undefined} onClick={() => onStatus(toLive ? "live" : "paused")} className={GHOST}>
-            {post.status === "live" ? "Pause" : post.status === "closed" ? "Reopen" : post.status === "draft" ? "Go live" : "Resume"}
-          </button>
+          {/* No Pause (meeting, 1 Dec 2026): only the way back to live. */}
+          {toLive && (
+            <button type="button" disabled={!!statusWhy} title={statusWhy || undefined} onClick={() => onStatus("live")} className={GHOST}>
+              {post.status === "closed" ? "Reopen" : post.status === "draft" ? "Go live" : "Resume"}
+            </button>
+          )}
           <MoveTo why={emptyWhy} postWhy={postWhy} onMove={onMove} />
           {canEdit && <PostMenu post={post} reopenWhy={liveWhy} onEdit={onEdit} onClose={() => onStatus("closed")} onReopen={() => onStatus("live")} onDelete={onDelete} />}
         </div>

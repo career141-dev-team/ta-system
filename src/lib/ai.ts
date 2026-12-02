@@ -19,6 +19,8 @@
 import { askSubscription, viaSubscription } from "./claudeSub";
 import { capActive, maxModelCost, modelCost, reserve, SpendCapError } from "./spend";
 import { search, searchProvider } from "./serper";
+import { apiSpend } from "./apiSpend";
+import { haikuUsd, type AnthropicUsage } from "../../convex/lib/aiSpend";
 
 export type AiFailure =
   | "no_key"
@@ -27,7 +29,8 @@ export type AiFailure =
   | "bad_response"
   | "network"
   | "search_disabled"
-  | "spend_cap";
+  | "spend_cap"
+  | "day_cap";
 
 export interface Source {
   url: string;
@@ -76,7 +79,8 @@ const OPENROUTER_MODEL: Record<Task, string> = {
   // at the desk's request). Checked the same day to serve through the
   // zero-retention providers this route insists on.
   jd: "deepseek/deepseek-v4-flash",
-  extract: "anthropic/claude-sonnet-5",
+  // Not Sonnet (owner, 1 Dec 2026: Haiku is the only Claude model on the API credit).
+  extract: "deepseek/deepseek-v4-flash",
   // Was google/gemini-3.1-pro-preview, which this account's OpenRouter
   // guardrails do not serve — the same 404 that took the other Gemini models
   // off (see rank below). Research and Benchmark then read "The model
@@ -456,7 +460,9 @@ async function callAnthropic(opts: {
 }): Promise<AiResult> {
   const key = anthropicKey();
   if (!key) return { ok: false, reason: "no_key" };
-  const model = aiStatus().model;
+  // Haiku only (owner, 1 Dec 2026); C141_MODEL no longer picks the Claude model.
+  const model = HAIKU;
+  if (!(await apiSpend.allowed())) return { ok: false, reason: "day_cap" };
 
   const tools = opts.search
     ? [
@@ -489,6 +495,7 @@ async function callAnthropic(opts: {
         body: JSON.stringify({
           model,
           max_tokens: opts.maxTokens,
+          thinking: { type: "disabled" },
           system: opts.system,
           messages,
           ...(tools ? { tools } : {}),
@@ -512,11 +519,12 @@ async function callAnthropic(opts: {
     const body = (await res.json().catch(() => null)) as {
       content?: Block[];
       stop_reason?: string;
-      usage?: { server_tool_use?: { web_search_requests?: number } };
+      usage?: AnthropicUsage;
     } | null;
     if (!body?.content) return { ok: false, reason: "bad_response" };
 
     searches += body.usage?.server_tool_use?.web_search_requests ?? 0;
+    await apiSpend.add(haikuUsd(body.usage), "research-web");
 
     for (const b of body.content) {
       if (b.type === "text" && b.text) {
@@ -585,6 +593,8 @@ async function callAnthropicTask(
   if (!key) return { ok: false, reason: "no_key" };
   const model = anthropicModelFor(task);
   const maxTokens = opts.maxTokens ?? 8000;
+  // Over today's $5: the callers fall back to DeepSeek through OpenRouter.
+  if (!(await apiSpend.allowed())) return { ok: false, reason: "day_cap" };
   let settle: (usd: number) => void;
   try {
     settle = reserve(`${task} · ${model}`, maxModelCost(model, prompt.length + (opts.system?.length ?? 0), maxTokens));
@@ -638,6 +648,7 @@ async function callAnthropicTask(
       // Cached reads and writes are counted as input: the dearer reading, so the cap errs safe.
       const inputTokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
       cost = modelCost(model, inputTokens, u.output_tokens ?? 0);
+      await apiSpend.add(haikuUsd(u), task);
       if (!text.trim()) return { ok: false, reason: "bad_response", detail: json?.stop_reason === "refusal" ? "refused" : "empty" };
       return {
         ok: true,
@@ -701,7 +712,7 @@ async function researchGrounded(system: string, prompt: string, maxTokens: numbe
   const queries = parseQueries(planned.text, maxSearches);
   if (!queries.length) return { ok: false, reason: "bad_response", detail: "no search queries" };
 
-  const results = await Promise.all(queries.map((q) => search(q, 8)));
+  const results = await Promise.all(queries.map((q) => search(q, 8, 1, "research-ai")));
   const seen = new Set<string>();
   const hits = results.flatMap((r) => r.hits).filter((h) => (seen.has(h.url) ? false : (seen.add(h.url), true))).slice(0, 40);
   if (!hits.length) return { ok: false, reason: "bad_response", detail: "the searches found nothing" };
@@ -862,6 +873,7 @@ export const FAILURE_MESSAGE: Record<AiFailure, string> = {
   bad_response: "The AI's answer could not be read. Try again — if it keeps happening, the reason is in the server log.",
   network: "Could not reach the AI service. Check the connection and try again.",
   spend_cap: "The test's $5 spending cap would be passed, so this was not run.",
+  day_cap: "Today's $5 on the Claude API is used up and no other model is set up. It is back tomorrow.",
   search_disabled:
     "Web search is off, so this would have to be answered from memory — which for company facts means inventing them. Set C141_WEB_SEARCH=on in .env.local (Anthropic key required).",
 };

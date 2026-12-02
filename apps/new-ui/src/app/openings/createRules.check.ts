@@ -1,6 +1,6 @@
 // node src/app/openings/createRules.check.ts
 import assert from "node:assert/strict";
-import { clientOf, createFields, teamIds } from "./createRules.ts";
+import { clientOf, COUNTRIES, countryOf, createFields, teamIds } from "./createRules.ts";
 
 const clients = [{ id: "c1", name: "PGP Glass" }, { id: "c2", name: "Hemas" }];
 const tas = [{ id: "t1", name: "Hasini Fernando" }, { id: "t2", name: "Nipuna Silva" }];
@@ -13,7 +13,8 @@ const f = createFields(
   "We need an SAP lead.", "c1", tas,
 );
 assert.equal(f.title, "SAP Lead");
-assert.equal(f.hiringFor, "local");
+assert.equal(f.hiringFor, "");
+assert.equal(f.country, "Sri Lanka");
 assert.equal(f.targetGender, "");
 assert.equal(f.autoFollowUp, "on");
 assert.ok(f.notes.includes("Must have: S/4") && f.notes.includes("expat"));
@@ -33,4 +34,17 @@ assert.deepEqual(JSON.parse(m.workLocations!), [
   { id: "loc-2", name: "Kandy", vacancies: 1, lat: 7.29, lng: 80.63 },
   { id: "loc-3", name: "Dubai", vacancies: 1 },
 ]);
+// A job abroad: its country, no city - one row for the country.
+const abroad = createFields({ role: "X", client: "", country: "United Arab Emirates", locations: [], headcount: 3, team: [], musts: "", hiringFor: "Expat", gender: "Any", autoFollowUp: false }, "", "c2", tas);
+assert.equal(abroad.country, "United Arab Emirates");
+assert.equal(abroad.hiringFor, "");
+assert.deepEqual(JSON.parse(abroad.workLocations!), [{ id: "loc-1", name: "United Arab Emirates", vacancies: 3 }]);
+// The same Sri Lankan city twice is one row.
+const twice = createFields({ role: "X", client: "", locations: [{ city: "Kandy", people: 2 }, { city: "kandy ", people: 1 }], team: [], musts: "", hiringFor: "Local", gender: "Any", autoFollowUp: false }, "", "c2", tas);
+assert.deepEqual(JSON.parse(twice.workLocations!), [{ id: "loc-1", name: "Kandy", vacancies: 3 }]);
+assert.equal(g.hiringFor, "local");
+assert.equal(COUNTRIES[0], "Sri Lanka");
+assert.equal(new Set(COUNTRIES).size, COUNTRIES.length);
+assert.equal(countryOf(" japan "), "Japan");
+assert.equal(countryOf("Jap"), null);
 console.log("createRules: all checks passed");

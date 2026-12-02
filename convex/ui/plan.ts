@@ -13,7 +13,7 @@ import { workdayDate } from "../../src/lib/workday";
 import { mapUser } from "../../src/data/convex/map";
 import { isDeskWideUser } from "../ta/guard";
 import { NotSignedIn, uiUser } from "./me";
-import { applyChange, dayStartOf, DEFAULT_FINISH, draftRefusal, historyOf, planTally, taskMoveRefusal, withDayEmails, type Change, type TaskState } from "./planRules";
+import { applyChange, dayStartOf, DEFAULT_FINISH, draftRefusal, historyOf, planTally, preview, taskMoveRefusal, withDayEmails, type Change, type TaskState } from "./planRules";
 import { arm, closePlan } from "./planRemind";
 
 type Refused = { ok: false; message: string };
@@ -32,6 +32,10 @@ const planOf = (ctx: QueryCtx | MutationCtx, userId: Id<"users">, date: string) 
 const tasksOf = async (ctx: QueryCtx | MutationCtx, planId: Id<"auraDayPlans">) =>
   (await ctx.db.query("auraPlanTasks").withIndex("by_plan", (q) => q.eq("planId", planId)).take(100)).sort((a, b) => a.order - b.order);
 
+const talkTasks = (rows: Doc<"auraPlanTasks">[]) =>
+  rows.map((t) => ({ key: t.key, title: t.title, startMin: t.startMin, minutes: t.minutes, state: t.state as TaskState, kind: t.kind }));
+const minuteOf = (date: string, now: number) => Math.floor((now - dayStartOf(date)) / 60_000);
+
 const shape = (plan: Doc<"auraDayPlans">, tasks: Doc<"auraPlanTasks">[]) => ({
   id: plan._id as string,
   date: plan.date,
@@ -42,6 +46,10 @@ const shape = (plan: Doc<"auraDayPlans">, tasks: Doc<"auraPlanTasks">[]) => ({
   quietUntil: plan.quietUntil ?? null,
   lastReminder: plan.lastReminder ?? null,
   summary: plan.summary ?? null,
+  // The suggested update in words; empty = nothing waiting.
+  pending: plan.state === "approved" && plan.pending?.length
+    ? preview(talkTasks(tasks), plan.pending.map((p) => p.change as Change), plan.finishMin, minuteOf(plan.date, Date.now())).lines
+    : [],
   tally: planTally(tasks),
   tasks: tasks.map((t) => ({
     key: t.key,
@@ -237,10 +245,70 @@ export const snooze = mutation({
   },
 });
 
-/** One change read from the TA's words (ui/planTalk), applied to their approved plan:
- *  the times worked out by applyChange, each touched task given a history line with
- *  the TA's own words, moved tasks' reminders re-armed (docs/AURA-DAY-AGENT.md section 7).
- *  Internal: only ui/planTalk calls it, with the signed-in person's own id. */
+/** One change written to the approved plan: the times worked out by applyChange, each
+ *  touched task given a history line with the words behind it, moved tasks' reminders
+ *  re-armed (docs/AURA-DAY-AGENT.md section 7). */
+async function writeChange(ctx: MutationCtx, plan: Doc<"auraDayPlans">, change: Change, words: string, now: number) {
+  const userId = plan.userId;
+  const rows = await tasksOf(ctx, plan._id);
+  const nowMin = minuteOf(plan.date, now);
+  const result = applyChange(
+    rows.map((t) => ({ key: t.key, title: t.title, startMin: t.startMin, minutes: t.minutes, state: t.state as TaskState, kind: t.kind })),
+    change,
+    plan.finishMin,
+    nowMin,
+  );
+  if ("refused" in result) return refused(result.refused);
+  const said = words;
+
+  if (change.op === "snooze" && change.all) await ctx.db.patch(plan._id, { quietUntil: now + (change.minutes ?? 30) * 60_000 });
+  for (const key of result.changed) {
+    const next = result.tasks.find((t) => t.key === key)!;
+    const row = rows.find((t) => t.key === key);
+    if (!row) {
+      await ctx.db.insert("auraPlanTasks", {
+        planId: plan._id,
+        userId,
+        key,
+        order: rows.length,
+        title: next.title,
+        kind: "other",
+        startMin: next.startMin,
+        minutes: next.minutes,
+        priority: "normal",
+        state: "planned",
+        history: [{ at: now, by: "ta", what: `Added. ${said}` }],
+      });
+      continue;
+    }
+    const moved = next.startMin !== row.startMin || next.minutes !== row.minutes;
+    const what = moved ? `${hmOf(row.startMin)}–${hmOf(row.startMin + row.minutes)} → ${hmOf(next.startMin)}–${hmOf(next.startMin + next.minutes)}` : next.state !== row.state ? `${row.state} → ${next.state}` : "Reminders paused";
+    await ctx.db.patch(row._id, {
+      startMin: next.startMin,
+      minutes: next.minutes,
+      state: next.state,
+      ...(next.state === "done" ? { doneBy: "ta" as const, doneAt: now } : {}),
+      ...(next.state === "skipped" ? { reason: next.reason } : {}),
+      ...(next.snoozeMin ? { snoozedUntil: now + next.snoozeMin * 60_000 } : {}),
+      // A task at a new time gets its reminders again, at the new times.
+      ...(moved ? { reminded: [] } : {}),
+      history: historyOf(row.history, { at: now, by: "ta", what: `${what}. ${said}` }),
+    });
+  }
+  // A new finish means a new time for the lead to hear about a missing EOD (phase 4).
+  const newFinish = result.finishMin !== plan.finishMin ? { leadTold: undefined } : {};
+  await ctx.db.patch(plan._id, { finishMin: result.finishMin, ...newFinish, version: plan.version + 1, updatedAt: now });
+  await arm(ctx, plan._id);
+  return { ok: true as const, message: [result.say, ...result.clashes].join(" ") };
+}
+
+/** Changes the TA makes at once: they tick or quiet, they do not re-plan. */
+const AT_ONCE = new Set(["snooze", "done"]);
+
+/** One change read from the TA's words (ui/planTalk). Ticking and quieting happen at
+ *  once; anything that re-plans the day is kept as a suggestion until the TA approves
+ *  it (1 Dec 2026, meeting 1.3). Internal: only ui/planTalk calls it, with the
+ *  signed-in person's own id. */
 export const applyTalk = internalMutation({
   args: {
     userId: v.id("users"),
@@ -259,57 +327,71 @@ export const applyTalk = internalMutation({
     const now = Date.now();
     const plan = await planOf(ctx, args.userId, workdayDate(now));
     if (!plan || plan.state !== "approved") return refused(plan?.state === "closed" ? "Today's plan is closed." : "Approve today's plan first, then I can change it.");
-    const rows = await tasksOf(ctx, plan._id);
-    const nowMin = Math.floor((now - dayStartOf(plan.date)) / 60_000);
     const change = args.change as Change;
-    const result = applyChange(
-      rows.map((t) => ({ key: t.key, title: t.title, startMin: t.startMin, minutes: t.minutes, state: t.state as TaskState, kind: t.kind })),
-      change,
-      plan.finishMin,
-      nowMin,
-    );
-    if ("refused" in result) return refused(result.refused);
     const said = `Chat: “${args.said.trim().slice(0, 120)}”`;
+    if (AT_ONCE.has(change.op)) return writeChange(ctx, plan, change, said, now);
+    // Checked against the plan as it would be with what is already waiting.
+    const waiting = plan.pending ?? [];
+    const nowMin = minuteOf(plan.date, now);
+    const base = preview(talkTasks(await tasksOf(ctx, plan._id)), waiting.map((w) => w.change as Change), plan.finishMin, nowMin);
+    const result = applyChange(base.tasks, change, base.finishMin, nowMin);
+    if ("refused" in result) return refused(result.refused);
+    if (waiting.length >= 20) return refused("Approve or drop the suggested changes first.");
+    await ctx.db.patch(plan._id, { pending: [...waiting, { change, said, at: now }], updatedAt: now });
+    return { ok: true as const, message: `Suggested: ${[result.say, ...result.clashes].join(" ")} Approve it under Suggested update.` };
+  },
+});
 
-    if (change.op === "snooze" && change.all) await ctx.db.patch(plan._id, { quietUntil: now + (change.minutes ?? 30) * 60_000 });
-    for (const key of result.changed) {
-      const next = result.tasks.find((t) => t.key === key)!;
-      const row = rows.find((t) => t.key === key);
-      if (!row) {
-        await ctx.db.insert("auraPlanTasks", {
-          planId: plan._id,
-          userId: args.userId,
-          key,
-          order: rows.length,
-          title: next.title,
-          kind: "other",
-          startMin: next.startMin,
-          minutes: next.minutes,
-          priority: "normal",
-          state: "planned",
-          history: [{ at: now, by: "ta", what: `Added. ${said}` }],
-        });
-        continue;
-      }
-      const moved = next.startMin !== row.startMin || next.minutes !== row.minutes;
-      const what = moved ? `${hmOf(row.startMin)}–${hmOf(row.startMin + row.minutes)} → ${hmOf(next.startMin)}–${hmOf(next.startMin + next.minutes)}` : next.state !== row.state ? `${row.state} → ${next.state}` : "Reminders paused";
-      await ctx.db.patch(row._id, {
-        startMin: next.startMin,
-        minutes: next.minutes,
-        state: next.state,
-        ...(next.state === "done" ? { doneBy: "ta" as const, doneAt: now } : {}),
-        ...(next.state === "skipped" ? { reason: next.reason } : {}),
-        ...(next.snoozeMin ? { snoozedUntil: now + next.snoozeMin * 60_000 } : {}),
-        // A task at a new time gets its reminders again, at the new times.
-        ...(moved ? { reminded: [] } : {}),
-        history: historyOf(row.history, { at: now, by: "ta", what: `${what}. ${said}` }),
-      });
+/** The TA approves the suggested update: each change is written in order. One that no
+ *  longer fits (its task was finished) is left out; finished work is never changed. */
+export const approveChanges = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const w = await who(ctx);
+    if (!w.ok) return w;
+    const now = Date.now();
+    let plan = await planOf(ctx, w.user._id, workdayDate(now));
+    if (!plan || plan.state !== "approved" || !plan.pending?.length) return refused("There is no suggested update to approve.");
+    const waiting = plan.pending;
+    await ctx.db.patch(plan._id, { pending: undefined });
+    let left = 0;
+    for (const item of waiting) {
+      plan = (await ctx.db.get(plan._id))!;
+      if (!(await writeChange(ctx, plan, item.change as Change, item.said, now)).ok) left++;
     }
-    // A new finish means a new time for the lead to hear about a missing EOD (phase 4).
-    const newFinish = result.finishMin !== plan.finishMin ? { leadTold: undefined } : {};
-    await ctx.db.patch(plan._id, { finishMin: result.finishMin, ...newFinish, version: plan.version + 1, updatedAt: now });
-    await arm(ctx, plan._id);
-    return { ok: true as const, message: [result.say, ...result.clashes].join(" ") };
+    return { ok: true as const, message: left ? `Plan updated. ${left} change${left === 1 ? "" : "s"} no longer fitted.` : "Plan updated." };
+  },
+});
+
+/** The TA keeps the approved plan as it is. */
+export const keepPlan = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const w = await who(ctx);
+    if (!w.ok) return w;
+    const plan = await planOf(ctx, w.user._id, workdayDate(Date.now()));
+    if (!plan?.pending?.length) return refused("There is no suggested update to drop.");
+    await ctx.db.patch(plan._id, { pending: undefined, updatedAt: Date.now() });
+    return { ok: true as const, message: "Your approved plan stays as it was." };
+  },
+});
+
+/** A new Scoop (ta/scoopUpload:fileScoop): suggest time to review it, in what is left
+ *  of the day. The approved plan is not touched until the TA approves. */
+export const suggestScoop = internalMutation({
+  args: { userId: v.id("users"), jobId: v.id("jobs"), jobTitle: v.string() },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const plan = await planOf(ctx, args.userId, workdayDate(now));
+    if (!plan || plan.state !== "approved") return;
+    const key = `scoop:${args.jobId}`;
+    const title = `Review new Scoops: ${args.jobTitle}`.slice(0, 120);
+    const waiting = plan.pending ?? [];
+    const open = (await tasksOf(ctx, plan._id)).some((t) => t.title === title && (t.state === "planned" || t.state === "doing"));
+    const left = plan.finishMin - minuteOf(plan.date, now);
+    if (open || left < 5 || waiting.length >= 20 || waiting.some((w) => w.key === key)) return;
+    const change: Change = { op: "add", title, minutes: Math.min(30, left) };
+    await ctx.db.patch(plan._id, { pending: [...waiting, { change, said: "New Scoop received", at: now, key }], updatedAt: now });
   },
 });
 
