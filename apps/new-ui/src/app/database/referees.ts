@@ -9,7 +9,7 @@
 // ponytail: sample referees and word rules; with the backend, the referee table and
 // one model call that reads the sentence.
 
-import type { Chip, Reply } from "./aura";
+import type { Chip, Person, Reply } from "./aura";
 
 export type Referee = {
   id: string;
@@ -21,6 +21,10 @@ export type Referee = {
   email?: string;
   namedBy: string[];
   read: string;
+  /** How the CV said they know the person (live only). */
+  relationship?: string;
+  /** Live (2 Dec 2026): a CV we hold under the same name, or null for none; the samples look in POOL. */
+  cv?: Person | null;
 };
 
 const R = (id: string, name: string, title: string | undefined, company: string, industry: string, phone: string | undefined, email: string | undefined, namedBy: string[], read: string): Referee => ({
