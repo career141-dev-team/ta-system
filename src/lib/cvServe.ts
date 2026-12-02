@@ -1,5 +1,6 @@
 import "server-only";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { cvPdfInfo, keepCvPdf } from "@/data/convex/backend";
 import type { User } from "@/data/types";
 import { isConvex } from "@/data/mode";
 import { cvBytes, cvStream, mayOpenCv } from "@/lib/cvAccess";
@@ -50,6 +51,18 @@ export async function serveCv(
     try {
       const pdf = await wordToPdf(cv.bytes, cv.fileName ?? "cv.docx");
       opts.step?.("word");
+      // Kept in R2 after this answer goes out (new UI, 2 Dec 2026), so the next view of
+      // this CV - anyone's, after any release - streams it with no conversion (cvStream).
+      if (opts.stream) {
+        after(async () => {
+          try {
+            const at = await cvPdfInfo(candidateId);
+            if (at.uploadId && at.from && !at.link) await keepCvPdf(at.uploadId, at.from, pdf);
+          } catch (err) {
+            console.warn("[cv word→pdf] could not keep the PDF:", (err as Error).message);
+          }
+        });
+      }
       const name = (cv.fileName ?? "cv").replace(/\.[a-z]+$/i, ".pdf").replace(/["\r\n]/g, "");
       return new NextResponse(new Uint8Array(pdf), {
         status: 200,

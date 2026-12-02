@@ -250,10 +250,11 @@ Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex impor
 - 2026-10-21 `3528eba` real progress steps (`cvUploadProgress.ts`), `processingStage`, shared HH/Scoop translator.
 - 2026-10-26 `56768fa` (PR #293, `0a5d8c4`) urgent lane: a TA's own HH/Scoop upload is read first with a slot kept for it; `enqueueExtraction` called inside the upload mutation (reading queue itself came in `138de24`, same day).
 - 2026-10-28 `d34d9a6` a scoop moved to Follow-up or Director Shortlist gets the opening's only active work location (`placeInOnlyLocation` in `ta/applications.ts`); Try again / Remove on failed scoop cards (`ta/hhUpload:retry`).
+- 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: e8406bba
-verified-hash: 66bcdc8d0d1849710587ae8b23f0caf5df1e762a
+verified-commit: bc52b219
+verified-hash: f0161fa83db3b91b8af084cee33f6a22f47e02a0
 verified-date: 2026-12-02
 sources:
   convex/ta/scoopUpload.ts

@@ -302,10 +302,11 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` against
 - 2026-11-19 AURA's day plan, phase 4 (`convex/ui/planEvidence.ts`, `planRules` withDayEmails/ticksFor/readyText, `planRemind`): every plan carries a Midday task (12:30) and an EOD task (30 min before the planned finish; it moves with the finish); `lib/dailyEmail.finalizeDailyEmail` ticks them done by the system when the email is accepted (not on a revision); the EOD reminder says the ready check from the stored checklist; the lead hears once, 30 min after the TA's own finish, through the plan's wake-up. `ta/eodReminders` 17:30 / 18:30 skip TAs with an approved plan (owner, Decision 1).
 - 2026-11-20 AURA's day plan, phase 5 (`planRemind.closePlan`, `planRules.summaryOf`, `ui/plan:team`): one close for Close my day, for the EOD that ends the workday (`planEvidence`), and for a plan nobody closed (closed when the next day's draft is saved); open tasks become carried, never done; the summary (done / ticked by AURA / skipped with reasons / moved / carried) is plain counting, stored on the plan and said by the pet. `ui/plan:today` returns `carried` - the last plan's open work, not its emails - for the new draft. `ui/plan:team` is the lead's read-only view (desk-wide only, 40 TAs). A wake-up for yesterday's plan does nothing.
 - 2026-11-20 `ui/myDay:today` (convex/ui/myDay.ts): the signed-in person's own day in numbers for the AURA pet's Ask box and Today - workday, plan progress, the day's checks (stored checklist), and per position CVs in today, own shortlists today (`by_workday_owner`), own moves to Director today (`lastStageChangedAt`), CVs sent to the Director today/yesterday by accepted emails (revisions not counted). Read only, own data, 30 positions, 100 rows per count.
+- 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: 803acced
-verified-hash: a02f0da625a7afa436a2720e6879ceadd97010cd
+verified-commit: bc52b219
+verified-hash: 928b1e44fe8d0c94f96d6d8d0578ca3d8ec1ff07
 verified-date: 2026-12-02
 sources:
   convex/ta/workdays.ts

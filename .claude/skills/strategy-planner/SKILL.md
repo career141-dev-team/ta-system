@@ -222,10 +222,11 @@ Repo hard rules in play: never touch the live backend from a laptop (`convex run
 - 2026-10-19 `6c8b497` (HDBinath, PR #217) Batch assignment acceptance: `acknowledgements` on rows, "Accept all N" button, pending badge on the planner, grandfathering of rows without an entry.
 - 2026-10-20 `f4c1218` (HDBinath, PR #225) Notification chime: Web Audio bell and tab-title flash in `NotificationBell`, AudioContext unlock on interaction, bell polling every 10/20 s, `/api/notifications` and `listForUser` href for `strategy_assigned`, 30 s debounce wording in `bellDue`; `tests/notificationSound.test.ts`.
 - 2026-12-02 `src/lib/cvAccess.ts` gained `cvStream` (a PDF CV passed on as it arrives, for the new UI's `/api/ui/cv`); strategy proof reads are unchanged.
+- 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: e43dc165
-verified-hash: 6c1c35520a52759a9013ae6c817e380be216b38d
+verified-commit: bc52b219
+verified-hash: 44242e22b20cfec1cc4065ff08ac89ee8695a8a8
 verified-date: 2026-12-02
 sources:
   convex/ta/strategies.ts
