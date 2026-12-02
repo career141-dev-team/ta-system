@@ -86,8 +86,19 @@ const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
  */
 let claudeOutUntil = 0;
 const claudeOut = () => Date.now() < claudeOutUntil;
+// An outage (overloaded, server errors, no connection; 2 Dec 2026, owner): each part asked Claude, waited for
+// it to fail, then the next part asked it again - a TA waited a minute and more before DeepSeek answered.
+// Now Claude is left alone for 3 minutes and every call goes straight to DeepSeek, then Claude is tried
+// again. A slow answer (our own time limit) is NOT an outage: a hard search can think long.
+const OUTAGE_MS = 3 * 60_000;
+const claudeDown = () => { claudeOutUntil = Math.max(claudeOutUntil, Date.now() + OUTAGE_MS); log("claude looks down, DeepSeek for 3 min"); };
 const noteClaude = (status: number, message: string) => {
   if (status === 401 || status === 403 || (status === 400 && /usage limit|credit|billing/i.test(message))) claudeOutUntil = Date.now() + 15 * 60_000;
+  else if (status >= 500) claudeDown();
+};
+/** A thrown call: no connection (fetch's TypeError) or a 5xx raised as "Error: 5xx" counts as an outage. */
+const noteClaudeError = (e: unknown) => {
+  if (e instanceof TypeError || /^Error: 5\d\d$/.test(String(e))) claudeDown();
 };
 
 let spend = { day: "", usd: 0 };
@@ -133,7 +144,7 @@ async function ask(system: string, user: string): Promise<string | null> {
         if (text) return text;
         break;
       } catch (e) {
-        if (t === 1) { log("ask failed", String(e)); break; }
+        if (t === 1) { log("ask failed", String(e)); noteClaudeError(e); break; }
         await new Promise((s) => setTimeout(s, 1500));
       }
     }
@@ -188,6 +199,7 @@ const callAgentModel: AgentModelCaller = async ({ system, messages, tools, finis
         body: JSON.stringify({ model: m1, max_tokens: 4096, system, messages, tools }),
         signal: AbortSignal.timeout(25_000),
       });
+      if (r.status >= 500) throw new Error(String(r.status));
       const j = (await r.json()) as AgentModelResponse & { error?: { message?: string } };
       addSpend(j.usage, m1);
       if (r.ok) return j;
@@ -195,6 +207,7 @@ const callAgentModel: AgentModelCaller = async ({ system, messages, tools, finis
       noteClaude(r.status, j?.error?.message ?? "");
     } catch (e) {
       log("agent failed", String(e));
+      noteClaudeError(e);
     }
   }
   return callAgentOpenRouter(system, messages, tools, finish);
@@ -226,6 +239,7 @@ const callAgent2Model: AgentModelCaller = async ({ system, messages, tools, fini
         }),
         signal: AbortSignal.timeout(45_000),
       });
+      if (r.status >= 500) throw new Error(String(r.status));
       const j = (await r.json()) as AgentModelResponse & { error?: { message?: string } };
       addSpend(j.usage, m2);
       if (r.ok && j.stop_reason !== "refusal") return j;
@@ -233,6 +247,7 @@ const callAgent2Model: AgentModelCaller = async ({ system, messages, tools, fini
       noteClaude(r.status, j?.error?.message ?? "");
     } catch (e) {
       log("agent2 failed", String(e));
+      noteClaudeError(e);
     }
   }
   return callAgentOpenRouter(system, messages, tools, finish);

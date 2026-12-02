@@ -27,5 +27,13 @@ ok("dashboard first, then agent.env", /dash\.agent2Model \|\| AGENT2_MODEL/.test
 ok("the service checks the answer again", /dash = cleanChipSettings\(j\)/.test(server));
 ok("read at most once a minute, 3 s limit", /< 60_000/.test(server) && /timeout\(3000\)/.test(server));
 
+console.log("an Anthropic outage");
+const noteErr = server.split("const noteClaudeError")[1].split("};")[0];
+ok("a 5xx leaves Claude alone for 3 minutes", /OUTAGE_MS = 3 \* 60_000/.test(server) && /else if \(status >= 500\) claudeDown\(\)/.test(server));
+ok("no connection counts, our own time limit does not", /e instanceof TypeError/.test(noteErr) && /5\\d\\d/.test(noteErr) && !/Timeout/.test(noteErr));
+ok("both agents check for an outage before reading the answer", (server.match(/if \(r\.status >= 500\) throw new Error\(String\(r\.status\)\)/g) ?? []).length === 2);
+ok("every Claude caller notes a thrown failure", (server.match(/noteClaudeError\(e\)/g) ?? []).length === 3);
+ok("an outage never shortens a longer account block", /Math\.max\(claudeOutUntil, Date\.now\(\) \+ OUTAGE_MS\)/.test(server));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
