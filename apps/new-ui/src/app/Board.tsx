@@ -23,6 +23,7 @@ export const PAGES: [string, string][] = [
   ["/strategy/submissions", "New submissions"],
   ["/strategy/manage", "Strategy list"],
   ["/database", "Database"],
+  ["/master-sheet", "Master Sheet"],
   ["/linkedin-search", "LinkedIn Search"],
   ["/excel-tables", "Excel Tables"],
   ["/ta-track", "TA Track"],
