@@ -17,7 +17,8 @@ import { turn } from "./Board";
 // pipeline card being dragged, `data-card-id`) and anything under `data-still` are
 // left alone. Less motion asked for: gsap.ts speeds every tween up 25 times.
 
-const PRESS = "button, a[href], [role=button], [role=tab], [role=radio], [role=option], [role=menuitem], label:has(> input)";
+// [data-press]: a whole row that opens something but holds its own buttons, so it cannot be one.
+const PRESS = "[data-press], button, a[href], [role=button], [role=tab], [role=radio], [role=option], [role=menuitem], label:has(> input)";
 const LIFT = "main a[href].rounded-lg, main [data-card], main [data-lift]";
 const ARRIVE =
   "main section, main article, main aside, main li, main [data-card], main [data-lift], main .grid > *, main [role=tablist], main h1, main form";
@@ -84,6 +85,8 @@ export default function Motion() {
     const target = (e: Event, sel: string) => {
       const el = (e.target as Element | null)?.closest?.<HTMLElement>(sel);
       if (!el || el.matches(STILL) || el.closest("[data-still]")) return null;
+      // A row does not give while a popover of its own is being used.
+      if (el.matches("[data-press]") && (e.target as Element).closest("[data-own]")) return null;
       if ((el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true") return null;
       return el;
     };
@@ -107,7 +110,7 @@ export default function Motion() {
       if (arrow && go && !go.contains(e.relatedTarget as Node)) gsap.to(arrow, { x: 3, duration: DUR.base, ease: EASE.out, overwrite: "auto" });
       // Icon pop: a button's icon swells a touch and settles, so it is plain what
       // the pointer is on.
-      const btn = target(e, "button, [role=button]");
+      const btn = target(e, "button, [role=button], [data-press]");
       const icon = btn?.querySelector<SVGElement>("svg:not([data-nudge])");
       if (icon && btn && !btn.contains(e.relatedTarget as Node))
         gsap.to(icon, { scale: 1.14, duration: DUR.base, ease: "back.out(3)", overwrite: "auto", transformOrigin: "50% 50%" });
@@ -118,7 +121,7 @@ export default function Motion() {
       const go = target(e, "a[href], button");
       const arrow = go?.querySelector<SVGElement>("[data-nudge]");
       if (arrow && go && !go.contains(e.relatedTarget as Node)) gsap.to(arrow, { x: 0, duration: DUR.base, ease: EASE.out, overwrite: "auto" });
-      const btn = target(e, "button, [role=button]");
+      const btn = target(e, "button, [role=button], [data-press]");
       const icon = btn?.querySelector<SVGElement>("svg:not([data-nudge])");
       if (icon && btn && !btn.contains(e.relatedTarget as Node)) gsap.to(icon, { scale: 1, duration: DUR.base, ease: EASE.out, overwrite: "auto", clearProps: "transform" });
     };

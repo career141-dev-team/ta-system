@@ -96,7 +96,56 @@ export const withLevels = ([any, ...own]: MenuOption[]): MenuOption[] => [
 /** The education values a list can offer (the levels, then degrees and certificates on these rows). */
 export const educationChoices = (rows: Facts[]) => withLevels(choicesOf("Any education", rows.flatMap((p) => [p.qualification, ...(p.certifications ?? [])])));
 
-const DISTRICTS = ["Ampara", "Anuradhapura", "Badulla", "Batticaloa", "Colombo", "Galle", "Gampaha", "Hambantota", "Jaffna", "Kalutara", "Kandy", "Kegalle", "Kilinochchi", "Kurunegala", "Mannar", "Matale", "Matara", "Moneragala", "Mullaitivu", "Nuwara Eliya", "Polonnaruwa", "Puttalam", "Ratnapura", "Trincomalee", "Vavuniya"];
+export const DISTRICTS = ["Ampara", "Anuradhapura", "Badulla", "Batticaloa", "Colombo", "Galle", "Gampaha", "Hambantota", "Jaffna", "Kalutara", "Kandy", "Kegalle", "Kilinochchi", "Kurunegala", "Mannar", "Matale", "Matara", "Moneragala", "Mullaitivu", "Nuwara Eliya", "Polonnaruwa", "Puttalam", "Ratnapura", "Trincomalee", "Vavuniya"];
+
+/** Towns and areas CVs name, under their district (2 Dec 2026). Not complete: a town not listed
+ *  still matches by its own name, and a district matches any CV that names it or one of these. */
+export const TOWNS: Record<string, string[]> = {
+  Colombo: ["Pettah", "Fort", "Kollupitiya", "Bambalapitiya", "Wellawatte", "Dehiwala", "Mount Lavinia", "Nugegoda", "Maharagama", "Kotte", "Battaramulla", "Rajagiriya", "Borella", "Narahenpita", "Moratuwa", "Homagama", "Kaduwela", "Piliyandala", "Boralesgamuwa", "Kesbewa", "Athurugiriya", "Malabe"],
+  Gampaha: ["Negombo", "Wattala", "Ja-Ela", "Kelaniya", "Kadawatha", "Ragama", "Minuwangoda", "Katunayake", "Nittambuwa", "Veyangoda", "Ja Ela", "Kiribathgoda"],
+  Kalutara: ["Panadura", "Horana", "Beruwala", "Aluthgama", "Bandaragama", "Wadduwa"],
+  Kandy: ["Peradeniya", "Katugastota", "Gampola", "Kundasale", "Pilimatalawa", "Nawalapitiya"],
+  Galle: ["Hikkaduwa", "Ambalangoda", "Unawatuna", "Karapitiya"],
+  Matara: ["Weligama", "Dikwella", "Akuressa"],
+  Kurunegala: ["Kuliyapitiya", "Narammala", "Wariyapola"],
+  Ratnapura: ["Balangoda", "Embilipitiya", "Eheliyagoda"],
+  Kegalle: ["Mawanella", "Warakapola"],
+  "Nuwara Eliya": ["Hatton", "Talawakele"],
+};
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Every place of Sri Lanka by district (the New opening list, lib/places), once it has loaded;
+ *  until then the short TOWNS list above stands in. Keys are lower-case district names. */
+let allTowns: Map<string, Set<string>> | null = null;
+let allFrom: unknown = null;
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export function useAllPlaces(places: { name: string; alts: string[]; district: string }[] | undefined) {
+  if (!places || places === allFrom) return; // idempotent, so safe to call on every render
+  allFrom = places;
+  allTowns = new Map();
+  for (const p of places) {
+    const set = allTowns.get(low(p.district)) ?? new Set<string>();
+    for (const n of [p.name, ...p.alts]) set.add(squash(n));
+    allTowns.set(low(p.district), set);
+  }
+}
+const inDistrict = (d: string, name: string) => (allTowns?.get(low(d))?.has(squash(name)) ?? false) || (TOWNS[d] ?? []).some((t) => low(t) === low(name));
+
+/** The district a place belongs to ("Colombo" -> itself, "Pettah" -> "Colombo"); "" if it is neither. */
+export const districtOf = (place: string) => DISTRICTS.find((d) => low(d) === low(place)) ?? DISTRICTS.find((d) => inDistrict(d, place)) ?? "";
+
+/** A CV's location against a picked place: a district matches the district and every place in it,
+ *  a town matches only that town (so "Pettah" does not bring in all of Colombo). */
+export function placeMatches(location: string | null | undefined, place: string): boolean {
+  if (!place) return true;
+  const text = location ?? "";
+  const d = DISTRICTS.find((x) => low(x) === low(place));
+  if (!d) return new RegExp(`\\b${esc(place)}\\b`, "i").test(text);
+  if (new RegExp(`\\b${esc(d)}\\b`, "i").test(text)) return true;
+  // "Nugegoda, Sri Lanka": each comma-separated part is looked up in the district's places.
+  return text.split(/[,/|]/).some((part) => part.trim() && inDistrict(d, part));
+}
 
 /** "Any location", Sri Lanka's districts (so the list is never empty), then the rows' other places. */
 export const locationChoices = (values: (string | null | undefined)[]): MenuOption[] => [

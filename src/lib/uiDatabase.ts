@@ -53,6 +53,9 @@ export type UiPerson = {
   gender?: string | null;
   qualification?: string | null;
   noticeDays?: number | null;
+  industries?: string[];
+  school?: string;
+  nationality?: string;
 };
 
 const noticeOf = (c: Candidate) =>
@@ -152,6 +155,10 @@ export function personOf(c: Candidate, score: number | null, why: string): UiPer
     qualification: [c.educationDegree, c.qualifications, c.educationInstitution].filter(Boolean).join(" · ") || null,
     noticeDays: c.noticePeriodDays ?? null,
     ...(career ? { career } : {}),
+    // Tags for the See all page's filters (2 Dec 2026), only what the record holds.
+    ...(c.industries?.length ? { industries: c.industries } : {}),
+    ...(c.educationInstitution?.trim() ? { school: c.educationInstitution.trim() } : {}),
+    ...(c.nationality ? { nationality: c.nationality } : {}),
   };
 }
 
