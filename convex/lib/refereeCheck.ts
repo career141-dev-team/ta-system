@@ -51,6 +51,22 @@ export function cvTextForModel(rawText: string, head = 16_000, tail = 4_000): st
   return `${start}\n\n[... middle of the CV left out ...]\n\n${end}`;
 }
 
+/**
+ * Does this CV text have a referee section with people in it (2 Dec 2026)? A heading
+ * line ("REFEREES", "Non-related referees", "References:") that is not followed by
+ * "available on request". The same test as the read-only check that found 2,083
+ * people with a section and nothing saved. It may say yes to a few headings that are
+ * not referees; the reader then finds nobody and nothing is saved.
+ */
+export function hasRefereeSection(text: string): boolean {
+  const heading =
+    /^[\s\W]*(non[\s-]*related\s+)?(referees?|references?|professional\s+references?|reference\s+details)\b[\s:.\-]*$/im.exec(text) ??
+    /\b(referees?|references)\s*[:\-]/i.exec(text);
+  if (!heading) return false;
+  const after = text.slice(heading.index + heading[0].length, heading.index + heading[0].length + 200);
+  return !/(available|furnished|provided)\s+(up)?on\s+request/i.test(after);
+}
+
 export function looksLikePersonName(raw: string | null | undefined): boolean {
   const name = cleanRefereeName(raw);
   if (name.length < 3 || name.length > 60) return false;
