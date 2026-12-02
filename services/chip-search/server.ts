@@ -47,10 +47,10 @@ const AGENT_MODEL = process.env.CHIP_AGENT_MODEL || "claude-sonnet-5-5";
 // "on" = every /agent call, "test" = only calls that ask for it (body.v2), anything else = the first agent.
 const AGENT2_MODE = (process.env.C141_CHIP_AGENT2 || "").trim().toLowerCase();
 const AGENT2_MODEL = process.env.CHIP_AGENT2_MODEL || "claude-sonnet-5-5";
-// "high" (owner, 1 Dec 2026: "I can't compromise the DB accuracy"). Live, "medium" (#173) was faster
-// (24-43 s) but read a notice-period follow-up wrongly; "high" was right every time at 46-61 s.
-// This is the only AI in the system that thinks hard; everything else runs with thinking off.
-const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "high";
+// "medium" with Sonnet (owner, 2 Dec 2026), as it ran before 1 Dec. On Haiku, medium misread a
+// notice-period follow-up (1 Dec) and high took 46-61 s a search; medium on Sonnet is not yet measured.
+// CHIP_AGENT2_EFFORT in /opt/chip-search/agent.env overrides it without a release.
+const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "medium";
 const DEEPSEEK_MODEL = process.env.CHIP_FALLBACK_MODEL || "deepseek/deepseek-v4-flash";
 // A day's AI spend stops at this; the search then runs on the word rules alone.
 const DAILY_USD = Number(process.env.CHIP_DAILY_USD || 10);
