@@ -221,10 +221,11 @@ Repo hard rules in play: never touch the live backend from a laptop (`convex run
 - 2026-10-16 `734c1ca` (sanjeev200009) Fix: strategy-only opening load - the layout no longer queries Midday/EOD for a seat that cannot act (the backend refused it and left the page loading).
 - 2026-10-19 `6c8b497` (HDBinath, PR #217) Batch assignment acceptance: `acknowledgements` on rows, "Accept all N" button, pending badge on the planner, grandfathering of rows without an entry.
 - 2026-10-20 `f4c1218` (HDBinath, PR #225) Notification chime: Web Audio bell and tab-title flash in `NotificationBell`, AudioContext unlock on interaction, bell polling every 10/20 s, `/api/notifications` and `listForUser` href for `strategy_assigned`, 30 s debounce wording in `bellDue`; `tests/notificationSound.test.ts`.
+- 2026-12-02 `src/lib/cvAccess.ts` gained `cvStream` (a PDF CV passed on as it arrives, for the new UI's `/api/ui/cv`); strategy proof reads are unchanged.
 
 <!-- skill-meta
-verified-commit: 803acced
-verified-hash: 8ebca3c9c6cf1a6855beb24e5333ec345e593d08
+verified-commit: e43dc165
+verified-hash: 6c1c35520a52759a9013ae6c817e380be216b38d
 verified-date: 2026-12-02
 sources:
   convex/ta/strategies.ts

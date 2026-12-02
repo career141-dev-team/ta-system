@@ -48,6 +48,25 @@ export type CvBytes =
   | { ok: false; url: string; fileName: string | null }
   | { ok: false; url?: undefined; status: number; detail: string };
 
+/**
+ * A candidate's PDF CV passed on as it arrives, for viewing (2 Dec 2026, new AURA
+ * speed): `cvBytes` waits for the whole file before the first byte goes out, so a
+ * CV took the storage read plus the send, one after the other. Null when it is not
+ * a plain PDF (Word is converted first, so it needs the whole file) or the first
+ * try fails - the caller then takes the `cvBytes` path, with its retry and words.
+ */
+export async function cvStream(candidateId: string): Promise<{ body: ReadableStream<Uint8Array>; fileName: string | null; length: string | null } | null> {
+  const link = await backend.cvLink({ id: null }, candidateId, false);
+  if (!link.ok || !/\.pdf$/i.test(link.fileName ?? "")) return null;
+  try {
+    const res = await fetch(internalUploadUrl(link.url), { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok || !res.body) return null;
+    return { body: res.body, fileName: link.fileName, length: res.headers.get("content-length") };
+  } catch {
+    return null;
+  }
+}
+
 /** A candidate's CV file, read through the server so internal storage addresses never reach the browser. */
 export async function cvBytes(candidateId: string, download = false): Promise<CvBytes> {
   const link = await backend.cvLink({ id: null }, candidateId, download);

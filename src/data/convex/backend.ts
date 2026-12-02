@@ -739,6 +739,12 @@ export async function cvLink(actor: Actor, candidateId: Id, download = false): P
   if (!proxied) return { ok: true, url: found.url, fileName, fileType };
 
   const rawKey = decodeURIComponent(proxied[1]);
+  // Signed here first when this server holds the R2 keys (2 Dec 2026, new AURA
+  // speed): the Convex action took one of the backend's few action slots and a
+  // round trip for every CV opened, and queued behind crons and AI work when the
+  // backend was busy. Same key, same one-hour link; the action stays the fallback.
+  const direct = await signR2Here(rawKey, download ? fileName : null);
+  if (direct) return { ok: true, url: direct, fileName, fileType };
   try {
     const url = await convexAction<string>("storage/r2:generateDownloadUrl", {
       key: rawKey,
@@ -747,31 +753,6 @@ export async function cvLink(actor: Actor, candidateId: Id, download = false): P
     if (!url) throw new Error("Empty URL returned from storage/r2:generateDownloadUrl");
     return { ok: true, url, fileName, fileType };
   } catch (e) {
-    // If Convex action failed (e.g. rate limit HTTP 429), fallback to direct S3 client if env keys are present
-    if (process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY && process.env.R2_ENDPOINT && process.env.R2_BUCKET_NAME) {
-      try {
-        const { S3Client, GetObjectCommand } = await import("@aws-sdk/client-s3");
-        const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
-        const s3 = new S3Client({
-          region: "auto",
-          endpoint: process.env.R2_ENDPOINT,
-          credentials: {
-            accessKeyId: process.env.R2_ACCESS_KEY_ID,
-            secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-          },
-        });
-        const command = new GetObjectCommand({
-          Bucket: process.env.R2_BUCKET_NAME,
-          Key: rawKey,
-          ...(download && fileName ? { ResponseContentDisposition: `attachment; filename="${fileName.replace(/["\r\n]/g, "")}"` } : {}),
-        });
-        const signedUrl = await getSignedUrl(s3, command, { expiresIn: 3600 });
-        if (signedUrl) return { ok: true, url: signedUrl, fileName, fileType };
-      } catch (s3Err) {
-        console.warn("[cvLink] Direct S3 fallback failed:", s3Err);
-      }
-    }
-
     const message = (e as Error).message;
     // The SDK's words for "nothing is configured" are about HTTP labels and
     // buckets; the person reading the profile needs to know it is a setting.
@@ -798,6 +779,31 @@ export async function cvFile(
 ): Promise<{ ok: true; fileName: string | null; fileType: string | null } | Extract<CvLink, { ok: false }>> {
   const found = await findCvFile(candidateId);
   return found.ok ? { ok: true, fileName: found.fileName, fileType: found.fileType } : found;
+}
+
+/** A one-hour R2 link signed on this server, or null when its R2 keys are not set or signing fails. */
+let r2Client: import("@aws-sdk/client-s3").S3Client | null = null;
+async function signR2Here(key: string, downloadName: string | null): Promise<string | null> {
+  const { R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT, R2_BUCKET_NAME } = process.env;
+  if (!R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_ENDPOINT || !R2_BUCKET_NAME) return null;
+  try {
+    const { S3Client, GetObjectCommand } = await import("@aws-sdk/client-s3");
+    const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
+    r2Client ??= new S3Client({
+      region: "auto",
+      endpoint: R2_ENDPOINT,
+      credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+    });
+    const command = new GetObjectCommand({
+      Bucket: R2_BUCKET_NAME,
+      Key: key,
+      ...(downloadName ? { ResponseContentDisposition: `attachment; filename="${downloadName.replace(/["\r\n]/g, "")}"` } : {}),
+    });
+    return await getSignedUrl(r2Client, command, { expiresIn: 3600 });
+  } catch (err) {
+    console.warn("[cvLink] signing on this server failed, asking the backend:", (err as Error).message);
+    return null;
+  }
 }
 
 async function findCvFile(
