@@ -212,18 +212,11 @@ export default function OpeningView({ overview }: { overview: ReactNode }) {
       // show the real pages when they come back"): any tab not drawn yet is mounted now
       // and waited for (a second and a half at most, until its own loading shimmer is
       // gone), so the board never shows a grey sketch where a page should be.
-      const drawn = () => keys.every((k) => stage.querySelector(`[data-panel="${k}"]`));
-      const settled = () => keys.every((k) => { const pk = stage.querySelector(`[data-panel="${k}"]`); return !!pk && !pk.querySelector(".shimmer"); });
-      if (!settled()) {
-        if (!drawn()) setOpened((o) => [...o, ...keys.filter((k) => !o.includes(k))]);
-        const t0 = performance.now();
-        await new Promise<void>((done) => {
-          const tick = () => (settled() || performance.now() - t0 > 1500 ? done() : void setTimeout(tick, 60));
-          setTimeout(tick, 60);
-        });
-        // Left for another view meanwhile: no board.
-        if (current.current !== left) return;
-      }
+      // No waiting (owner, 3 Dec 2026: "when they click back, that moment show every tab...
+      // skeleton is okay"): the board opens at once with each tab as it is now - a tab
+      // still loading shows its skeleton, and it shows its data when it is picked. Tabs
+      // not drawn yet start loading now, for that pick.
+      setOpened((o) => (keys.every((k) => o.includes(k)) ? o : [...o, ...keys.filter((k) => !o.includes(k))]));
       const r = here.getBoundingClientRect();
       const box = { left: r.left, top: r.top, width: r.width, height: r.height };
       const tiles = [
