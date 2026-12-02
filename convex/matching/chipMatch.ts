@@ -15,7 +15,8 @@ import { internalAction, internalQuery } from "../_generated/server";
 import { makeFunctionReference } from "convex/server";
 import type { Id } from "../_generated/dataModel";
 import { openingRequest } from "../lib/search/openingRequest";
-import { chipMatchRows, type ChipHitIn } from "../lib/search/chipMatch";
+import { chipMatchRows, deskFlag, type ChipHitIn, type DeskApp } from "../lib/search/chipMatch";
+import { internal } from "../_generated/api";
 
 const URL_DEFAULT = "http://chip-search:3311/search";
 /** The search's own AI check can take a while on a cold service; the Database chat waits the same. */
@@ -204,3 +205,86 @@ export const compare = internalAction({
   },
 });
 
+
+/** How many of a person's applications the desk's tags read. */
+const APPS_PER_PERSON = 50;
+
+/** Name, title, years and the desk's warning for each person on the new list. */
+export const rowsInfo = internalQuery({
+  args: { jobId: v.id("jobs"), ids: v.array(v.string()) },
+  handler: async (ctx, { jobId, ids }) => {
+    const job = await ctx.db.get(jobId);
+    const clientOf = (j: { clientId?: unknown; clientName?: string } | null) => (j ? (j.clientId ? String(j.clientId) : (j.clientName ?? "").trim().toLowerCase() || null) : null);
+    const client = clientOf(job);
+    const jobs = new Map<string, { client: string | null; title: string }>();
+    const out: Record<string, { name?: string; title?: string; years?: number; flag: string | null }> = {};
+    for (const raw of ids.slice(0, 100)) {
+      const id = ctx.db.normalizeId("candidates", raw);
+      const c = id ? await ctx.db.get(id) : null;
+      if (!id || !c) continue;
+      const apps: DeskApp[] = [];
+      for (const a of await ctx.db.query("applications").withIndex("by_candidateId", (q) => q.eq("candidateId", id)).take(APPS_PER_PERSON)) {
+        const key = String(a.jobId);
+        if (!jobs.has(key)) {
+          const j = await ctx.db.get(a.jobId);
+          jobs.set(key, { client: clientOf(j), title: j?.title ?? "another opening" });
+        }
+        const j = jobs.get(key)!;
+        apps.push({ stage: a.currentStage, at: a.lastStageChangedAt, client: j.client, jobTitle: j.title });
+      }
+      out[raw] = {
+        name: c.fullName?.trim() || undefined,
+        title: c.currentJobTitle ?? (c as { currentTitle?: string }).currentTitle ?? undefined,
+        years: c.totalExperienceYears ?? undefined,
+        flag: deskFlag(apps, client),
+      };
+    }
+    return out;
+  },
+});
+
+const rowsInfoRef = makeFunctionReference<"query", { jobId: Id<"jobs">; ids: string[] }, Record<string, { name?: string; title?: string; years?: number; flag: string | null }>>("matching/chipMatch:rowsInfo");
+const jobNowRef = makeFunctionReference<"query", { jobId: string }, { reverseMatchResults?: any[] } | null>("jobs/jobs:getJob");
+
+/**
+ * The Database-matches run (2 Dec 2026; started only by matching/startMatch).
+ * Saves the chip-search list on the opening, where both screens read it: the
+ * new UI's Database CVs (ui/opening:matches) and the old app (lib/dbMatch).
+ * People the desk's rules used to take off - this client turned them down, an
+ * offer out, placed lately - stay on the list with a warning (`deskFlag`).
+ * A failed run saves "error" and keeps the last good list; it never empties it.
+ */
+export const run = internalAction({
+  args: { jobId: v.id("jobs") },
+  handler: async (ctx, { jobId }) => {
+    const failed = async (why: string) => {
+      console.warn(`[chip-match] ${jobId}: ${why}`);
+      const job = await ctx.runQuery(jobNowRef, { jobId });
+      await ctx.runMutation(internal.jobs.jobs.saveReverseMatchResults, { jobId, results: job?.reverseMatchResults ?? [], status: "error" });
+    };
+    try {
+      const p = await previewOne(ctx, jobId, 30);
+      if (!p.ok) return await failed(p.reason);
+      const info = await ctx.runQuery(rowsInfoRef, { jobId, ids: p.rows.map((r) => r.cvId) });
+      const zero = { skills: 0, experience: 0, seniority: 0, industry: 0, location: 0 };
+      const results = p.rows.map((r) => ({
+        cvId: r.cvId,
+        overallScore: r.overallScore,
+        // The chip search scores the whole person, not five parts; nothing reads these for its rows.
+        breakdown: zero,
+        matchedSkills: [],
+        missingSkills: [],
+        reason: r.reason,
+        sourceLevel1: "Database",
+        candidateName: info[r.cvId]?.name,
+        candidateRole: info[r.cvId]?.title,
+        candidateExp: info[r.cvId]?.years,
+        deskFlag: info[r.cvId]?.flag ?? undefined,
+      }));
+      await ctx.runMutation(internal.jobs.jobs.saveReverseMatchResults, { jobId, results, status: "done" });
+      console.log(`[chip-match] ${jobId}: ${p.found} found, ${results.length} saved, ${results.filter((r) => r.deskFlag).length} tagged, ${p.ms} ms`);
+    } catch (e) {
+      await failed(e instanceof Error ? e.message : String(e));
+    }
+  },
+});

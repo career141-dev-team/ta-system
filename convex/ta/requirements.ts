@@ -20,6 +20,7 @@
 // requirements rather than a vector built from the old ones.
 
 import { v } from "convex/values";
+import { startMatch } from "../matching/startMatch";
 import { internalMutation, internalQuery } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -84,6 +85,10 @@ export const applyExtraction = internalMutation({
       embedding: undefined,
       updatedAt: new Date().toISOString(),
     });
+    // Database matches start here, in the backend, once the approved JD's
+    // details are read (2 Dec 2026). Before, only the old app's server started
+    // them after an approval, and a restart at that moment lost the run.
+    if (job.jdStatus === "approved") await startMatch(ctx, args.jobId);
     return { applied: Object.keys(patch) };
   },
 });
@@ -92,6 +97,9 @@ export const markExtractionFailed = internalMutation({
   args: { jobId: v.id("jobs"), error: v.string() },
   handler: async (ctx, args) => {
     await ctx.db.patch(args.jobId, { requirementsStatus: "failed", requirementsError: args.error.slice(0, 300) });
+    // Matching still runs on what the opening has (the old app did the same).
+    const job = await ctx.db.get(args.jobId);
+    if (job?.jdStatus === "approved") await startMatch(ctx, args.jobId);
   },
 });
 

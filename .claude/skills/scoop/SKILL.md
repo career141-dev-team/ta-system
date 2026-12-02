@@ -225,6 +225,7 @@ Pre-merge checklist:
 Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex import`/`convex env set` or touch api.career141.com / the VPS from a laptop (live changes go through `.github/workflows/deploy-production.yml`); work on a branch and merge through a PR; backfills of scoop flags are migrations (an internal function with a `dryRun` arg, run by the pipeline) - never ad-hoc scripts; outbound only through `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`; no secrets in code or docs.
 
 ## History
+- 2026-12-02 `sanjeev200009/chip-match-live`: schema only - optional `deskFlag` on jobs.reverseMatchResults rows (Database matches warning). Nothing in this feature changed.
 - 2026-12-02 `sanjeev200009/referee-reading`: touches the shared CV reader only (`cvExtraction.ts`: a long CV also sends its last 4,000 characters; referees in two columns are split). Nothing in scoops changes; see the cv-extraction skill.
 - 2026-12-02 profile-feedback-merge PR: touches shared files only - `refereeCalls.linkVaultId` (optional, the Excel Tables row a call was written on; schema, types, model/tables) and `saveLinkCall` / `repo.saveLinkCall` (a referee call logged from an Excel row). Nothing in this feature changes; see the excel-tables skill.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
@@ -250,8 +251,8 @@ Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex impor
 - 2026-10-28 `d34d9a6` a scoop moved to Follow-up or Director Shortlist gets the opening's only active work location (`placeInOnlyLocation` in `ta/applications.ts`); Try again / Remove on failed scoop cards (`ta/hhUpload:retry`).
 
 <!-- skill-meta
-verified-commit: 5f8b1610
-verified-hash: 7f2547c9b822c1cdb60deece62c48fdfaf0bce6f
+verified-commit: 803acced
+verified-hash: 66bcdc8d0d1849710587ae8b23f0caf5df1e762a
 verified-date: 2026-12-02
 sources:
   convex/ta/scoopUpload.ts

@@ -316,6 +316,8 @@ export interface ReverseMatchRow {
   roleFamilyMatch?: string;
   locationGate?: string;
   exclusionReason?: string | null;
+  /** The desk's warning on a chip-search match (offer out / rejected by this client / placed lately). */
+  deskFlag?: string;
 }
 
 /** What the engine last produced for an opening, without re-running it. */

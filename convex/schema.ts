@@ -563,6 +563,8 @@ export default defineSchema({
       // Straight-line km to the nearest job place, and its name (30 Nov 2026).
       distanceKm: v.optional(v.number()),
       nearPlace: v.optional(v.string()),
+      // The desk's warning on a chip-search match: offer out / rejected by this client / placed lately (2 Dec 2026).
+      deskFlag: v.optional(v.string()),
       skillsGate: v.optional(v.string()),
       skillsPenalty: v.optional(v.number()),
     }))),
