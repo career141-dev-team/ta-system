@@ -7,10 +7,15 @@
  * pastWork/importSharePoint:run, run_args {"dryRun": true, "limit": 20}). The
  * result lands in the Actions log of a public repository, so it carries counts
  * only: no file name, path or person.
+ *
+ * {"dryRun": false, "auto": true} imports everything not yet saved, one run
+ * after another on the server, then stops. A one-off job, not a nightly one.
+ * If the chain ever breaks, the same call carries on where it left off.
+ * pastWork/importSharePoint:status shows how far it has got.
  */
 import { v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
-import { internalAction, internalMutation } from "../_generated/server";
+import { internalAction, internalMutation, internalQuery } from "../_generated/server";
 import { getGraphToken } from "../communications/emailAgent";
 import { CV_SITE, graphReader } from "../lib/graphRead";
 import { readPastList, type Sheet } from "../lib/pastList";
@@ -42,7 +47,28 @@ export const save = internalMutation({
   },
 });
 
+export const savedIds = internalQuery({
+  args: {},
+  handler: async (ctx) => (await ctx.db.query("pastAssignments").collect()).map((a) => a.sourceId),
+});
+
+/** How far the import has got. Counts only; `dryRun` is accepted so the pipeline takes no backup. */
+export const status = internalQuery({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("pastAssignments").collect();
+    return {
+      lists: rows.length,
+      people: rows.reduce((n, a) => n + a.peopleCount, 0),
+      check: rows.filter((a) => a.status === "check").length,
+      lastImportedAt: rows.length ? new Date(Math.max(...rows.map((a) => a.importedAt))).toISOString() : null,
+    };
+  },
+});
+
 const saveRef = makeFunctionReference<"mutation">("pastWork/importSharePoint:save");
+const savedRef = makeFunctionReference<"query">("pastWork/importSharePoint:savedIds");
+const runRef = makeFunctionReference<"action">("pastWork/importSharePoint:run");
 
 /** ponytail: sheets and people per file are capped; the old lists run to about 100 rows. */
 const MAX_SHEETS = 6;
@@ -52,10 +78,16 @@ const MAX_PEOPLE = 1500;
 const RUN_BUDGET_MS = 3.5 * 60_000;
 
 export const run = internalAction({
-  args: { dryRun: v.optional(v.boolean()), limit: v.optional(v.number()), start: v.optional(v.number()) },
+  args: {
+    dryRun: v.optional(v.boolean()), limit: v.optional(v.number()), start: v.optional(v.number()),
+    auto: v.optional(v.boolean()),
+    /** Set by the chain itself: what is still to read, so SharePoint is listed once. */
+    files: v.optional(v.array(v.object({ id: v.string(), name: v.string(), path: v.string() }))),
+  },
   handler: async (ctx, args) => {
     const dryRun = args.dryRun !== false;
-    const limit = Math.min(args.limit ?? 20, 100);
+    const auto = args.auto === true && !dryRun;
+    const limit = Math.min(args.limit ?? (auto ? 100 : 20), 100);
     const started = Date.now();
     const token = await getGraphToken();
     if (!token) throw new Error("No Microsoft token: check the MS_ settings on the server.");
@@ -63,22 +95,29 @@ export const run = internalAction({
     const site = await get(`https://graph.microsoft.com/v1.0/sites/${CV_SITE}`);
     const drive = `https://graph.microsoft.com/v1.0/sites/${site.id}/drive`;
 
-    const files: { id: string; name: string; path: string }[] = [];
-    let url: string | undefined = `${drive}/root/delta?$top=2000&$select=id,name,file,parentReference`;
-    while (url) {
-      const page: any = await get(url);
-      for (const x of page.value) {
-        if (!x.file || !/\.(xlsx|xlsm)$/i.test(x.name) || x.name.startsWith("~") || /mastersheet/i.test(x.name)) continue;
-        files.push({ id: x.id, name: x.name, path: decodeURIComponent((x.parentReference?.path ?? "").split("root:")[1] ?? "") });
+    const listFiles = async () => {
+      const found: NonNullable<typeof args.files> = [];
+      let url: string | undefined = `${drive}/root/delta?$top=2000&$select=id,name,file,parentReference`;
+      while (url) {
+        const page: any = await get(url);
+        for (const x of page.value) {
+          if (!x.file || !/\.(xlsx|xlsm)$/i.test(x.name) || x.name.startsWith("~") || /mastersheet/i.test(x.name)) continue;
+          found.push({ id: x.id, name: x.name, path: decodeURIComponent((x.parentReference?.path ?? "").split("root:")[1] ?? "") });
+        }
+        url = page["@odata.nextLink"];
       }
-      url = page["@odata.nextLink"];
-    }
-    // The same order every run, so `start` continues where the last run stopped.
-    files.sort((a, b) => `${a.path}/${a.name}`.localeCompare(`${b.path}/${b.name}`));
+      // The same order every run, so `start` continues where the last run stopped.
+      found.sort((a, b) => `${a.path}/${a.name}`.localeCompare(`${b.path}/${b.name}`));
+      // The full import leaves alone what is saved, so starting it again resumes.
+      const saved = new Set<string>(auto ? await ctx.runQuery(savedRef, {}) : []);
+      return auto ? found.filter((f) => !saved.has(f.id)) : found;
+    };
+    const files = args.files ?? (await listFiles());
 
     const totals = { lists: 0, people: 0, withLink: 0, withPhone: 0, ok: 0, check: 0, noPeople: 0, failed: 0 };
     const why: Record<string, number> = {};
-    let next = args.start ?? 0;
+    const start = auto ? 0 : (args.start ?? 0);
+    let next = start;
     const readOne = async (file: (typeof files)[number]) => {
       try {
         const book = await get(`${drive}/items/${file.id}/workbook/worksheets`);
@@ -111,6 +150,11 @@ export const run = internalAction({
       await Promise.all(batch.map(readOne));
       next += batch.length;
     }
-    return { dryRun, spreadsheets: files.length, start: args.start ?? 0, next: next < files.length ? next : null, ...totals, why };
+    // Only after progress: a run that read nothing must not call itself for ever.
+    const continues = auto && next > 0 && next < files.length;
+    if (continues) await ctx.scheduler.runAfter(2000, runRef, { dryRun: false, auto: true, files: files.slice(next) });
+    const result = { dryRun, spreadsheets: files.length, start, next: next < files.length ? next : null, continues, ...totals, why };
+    if (auto) console.log(`[past lists] ${JSON.stringify(result)}`);
+    return result;
   },
 });
