@@ -28,7 +28,7 @@ import { cachedEngineSearch, deskCriteria, engineSearch, incompleteProblem, quic
 import { conversationText, describe, parseBoolean, parseConversation, parseQuery } from "@/lib/query";
 import { keywordRetrieve } from "@/lib/retrieve";
 import { currentUser } from "@/lib/session";
-import { cleanReply, countFits, searchStart, personOf, asNear, educationAsked, byEducation, markCvs, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
+import { cleanReply, countFits, searchStart, personOf, asNear, educationAsked, byEducation, markCvs, moreOf, oneEach, readPage, readSearchBody, ROWS, type UiPerson } from "@/lib/uiDatabase";
 import { uiCors } from "@/lib/uiCors";
 import { safeErrorMessage } from "@/lib/userError";
 
@@ -46,14 +46,32 @@ export function OPTIONS(req: Request) {
   return new NextResponse(null, { status: 204, headers: cors(req) });
 }
 
+// 26 Nov 2026: 28,002 records (Aug-Sep CV import) were never filled from their CV: no name,
+// no email, no phone, no CV file. A TA cannot reach them, so they are not shown (owner: "hide them").
+// The data layer (src/lib/live/mapLive.ts) writes "Unnamed candidate" into an empty name, so that counts as none.
+const realName = (n?: string | null) => !!n?.trim() && n.trim() !== "Unnamed candidate";
+const reachable = (c: { fullName?: string | null; email?: string | null; phone?: string | null }) =>
+  !!(realName(c.fullName) || c.email?.trim() || c.phone?.trim());
+
 export async function POST(req: NextRequest) {
   const user = await currentUser();
   if (!user) return answer(req, { ok: false, message: "Sign in to continue." }, 401);
   const may = can(user, "database.read");
   if (!may.ok) return answer(req, { ok: false, message: may.message }, 403);
-  const read = readSearchBody(await req.json().catch(() => null));
+  const body = await req.json().catch(() => null);
+  // The next page of a search's people (2 Dec 2026): ids and scores the search already gave, read as rows.
+  const page = readPage(body);
+  if (page) {
+    await primeStore({ candidateIds: page.map((r) => r[0]) });
+    const rows = page.flatMap(([id, fit, unsure, why]) => {
+      const c = repo.candidate(id);
+      return c && reachable(c) ? [{ ...personOf(c, fit, why), ...(unsure ? { unsure: true } : {}) }] : [];
+    });
+    return answer(req, { ok: true, rows: await withCvs(oneEach(rows)) });
+  }
+  const read = readSearchBody(body);
   if (!read.ok) return answer(req, read, 400);
-  const { q, mode, full, currentIds, guide } = read.body;
+  const { q, mode, full, currentIds, guide, chatId } = read.body;
   // 23 Nov: the tables (vocabulary, openings) only. This route reads applications for one thing, the
   // availability rule (free / in a pipeline / placed before) in searchDatabase, and its rows carry no
   // pipeline markers, so the ~10k applications are loaded below only when the search asks for that rule.
@@ -82,13 +100,6 @@ export async function POST(req: NextRequest) {
   // the old engine below runs only when it cannot answer.
   // "Female/male only": the other gender is removed by name BEFORE the search's AI check, so the
   // check is spent on people who can be shown (records rarely say male or female; cards hold no names).
-  // 26 Nov 2026: 28,002 records (Aug-Sep CV import) were never filled from their CV: no name,
-  // no email, no phone, no CV file. The new search finds them from their CV text, but a TA
-  // cannot reach them, so they are not shown (owner: "hide them").
-  // The data layer (src/lib/live/mapLive.ts) writes "Unnamed candidate" into an empty name, so that counts as none.
-  const realName = (n?: string | null) => !!n?.trim() && n.trim() !== "Unnamed candidate";
-  const reachable = (c: { fullName?: string | null; email?: string | null; phone?: string | null }) =>
-    !!(realName(c.fullName) || c.email?.trim() || c.phone?.trim());
   // A project's guidelines (28 Nov 2026, like ChatGPT Projects) are read as the first thing said in
   // the chat, so every search in the project keeps them; the TA's own later words still win.
   // A new job in the chat starts a new search for the word-reading searches below (the smart search reads
@@ -136,12 +147,17 @@ export async function POST(req: NextRequest) {
     // The service decides who gets the query agent (off / test / on; "on" since 30 Nov 2026).
     // In "test" only an admin's chat asks for it, which keeps a way back to a trial.
     v2: user.role === "admin",
+    ...(chatId ? { chatId } : {}),
   });
   if (agentAns) {
     try {
-      const ids = agentAns.candidates.map((c) => c.id);
+      // Everyone found is handed over best first (2 Dec 2026); the first page is read here, with room for the
+      // unreachable ones dropped below, and the rest go to the chat as ids to ask for a page at a time.
+      const head = agentAns.candidates.slice(0, Math.max(cap, ROWS) + 30);
+      const more = moreOf(agentAns.candidates.slice(head.length));
+      const ids = head.map((c) => c.id);
       if (ids.length) await primeStore({ candidateIds: ids });
-      let found = agentAns.candidates
+      let found = head
         .map((a) => ({ a, c: repo.candidate(a.id) }))
         .filter((x): x is { a: (typeof agentAns.candidates)[number]; c: NonNullable<typeof x.c> } => !!x.c && reachable(x.c));
       // The last safety net for a gender asked, on both agents (30 Nov 2026: the query agent's lists
@@ -169,15 +185,20 @@ export async function POST(req: NextRequest) {
       found = [...found.filter(named), ...found.filter((x) => !named(x))];
       // "unsure": the agent could not confirm everything asked for this person (something is not on
       // file). They come after the confirmed people whatever their score, so the screen says why.
-      const ed = byEducation(found.map(({ a, c }) => ({ ...personOf(c, a.fit, a.reason), ...(a.tier === "unconfirmed" ? { unsure: true } : {}) })), edu);
+      const ed = byEducation(oneEach(found.map(({ a, c }) => ({ ...personOf(c, a.fit, a.reason), ...(a.tier === "unconfirmed" ? { unsure: true } : {}) }))), edu);
       const rows = ed.rows.slice(0, cap);
+      // Read but not on this page: they lead the next one.
+      const onPage = new Set(rows.map((r) => r.id));
+      const spare = ed.rows.slice(cap).map((r) => found.find((x) => x.a.id === r.id)!.a);
+      const rest = askedLimit || edu ? [] : [...moreOf(spare.filter((a) => !onPage.has(a.id))), ...more];
       // The chat shows plain text: a model's **bold** or `code` marks would show as symbols.
       const plain = cleanReply;
       if (rows.length || agentAns.reply) {
         return answer(req, {
           ok: true,
-          total: askedLimit || edu ? rows.length : Math.max(rows.length, agentAns.total),
+          total: askedLimit || edu ? rows.length : Math.max(rows.length + rest.length, agentAns.total),
           rows: await withCvs(rows),
+          ...(rest.length ? { more: rest } : {}),
           read: agentAns.read || null,
           reply: agentAns.reply ? countFits(plain(agentAns.reply), rows.length, agentAns.total) : null,
           trail: agentAns.trail?.length ? agentAns.trail.slice(0, 12) : undefined,

@@ -281,7 +281,7 @@ console.log("a plain-text answer is sent back once for the list (live, 30 Nov)")
   ok("the list comes after the nudge, and finish was required", r?.candidates.length === 2 && forced === "finish", JSON.stringify({ c: r?.candidates.length, forced }));
 }
 
-console.log("every list shows at least 20 (owner 30 Nov)");
+console.log("a short list is never topped up from every card (owner 2 Dec: an army commander under 'only 1 fits')");
 {
   const many = Array.from({ length: 40 }, (_, i) => person(`m${i}`, "Colombo", { gender: i % 2 ? "female" : "male" }));
   const mdb = buildTable(many);
@@ -290,8 +290,26 @@ console.log("every list shows at least 20 (owner 30 Nov)");
   const rank = async () => ({ placed: 40, hits: many.map((c, i) => ({ id: c.id, score: 300 - i, why: [] })) });
   const r = await createQueryAgent(many, mq, "", m.call, { rank })({ turns: ["accountants, top 10"], limit: 10, wantGender: "female" });
   const c = r?.candidates ?? [];
-  ok("10 asked: 20 shown, the 3 matches first, the rest marked and scored under 40", c.length === 20 && c.slice(0, 3).every((x) => x.tier === "confirmed") && c.slice(3).every((x) => x.tier === "unconfirmed" && x.fit < 40), JSON.stringify(c.map((x) => `${x.id}:${x.tier[0]}${x.fit}`)));
+  ok("10 asked, 3 match: only the 3", c.length === 3 && c.every((x) => x.tier === "confirmed"), JSON.stringify(c.map((x) => `${x.id}:${x.tier[0]}${x.fit}`)));
   ok("never the other gender", c.every((x) => x.gender === "female"));
+}
+
+console.log("no number asked: every match is handed over, best first (owner 2 Dec: 'found 800, showed 66')");
+{
+  const many = Array.from({ length: 160 }, (_, i) => person(`b${i}`, "Colombo"));
+  const bdb = buildTable(many);
+  const bq: Query = async (sql, max) => runQuery(bdb, sql, max);
+  const m = scripted([() => ({ content: [tool("finish", { reply: "Found them.", searched: "x", final_sql: "select id from people where cast(substr(id, 2) as integer) < 150", candidates: [{ id: "b0", fit: 90, reason: "r" }] })] })]);
+  // The scoring places everyone but b149, best last-id first.
+  const rank = async (ids: Set<string>, _job: string, max = 60) => {
+    const hits = [...ids].filter((id) => id !== "b149").sort((a, b) => Number(b.slice(1)) - Number(a.slice(1))).map((id, i) => ({ id, score: 380 - i, why: [] }));
+    return { placed: hits.length, hits: hits.slice(0, max) };
+  };
+  const r = await createQueryAgent(many, bq, "", m.call, { rank })({ turns: ["accountants"] });
+  const c = r?.candidates ?? [];
+  ok("all 150 handed over", c.length === 150, String(c.length));
+  ok("best score first", c.every((x, i) => i === 0 || c[i - 1].fit >= x.fit), JSON.stringify(c.slice(0, 5).map((x) => x.fit)));
+  ok("one the scoring cannot place goes to the bottom, not a flat 40", c[c.length - 1].id === "b149" && c[c.length - 1].fit === 30, JSON.stringify(c[c.length - 1]));
 }
 
 console.log("no number asked: everyone the final query found shows, up to 60 (live 1 Dec: 55 found, 28 shown)");

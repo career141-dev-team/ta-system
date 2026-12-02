@@ -297,6 +297,8 @@ export type Reply = {
   warn?: boolean;
   /** Referees named on our CVs (Referees mode, ./referees.ts). */
   referees?: import("./referees").Referee[];
+  /** Everyone else the search found, not loaded yet (live only, 2 Dec 2026). */
+  more?: import("./live").MoreRow[];
 };
 
 /** Plain-word filters. `test` is kept as text so a chip can be rebuilt later. */
