@@ -73,3 +73,15 @@ export function fillPatch(c: Record<string, any>, found: Details & { email?: str
   if (found.location && empty("location")) patch.location = found.location;
   return patch;
 }
+
+/**
+ * A CV that was never fully read (2 Dec 2026): the person has CV text on file but no
+ * job history on any of their CV rows. Read-only check that day: 1,659 of the 2,083
+ * people with a referee section and no referees saved were like this - the reading
+ * stopped after the name and contacts. Pure, so it is tested.
+ */
+export function neverFullyRead(resumes: { rawText?: string | null; rawTextKey?: string | null; jobHistory?: unknown[] | null }[]): boolean {
+  const hasText = resumes.some((r) => (r.rawText ?? "").trim().length >= 200 || !!r.rawTextKey);
+  const hasJobs = resumes.some((r) => (r.jobHistory?.length ?? 0) > 0);
+  return hasText && !hasJobs;
+}
