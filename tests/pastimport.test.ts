@@ -28,14 +28,17 @@ const call = (args: object) => (run as any)._handler(ctx, args);
 const log = console.log;
 console.log = () => {};
 
-const first = await call({ dryRun: false, auto: true });
+assert.deepEqual(await call({ dryRun: false, auto: true }), { dryRun: false, started: true });
+assert.equal(listings, 0, "the pipeline's call returns without listing SharePoint");
+assert.deepEqual(await call(queue.shift()), { dryRun: false, toRead: 130 });
+const first = await call(queue.shift());
 assert.deepEqual([first.spreadsheets, first.lists, first.continues], [130, 100, true], "the saved file is left alone");
 const second = await call(queue.shift());
 assert.deepEqual([second.lists, second.next, second.continues], [30, null, false]);
 assert.deepEqual([saved.size, queue.length, listings], [131, 0, 1], "everything saved once, SharePoint listed once");
 
-const again = await call({ dryRun: false, auto: true });
-assert.deepEqual([again.spreadsheets, again.continues, queue.length], [0, false, 0], "nothing left: it stops");
+await call({ dryRun: false, auto: true });
+assert.deepEqual([await call(queue.shift()), queue.length], [{ dryRun: false, toRead: 0 }, 0], "nothing left: it stops");
 const practice = await call({ auto: true });
 assert.deepEqual([practice.dryRun, practice.lists, practice.continues, queue.length], [true, 20, false, 0], "a practice run never continues");
 

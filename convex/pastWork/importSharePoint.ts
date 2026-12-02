@@ -81,14 +81,21 @@ export const run = internalAction({
   args: {
     dryRun: v.optional(v.boolean()), limit: v.optional(v.number()), start: v.optional(v.number()),
     auto: v.optional(v.boolean()),
-    /** Set by the chain itself: what is still to read, so SharePoint is listed once. */
+    /** Both set by the chain itself: list SharePoint now; or what is still to read. */
+    listing: v.optional(v.boolean()),
     files: v.optional(v.array(v.object({ id: v.string(), name: v.string(), path: v.string() }))),
   },
   handler: async (ctx, args) => {
     const dryRun = args.dryRun !== false;
     const auto = args.auto === true && !dryRun;
     const limit = Math.min(args.limit ?? (auto ? 100 : 20), 100);
-    const started = Date.now();
+    // Listing SharePoint alone has taken 4.4 minutes (the first full import,
+    // 2 Dec, saved nothing). So the pipeline's call only hands over to the
+    // server, one run lists, and the next runs read.
+    if (auto && !args.files && !args.listing) {
+      await ctx.scheduler.runAfter(0, runRef, { dryRun: false, auto: true, listing: true });
+      return { dryRun, started: true };
+    }
     const token = await getGraphToken();
     if (!token) throw new Error("No Microsoft token: check the MS_ settings on the server.");
     const get = graphReader(token);
@@ -113,6 +120,12 @@ export const run = internalAction({
       return auto ? found.filter((f) => !saved.has(f.id)) : found;
     };
     const files = args.files ?? (await listFiles());
+    if (auto && !args.files) {
+      if (files.length) await ctx.scheduler.runAfter(0, runRef, { dryRun: false, auto: true, files });
+      console.log(`[past lists] ${files.length} spreadsheets to read`);
+      return { dryRun, toRead: files.length };
+    }
+    const started = Date.now();
 
     const totals = { lists: 0, people: 0, withLink: 0, withPhone: 0, ok: 0, check: 0, noPeople: 0, failed: 0 };
     const why: Record<string, number> = {};
