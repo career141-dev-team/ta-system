@@ -1226,7 +1226,31 @@ export const getCvUploadUrl = internalQuery({
       fileType: upload.fileType,
       fileSize: upload.fileSize,
       status: upload.status,
+      // The stored PDF of a Word CV, only while it was made from the file on record now.
+      uploadId: upload._id,
+      cvSource: cvSourceOf(upload),
+      pdfKey: upload.pdfKey && upload.pdfFrom === cvSourceOf(upload) ? upload.pdfKey : null,
     };
+  },
+});
+
+/** Which file an upload points at, so a PDF made from an older file is never shown. */
+function cvSourceOf(upload: { s3Key?: string; storageId?: string }): string | null {
+  return upload.s3Key ?? (upload.storageId as string | undefined) ?? null;
+}
+
+/**
+ * Records the PDF made from a Word CV (2 Dec 2026, new AURA speed), written by the app
+ * server after it converted the file once. Only when the upload still points at the file
+ * it was made from; otherwise nothing is saved and the next view converts again.
+ */
+export const setCvPdf = internalMutation({
+  args: { uploadId: v.id("cvUploads"), pdfKey: v.string(), from: v.string() },
+  handler: async (ctx, args) => {
+    const upload = await ctx.db.get(args.uploadId);
+    if (!upload || cvSourceOf(upload) !== args.from) return { saved: false };
+    await ctx.db.patch(args.uploadId, { pdfKey: args.pdfKey, pdfFrom: args.from });
+    return { saved: true };
   },
 });
 

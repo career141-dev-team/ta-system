@@ -53,6 +53,7 @@ export async function GET(req: NextRequest) {
     download: req.nextUrl.searchParams.get("download") === "1",
     pdf: true,
     stream: true,
+    link: req.nextUrl.searchParams.get("link") === "1",
     step,
   });
   return done(res);

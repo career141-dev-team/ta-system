@@ -1,8 +1,9 @@
 import "server-only";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { cvPdfInfo, keepCvPdf } from "@/data/convex/backend";
 import type { User } from "@/data/types";
 import { isConvex } from "@/data/mode";
-import { cvBytes, cvStream, mayOpenCv } from "@/lib/cvAccess";
+import { cvBytes, cvDirectLink, cvStream, mayOpenCv } from "@/lib/cvAccess";
 import { isWordFile, wordToPdf } from "@/lib/wordToPdf";
 
 /**
@@ -17,7 +18,7 @@ export async function serveCv(
   user: User,
   candidateId: string,
   appId: string | null,
-  opts: { download: boolean; pdf: boolean; stream?: boolean; step?: (name: string) => void },
+  opts: { download: boolean; pdf: boolean; stream?: boolean; link?: boolean; step?: (name: string) => void },
 ): Promise<NextResponse> {
   if (!mayOpenCv(user, candidateId, appId)) return new NextResponse("Not found.", { status: 404 });
 
@@ -28,6 +29,12 @@ export async function serveCv(
   }
 
   const { download } = opts;
+  // The new UI asks for the storage link first and reads the file from R2 itself (3 Dec 2026).
+  if (opts.link) {
+    const url = await cvDirectLink(candidateId);
+    opts.step?.("link");
+    return NextResponse.json({ url }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   if (opts.stream && !download) {
     const live = await cvStream(candidateId);
     opts.step?.("first-byte");
@@ -50,6 +57,18 @@ export async function serveCv(
     try {
       const pdf = await wordToPdf(cv.bytes, cv.fileName ?? "cv.docx");
       opts.step?.("word");
+      // Kept in R2 after this answer goes out (new UI, 2 Dec 2026), so the next view of
+      // this CV - anyone's, after any release - streams it with no conversion (cvStream).
+      if (opts.stream) {
+        after(async () => {
+          try {
+            const at = await cvPdfInfo(candidateId);
+            if (at.uploadId && at.from && !at.link) await keepCvPdf(at.uploadId, at.from, pdf);
+          } catch (err) {
+            console.warn("[cv word→pdf] could not keep the PDF:", (err as Error).message);
+          }
+        });
+      }
       const name = (cv.fileName ?? "cv").replace(/\.[a-z]+$/i, ".pdf").replace(/["\r\n]/g, "");
       return new NextResponse(new Uint8Array(pdf), {
         status: 200,

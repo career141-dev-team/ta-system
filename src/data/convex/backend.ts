@@ -806,6 +806,37 @@ async function signR2Here(key: string, downloadName: string | null): Promise<str
   }
 }
 
+/**
+ * A Word CV's PDF, made once and kept (2 Dec 2026, new AURA speed): LibreOffice ran on
+ * every view, two at a time, and its cache was a temp folder emptied by every release.
+ * `link`: a signed link to the stored PDF, when one was made from the file on record now.
+ * `uploadId` + `from`: where to keep one made now (`keepCvPdf`).
+ */
+export async function cvPdfInfo(candidateId: Id): Promise<{ link: string | null; uploadId: string | null; from: string | null }> {
+  const found = await convexQuery<{ uploadId?: string; cvSource?: string | null; pdfKey?: string | null } | null>(
+    "candidates/candidates:getCvUploadUrl",
+    { cvUploadId: candidateId },
+  ).catch(() => null);
+  if (!found?.uploadId) return { link: null, uploadId: null, from: null };
+  const link = found.pdfKey ? await signR2Here(found.pdfKey, null) : null;
+  return { link, uploadId: found.uploadId, from: found.cvSource ?? null };
+}
+
+/** Keeps a converted Word CV in R2 and records it on the upload. Quiet when R2 is not set here. */
+export async function keepCvPdf(uploadId: string, from: string, pdf: Buffer): Promise<void> {
+  const { R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT, R2_BUCKET_NAME } = process.env;
+  if (!R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_ENDPOINT || !R2_BUCKET_NAME) return;
+  const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
+  r2Client ??= new S3Client({
+    region: "auto",
+    endpoint: R2_ENDPOINT,
+    credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+  });
+  const key = `cv-pdf/${uploadId}.pdf`;
+  await r2Client.send(new PutObjectCommand({ Bucket: R2_BUCKET_NAME, Key: key, Body: pdf, ContentType: "application/pdf" }));
+  await convexMutation("candidates/candidates:setCvPdf", { uploadId, pdfKey: key, from });
+}
+
 async function findCvFile(
   candidateId: Id,
 ): Promise<{ ok: true; url: string; fileName: string | null; fileType: string | null } | Extract<CvLink, { ok: false }>> {
