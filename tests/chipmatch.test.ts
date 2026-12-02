@@ -5,7 +5,7 @@
  */
 import fs from "node:fs";
 import { bandScore, chipMatchRows, chipScore, deskFlag, CHIP_MATCH_SHOWN, DESK_WINDOW_MS } from "../convex/lib/search/chipMatch";
-import { stillRunning, RUN_FRESH_MS } from "../convex/matching/startMatch";
+import { needsRefill, stillRunning, RUN_FRESH_MS } from "../convex/matching/startMatch";
 import { chipScore as chatScore } from "../src/lib/chipSearchClient";
 
 let pass = 0, fail = 0;
@@ -79,6 +79,10 @@ const jobsSrc = fs.readFileSync(new URL("../convex/jobs/jobs.ts", import.meta.ur
 const reqSrc = fs.readFileSync(new URL("../convex/ta/requirements.ts", import.meta.url), "utf8");
 const startSrc = fs.readFileSync(new URL("../convex/matching/startMatch.ts", import.meta.url), "utf8");
 const dbMatchSrc = fs.readFileSync(new URL("../src/lib/dbMatch.ts", import.meta.url), "utf8");
+ok("refill: approved and empty", needsRefill({ jdStatus: "approved", reverseMatchResults: [] }, T) && needsRefill({ jdStatus: "approved" }, T));
+ok("refill: approved, last run failed, even with an old list", needsRefill({ jdStatus: "approved", reverseMatchStatus: "error", reverseMatchResults: [1] }, T));
+ok("refill: not a JD in draft, not a running one, not a done list", !needsRefill({ jdStatus: "draft" }, T) && !needsRefill({ jdStatus: "approved", reverseMatchStatus: "running", reverseMatchedAt: new Date(T - 1000).toISOString() }, T) && !needsRefill({ jdStatus: "approved", reverseMatchStatus: "done", reverseMatchResults: [1] }, T));
+ok("refill is a dry run unless told, spaced, at most 40", /if \(!dryRun\)/.test(startSrc) && /REFILL_MAX = 40/.test(startSrc) && /REFILL_GAP_MS = 20_000/.test(startSrc));
 ok("jobs.ts starts no engine itself (publish + trigger go through startMatch)", !/runAfter\(0, internal\.matching\.agent2\.runReverseMatch/.test(jobsSrc) && (jobsSrc.match(/startMatch\(ctx/g) ?? []).length === 2);
 ok("the backend starts matching after an approved JD's details are read, and when reading fails", (reqSrc.match(/jdStatus === "approved"\) await startMatch/g) ?? []).length === 2);
 ok("the chip search is the default engine, the old one only by setting", /row\?\.value === "old" \? "old" : "chip"/.test(startSrc));
