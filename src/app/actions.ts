@@ -4648,38 +4648,51 @@ export async function updateRefereeCall(formData: FormData): Promise<RefereeCall
 }
 
 /**
- * Profile feedback written on an Excel Tables row (owner 2 Dec 2026: "every user able to add
- * this detail through the Excel sheet"). It is today's call for that row - company, name and
- * number from the row - so it shows on the call sheet and goes into the End of day's Profile
- * Feedback table like a typed one. Empty feedback takes today's call away.
+ * A referee call for an Excel Tables row (owner 2 Dec 2026): no number for the person on the
+ * row, so the TA called a referee who knows them and wrote what was said. Company is the row's;
+ * Referral and Contact number are the referee's (picked from the database or typed). It is a
+ * Referee Call / Profile Feedback row like one typed on the call sheet, so it goes into the End
+ * of day. `callId` changes one of today's; empty feedback and referral takes it away.
  */
-export async function saveLinkFeedback(formData: FormData) {
+export async function saveLinkCall(formData: FormData) {
   const openingId = String(formData.get("openingId") ?? "");
   await primeStore({ openingId });
   const user = await authorize(formData, "opening.act", { link: "entryId", opening: "openingId" });
-  if (!isTa(user)) await fail("Profile feedback is written by the TA working the opening.");
+  if (!isTa(user)) await fail("Referee calls are written by the TA working the opening.");
   const entryId = String(formData.get("entryId") ?? "");
   const entry = repo.linkVault(openingId).find((e) => e.id === entryId);
   if (!entry) return fail("That row is no longer in this table.");
   const { FIELD_MAX } = await import("@/lib/refereeGrid");
-  const feedback = String(formData.get("feedback") ?? "").trim();
-  if (feedback.length > FIELD_MAX.feedback) await fail(`Feedback is too long (at most ${FIELD_MAX.feedback} characters).`);
+  const text = (field: "referral" | "contactNumber" | "feedback", label: string) => {
+    const value = String(formData.get(field) ?? "").trim();
+    if (value.length > FIELD_MAX[field]) throw new Error(`${label} is too long (at most ${FIELD_MAX[field]} characters).`);
+    return value;
+  };
+  let referral = "", contactNumber = "", feedback = "";
+  try {
+    referral = text("referral", "The referee's name");
+    contactNumber = text("contactNumber", "The contact number");
+    feedback = text("feedback", "Feedback");
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+  const callId = String(formData.get("callId") ?? "") || undefined;
+  if ((feedback || referral) && !referral) await fail("Who did you call? Pick or type the referee's name.");
+  if ((feedback || referral) && !feedback) await fail("Write what the referee said.");
   const rawResult = String(formData.get("result") ?? "");
   const result = rawResult === "positive" || rawResult === "negative" ? rawResult : null;
   const { workdayDate } = await import("@/lib/workday");
-  const clip = (v: string | null | undefined, max: number) => String(v ?? "").trim().slice(0, max);
-  repo.saveLinkFeedback(
-    { openingId, addedBy: user.id, date: workdayDate(Date.now()), workLocationId: entry.workLocationId, linkVaultId: entry.id, candidateId: entry.candidateId ?? null },
-    {
-      company: clip(entry.company ?? entry.capture?.currentCompany, FIELD_MAX.company),
-      referral: clip(entry.name ?? entry.capture?.fullName, FIELD_MAX.referral),
-      contactNumber: clip(entry.phoneNumber, FIELD_MAX.contactNumber),
-      feedback,
-      result,
-    },
+  const date = workdayDate(Date.now());
+  if (callId) {
+    const held = repo.refereeCall(callId);
+    if (!held || held.linkVaultId !== entryId || held.addedBy !== user.id || held.date !== date) await fail("Only today's calls you logged can be changed.");
+  }
+  repo.saveLinkCall(
+    { openingId, addedBy: user.id, date, workLocationId: entry.workLocationId, linkVaultId: entry.id },
+    { callId, company: String(entry.company ?? entry.capture?.currentCompany ?? "").trim().slice(0, FIELD_MAX.company), referral, contactNumber, feedback, result },
   );
   revalidatePath(`/openings/${openingId}`, "layout");
-  await done(feedback ? "Feedback saved - it goes into today's End of day." : "Feedback taken off.");
+  await done(feedback ? "Referee call saved - it goes into today's End of day." : "Call taken off.");
 }
 
 export async function addMiddayEmail(formData: FormData) {

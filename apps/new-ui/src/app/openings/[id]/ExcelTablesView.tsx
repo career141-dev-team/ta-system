@@ -14,7 +14,7 @@ import WorkdayBlocked from "./WorkdayBlocked";
 import { FIELD_PILL, GENDERS, NOTICES, educationChoices, factsMatch, inBand, locationChoices } from "./filters";
 import { useFilters } from "@/lib/filters";
 import { cvUrl, jobFromAddress, LIVE, useLive } from "@/lib/backend";
-import { actionFor, addedBucket, askLink, CHANNELS, downloadExport, OUTCOMES, sendLink, sheetDate, sheetsOf, uploadHeadhunted, useLiveLinks, VIA_FROM, type LiveLinks, type LiveRow } from "./excelLive";
+import { actionFor, addedBucket, askLink, CHANNELS, downloadExport, OUTCOMES, sendLink, sheetDate, sheetsOf, uploadHeadhunted, useLiveLinks, VIA_FROM, type LiveLinks, type LiveRow, type RefCall } from "./excelLive";
 import { classifyFeedback } from "./refereeLive";
 import { useLiftMenu } from "./liftMenu";
 import { useOpeningView } from "./view";
@@ -74,8 +74,8 @@ type Row = {
   outcome?: string;
   log?: { at: number; channel: string; note: string; by?: string }[];
   leadNotes?: { id: string; note: string; byRole: string; by?: string; mine: boolean }[];
-  /** Profile feedback written on this row (2 Dec 2026): it is that day's call for the End of day. */
-  feedback?: { text: string; result: "positive" | "negative"; date?: string; today: boolean; mine: boolean; by?: string } | null;
+  /** Referee calls for this person (2 Dec 2026): each is a Profile Feedback row in the End of day. */
+  calls?: RefCall[];
   /** TA Support reading another TA's row: nothing on it may be changed. */
   readOnly?: boolean;
   /** The linked person's gender, degree/school, home town and notice, for the shared filters. */
@@ -260,7 +260,7 @@ function liveRow(l: LiveRow, where: Map<string, string>): Row {
     outcome: l.outcome,
     log: l.log,
     leadNotes: l.leadNotes,
-    feedback: l.feedback ?? null,
+    calls: l.calls ?? [],
     readOnly: l.readOnly,
     profile: l.profile ? { ...l.profile } : undefined,
   };
@@ -650,10 +650,18 @@ export default function ExcelTablesView() {
 
   // ---- What each row can do beyond the table's own buttons (old row, 2 Dec 2026) ----
   const rowLive = (x: Row): RowLive => ({
-    feedback: (text, result) => {
-      if (signedIn && job) return void send({ do: "feedback", openingId: job, entryId: x.id, feedback: text, result: result ?? "" });
-      setRows((all) => all.map((y) => (y.id === x.id ? { ...y, feedback: text ? { text, result: result ?? classifyFeedback(text), today: true, mine: true } : null } : y)));
-      say(text ? " - feedback saved, it goes into today's End of day" : " - feedback taken off", x.name);
+    call: (c) => {
+      if (signedIn && job) return void send({ do: "call", openingId: job, entryId: x.id, callId: c.id ?? "", referral: c.referral, contactNumber: c.contactNumber, feedback: c.feedback, result: c.result ?? "" });
+      setRows((all) =>
+        all.map((y) => {
+          if (y.id !== x.id) return y;
+          const rest = (y.calls ?? []).filter((k) => k.id !== c.id);
+          if (!c.feedback) return { ...y, calls: rest };
+          const call: RefCall = { id: c.id ?? `c${Date.now()}`, referral: c.referral, contactNumber: c.contactNumber, feedback: c.feedback, result: c.result ?? classifyFeedback(c.feedback), date: "today", today: true, mine: true, by: "You" };
+          return { ...y, calls: [call, ...rest] };
+        }),
+      );
+      say(c.feedback ? " - referee call saved, it goes into today's End of day" : " - call taken off", x.name);
     },
     log: (channel, note) => {
       if (signedIn && job) return void send({ do: "log", openingId: job, entryId: x.id, channel, note });
@@ -677,12 +685,18 @@ export default function ExcelTablesView() {
       say(" - not the person we hold; the match is put aside", x.name);
     },
     refs: async () => {
-      if (!signedIn || !job) return { ok: true, people: rows.filter((y) => y.id !== x.id && y.company && y.company === x.company).map((y) => ({ id: y.id, name: y.name, line: y.title, phone: y.phone ?? null })) };
-      const got = await askLink<{ colleagues: { id: string; fullName: string; currentTitle: string; currentEmployer: string; phone: string | null; email: string | null }[] }>(
+      if (!signedIn || !job) return { ok: true, people: [{ id: "s1", name: "Ishara Gamage", line: "Head of IT · named as a referee on a CV", phone: "077 400 1122", kind: "referee" as const }, ...rows.filter((y) => y.id !== x.id && y.company && y.company === x.company).map((y) => ({ id: y.id, name: y.name, line: y.title, phone: y.phone ?? null, kind: "candidate" as const }))] };
+      const got = await askLink<{ colleagues: { id: string; fullName: string; currentTitle: string; currentEmployer: string; phone: string | null; email: string | null; kind?: "candidate" | "referee" }[] }>(
         { do: "companyRefs", openingId: job, company: x.company, ...(liveById.get(x.id)?.cvId ? { candidateId: liveById.get(x.id)!.cvId } : {}) },
       );
       return got.ok
-        ? { ok: true, people: got.colleagues.map((c) => ({ id: c.id, name: c.fullName, line: [c.currentTitle, c.currentEmployer].filter(Boolean).join(" · "), phone: c.phone ?? c.email })) }
+        ? {
+            ok: true,
+            // Referees named on CVs first: they are who the desk calls for a number.
+            people: [...got.colleagues]
+              .sort((a, b) => Number(b.kind === "referee") - Number(a.kind === "referee"))
+              .map((c) => ({ id: c.id, name: c.fullName, line: [c.currentTitle, c.currentEmployer].filter(Boolean).join(" · "), phone: c.phone ?? c.email, kind: c.kind ?? "candidate" })),
+          }
         : got;
     },
     find: signedIn && job
@@ -1025,7 +1039,7 @@ export default function ExcelTablesView() {
               <th className={TH}>Person</th>
               <th className={TH}>Phone</th>
               <th className={TH}>Interest</th>
-              <th className={TH} title="What they said on the call. It goes into today's End of day as Profile Feedback.">Profile feedback</th>
+              <th className={TH} title="No number for this person? Call a referee who knows them. Each call goes into today's End of day as Profile Feedback.">Referee calls</th>
               <th className={TH}>
                 <span className="sr-only">Eye-mark and notes</span>
               </th>
@@ -1470,7 +1484,7 @@ function TableRow({
   onRemove: () => void;
 }) {
   const can = mine && !blocked;
-  const whyBlocked = () => say("Start your workday on Today first - then you can add numbers and feedback.", undefined, true);
+  const whyBlocked = () => say("Start your workday on Today first - then you can add numbers and referee calls.", undefined, true);
   const { go } = useOpeningView();
   // The linked CV, read in a window over the table (the name opens it). The backend row
   // carries no candidate id yet, so until it does the viewer shows the sample layout.
@@ -1561,7 +1575,7 @@ function TableRow({
         <InterestChip x={x} />
       </td>
       <td className={TD}>
-        <FeedbackCell x={x} can={mine} up={up} onSave={rl.feedback} onBlocked={blocked ? whyBlocked : undefined} />
+        <RefereeCallCell x={x} can={mine} up={up} live={rl} onBlocked={blocked ? whyBlocked : undefined} />
       </td>
       <td className={TD}>
         <div className="flex items-center gap-0.5">
@@ -3161,12 +3175,12 @@ type FindLive = {
   choose: (id: string) => Promise<boolean>;
 };
 type RowLive = {
-  feedback: (text: string, result: "positive" | "negative" | null) => void;
+  call: (c: { id?: string; referral: string; contactNumber: string; feedback: string; result: "positive" | "negative" | null }) => void;
   log: (channel: string, note: string) => void;
   leadNote?: (note: string) => void;
   removeLeadNote: (id: string) => void;
   different: () => void;
-  refs: () => Promise<{ ok: true; people: { id: string; name: string; line: string; phone: string | null }[] } | { ok: false; message: string }>;
+  refs: () => Promise<{ ok: true; people: { id: string; name: string; line: string; phone: string | null; kind: "candidate" | "referee" }[] } | { ok: false; message: string }>;
   find?: FindLive;
 };
 
@@ -3177,70 +3191,66 @@ const BULK_STAGES: [string, string][] = [
 ];
 
 /**
- * Profile feedback on the row (owner 2 Dec 2026: "every user able to add this detail through
- * the Excel sheet"): what they said on the call, and whether it gave a contact. Saved as today's
- * Profile Feedback call, so it goes into the End of day. The result is read off the words and a
- * click on it flips it. A call from an earlier day shows read only, with "Add today's".
+ * Referee calls for the person on the row (old Referee Calls / Profile Feedback, owner 2 Dec
+ * 2026): when the TA has no number for them, they call someone who knows them - a referee named
+ * on a CV, or someone we hold who worked at the same company - and write what was said. Company
+ * is the row's; Referral and Contact number are the referee's (picked from the database or typed).
+ * Positive or Not successful is read off the words and one click flips it. Each call goes into
+ * today's End of day as Profile Feedback.
  */
-function FeedbackCell({
+function RefereeCallCell({
   x,
   can,
   up,
-  onSave,
+  live: rl,
   onBlocked,
 }: {
   x: Row;
   can: boolean;
   up?: boolean;
-  onSave: (text: string, result: "positive" | "negative" | null) => void;
+  live: RowLive;
   onBlocked?: () => void;
 }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
-  const today = x.feedback?.today && x.feedback.mine ? x.feedback : null;
+  const calls = x.calls ?? [];
+  const [editing, setEditing] = useState<string | null>(null);
+  const [referral, setReferral] = useState("");
+  const [number, setNumber] = useState("");
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<"positive" | "negative" | null>(null);
+  const [people, setPeople] = useState<Awaited<ReturnType<RowLive["refs"]>> | null>(null);
   const result = picked ?? (text.trim() ? classifyFeedback(text) : null);
+  const reset = (c?: RefCall) => {
+    setEditing(c?.id ?? null);
+    setReferral(c?.referral ?? "");
+    setNumber(c?.contactNumber ?? "");
+    setText(c?.feedback ?? "");
+    setPicked(c?.result ?? null);
+  };
   const start = () => {
     if (onBlocked) return onBlocked();
-    setText(today?.text ?? "");
-    setPicked(today?.result ?? null);
+    reset();
     setOpen(true);
+    if (!people && x.company) void rl.refs().then(setPeople);
   };
   const save = () => {
-    onSave(text.trim(), text.trim() ? picked : null);
-    setOpen(false);
+    if (!referral.trim() || !text.trim()) return;
+    rl.call({ id: editing ?? undefined, referral: referral.trim(), contactNumber: number.trim(), feedback: text.trim(), result: picked });
+    reset();
   };
   const chip = (r: "positive" | "negative") =>
     "shrink-0 rounded-full px-2 text-caption font-medium " + (r === "positive" ? "bg-success-soft text-success" : "bg-danger-soft text-danger");
+  const last = calls[0];
   return (
     <div ref={root} className="relative min-w-0">
-      {x.feedback ? (
-        <div className="flex min-w-0 flex-col items-start gap-1">
-          <button
-            type="button"
-            disabled={!can}
-            onClick={start}
-            aria-expanded={open}
-            title={x.feedback.text}
-            className="line-clamp-2 w-full min-w-0 text-left text-small text-ink hover:text-brand disabled:hover:text-ink"
-          >
-            {x.feedback.text}
-            {!x.feedback.today && <span className="block text-caption text-ink-3">{x.feedback.date}{x.feedback.by ? ` · ${x.feedback.by}` : ""}</span>}
-          </button>
-          {today ? (
-            <button
-              type="button"
-              disabled={!can}
-              title="Read off the words - click to change"
-              onClick={() => onSave(today.text, today.result === "positive" ? "negative" : "positive")}
-              className={chip(today.result)}
-            >
-              {today.result === "positive" ? "Positive" : "Not successful"}
-            </button>
-          ) : (
-            <span className={chip(x.feedback.result)}>{x.feedback.result === "positive" ? "Positive" : "Not successful"}</span>
-          )}
-        </div>
+      {last ? (
+        <button type="button" onClick={start} aria-expanded={open} title={`${last.referral}: ${last.feedback}`} className="flex w-full min-w-0 flex-col items-start gap-0.5 text-left">
+          <span className="w-full truncate text-small text-ink">
+            {last.referral}
+            {calls.length > 1 && <span className="text-ink-3"> +{calls.length - 1}</span>}
+          </span>
+          <span className={chip(last.result)}>{last.result === "positive" ? "Positive" : "Not successful"}</span>
+        </button>
       ) : (
         <button
           type="button"
@@ -3249,68 +3259,103 @@ function FeedbackCell({
           aria-expanded={open}
           className="whitespace-nowrap text-ink-3 transition-colors hover:text-brand disabled:hover:text-ink-3"
         >
-          + add feedback
-        </button>
-      )}
-      {x.feedback && !today && can && (
-        <button type="button" onClick={start} className="mt-0.5 text-caption text-brand hover:underline">
-          Add today&apos;s
+          + call a referee
         </button>
       )}
       {shown && (
-        <div ref={panel} role="dialog" aria-label={`Profile feedback for ${x.name}`} className={LIFT + place(up) + " left-0 w-[max(22rem,260px)]"}>
-          <p className="text-caption text-ink-3">
-            {x.name}
-            {x.company ? ` · ${x.company}` : ""}
-            {x.phone ? ` · ${x.phone}` : ""}
+        <div ref={panel} role="dialog" aria-label={`Referee calls for ${x.name}`} className={LIFT + place(up) + " right-0 flex max-h-[max(34rem,380px)] w-[max(26rem,280px)] flex-col gap-2 overflow-auto"}>
+          <p className="text-small font-medium text-ink">
+            Referee calls for {x.name}
+            {x.company && <span className="block text-caption font-normal text-ink-3">To get their number: call someone who knows them at {x.company}.</span>}
           </p>
-          <textarea
-            autoFocus
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                if (text.trim()) save();
-              }
-            }}
-            rows={3}
-            maxLength={2000}
-            placeholder="What did they say? e.g. will share a contact on WhatsApp"
-            className={INPUT + " mt-1.5 resize-none"}
-          />
-          <div className="mt-2 flex items-center gap-2">
-            {result && (
-              <button
-                type="button"
-                title="Read off the words - click to change"
-                onClick={() => setPicked(result === "positive" ? "negative" : "positive")}
-                className={chip(result)}
-              >
-                {result === "positive" ? "Positive – contacts available" : "Not successful"}
-              </button>
-            )}
-            <span className="ml-auto" />
-            {today && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSave("", null);
-                  setOpen(false);
-                }}
-                className="px-2 text-small text-danger"
-              >
-                Remove
-              </button>
-            )}
-            <button type="button" onClick={() => setOpen(false)} className="px-2 text-small text-ink-2">
-              Cancel
-            </button>
-            <button type="button" disabled={!text.trim()} onClick={save} className="rounded-full bg-brand px-3 py-1 text-small font-medium text-white disabled:opacity-40">
-              Save
-            </button>
-          </div>
-          <p className="mt-2 text-caption text-ink-3">Goes into today&apos;s End of day as Profile Feedback.</p>
+          {calls.map((c) => (
+            <div key={c.id} className="rounded-sm bg-surface-2 p-2 text-small">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate font-medium text-ink">{c.referral}</span>
+                <span className={chip(c.result)}>{c.result === "positive" ? "Positive" : "Not successful"}</span>
+              </div>
+              {c.contactNumber && <span className="block font-mono text-caption text-ink-2">{c.contactNumber}</span>}
+              <span className="block text-ink-2">{c.feedback}</span>
+              <span className="mt-0.5 flex gap-3 text-caption text-ink-3">
+                {c.today ? "Today" : c.date}
+                {c.by && ` · ${c.by}`}
+                {c.today && c.mine && can && (
+                  <>
+                    <button type="button" onClick={() => reset(c)} className="text-brand hover:underline">
+                      Change
+                    </button>
+                    <button type="button" onClick={() => rl.call({ id: c.id, referral: "", contactNumber: "", feedback: "", result: null })} className="text-danger hover:underline">
+                      Remove
+                    </button>
+                  </>
+                )}
+              </span>
+            </div>
+          ))}
+          {can && (
+            <div className="flex flex-col gap-1.5 border-t border-border pt-2">
+              <p className="text-caption font-medium text-ink-2">{editing ? "Change this call" : "Log a call"}</p>
+              {!editing && x.company && (
+                <div className="flex max-h-[max(9rem,110px)] flex-col overflow-auto rounded-sm border border-border">
+                  {!people ? (
+                    <span className="px-2 py-1.5 text-caption text-ink-3">Looking for referees at {x.company}…</span>
+                  ) : !people.ok ? (
+                    <span className="px-2 py-1.5 text-caption text-danger">{people.message}</span>
+                  ) : people.people.length === 0 ? (
+                    <span className="px-2 py-1.5 text-caption text-ink-3">Nobody from {x.company} in the database - type the referee below.</span>
+                  ) : (
+                    people.people.slice(0, 30).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setReferral(p.name);
+                          setNumber(p.phone ?? "");
+                        }}
+                        className={"flex flex-col px-2 py-1.5 text-left text-small hover:bg-surface-2 " + (referral === p.name ? "bg-brand-tint" : "")}
+                      >
+                        <span className="flex items-center gap-1.5 font-medium text-ink">
+                          {p.name}
+                          {p.kind === "referee" && <span className="rounded-full bg-violet-soft px-1.5 text-caption font-medium text-violet">Referee on a CV</span>}
+                        </span>
+                        <span className="text-caption text-ink-3">
+                          {[p.line, p.phone].filter(Boolean).join(" · ")}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+              <div className="flex gap-1.5">
+                <input value={referral} onChange={(e) => setReferral(e.target.value)} maxLength={200} placeholder="Who did you call?" aria-label="Referee called" className={INPUT} />
+                <input value={number} onChange={(e) => setNumber(e.target.value)} maxLength={100} inputMode="tel" placeholder="Their number" aria-label="Referee's number" className={INPUT + " w-[45%] font-mono"} />
+              </div>
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                rows={2}
+                maxLength={2000}
+                placeholder="What did they say? e.g. will share the contact on WhatsApp"
+                aria-label="What the referee said"
+                className={INPUT + " resize-none"}
+              />
+              <div className="flex items-center gap-2">
+                {result && (
+                  <button type="button" title="Read off the words - click to change" onClick={() => setPicked(result === "positive" ? "negative" : "positive")} className={chip(result)}>
+                    {result === "positive" ? "Positive – contacts available" : "Not successful"}
+                  </button>
+                )}
+                <span className="ml-auto" />
+                <button type="button" onClick={() => (editing ? reset() : setOpen(false))} className="px-2 text-small text-ink-2">
+                  Cancel
+                </button>
+                <button type="button" disabled={!referral.trim() || !text.trim()} onClick={save} className="rounded-full bg-brand px-3 py-1 text-small font-medium text-white disabled:opacity-40">
+                  Save call
+                </button>
+              </div>
+              <p className="text-caption text-ink-3">Goes into today&apos;s End of day as Profile Feedback. Got the number? Add it to the row with + add number.</p>
+            </div>
+          )}
         </div>
       )}
     </div>

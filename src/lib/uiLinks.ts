@@ -33,7 +33,7 @@ export const LINK_ACTIONS = {
   cvMatch: ["openingId", "entryId", "decision"],
   chooseCv: ["openingId", "entryId", "candidateId"],
   // Profile feedback on a row (2 Dec 2026) and the old bulk stage move.
-  feedback: ["openingId", "entryId", "feedback", "result"],
+  call: ["openingId", "entryId", "callId", "referral", "contactNumber", "feedback", "result"],
   stageMany: ["openingId", "entryId", "stage"],
 } as const;
 export type LinkAction = keyof typeof LINK_ACTIONS;

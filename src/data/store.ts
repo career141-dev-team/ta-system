@@ -2634,21 +2634,23 @@ const rawRepo = {
   },
 
   /**
-   * Profile feedback written on an Excel Tables row (2 Dec 2026): one call per row, person
-   * and Colombo day. A second edit the same day changes that call; empty feedback takes it
-   * away. Company, name and number come from the row, so the call reads the same as one
-   * typed on the call sheet and goes into the End of day the same way.
+   * A referee call made for an Excel Tables row (owner 2 Dec 2026): the TA had no number for
+   * the person on the row, called a referee who knows them (named on a CV, or a colleague at
+   * the same company) and wrote what they said. Company is the row's; Referral and Contact
+   * number are the referee's. Several calls per row; `callId` changes one of today's, and
+   * empty feedback takes it away.
    */
-  saveLinkFeedback(
-    scope: { openingId: Id; addedBy: Id; date: string; workLocationId?: string; linkVaultId: Id; candidateId?: Id | null },
-    call: { company: string; referral: string; contactNumber?: string; feedback: string; result: RefereeCallResult | null },
+  saveLinkCall(
+    scope: { openingId: Id; addedBy: Id; date: string; workLocationId?: string; linkVaultId: Id },
+    call: { callId?: Id; company: string; referral: string; contactNumber?: string; feedback: string; result: RefereeCallResult | null },
   ): RefereeCall | null {
     const now = Date.now();
     let id: Id | null = null;
     mutate((db) => {
-      const held = db.refereeCalls.find((r) =>
-        r.linkVaultId === scope.linkVaultId && r.addedBy === scope.addedBy && r.date === scope.date);
-      if (!call.feedback) {
+      const held = call.callId
+        ? db.refereeCalls.find((r) => r.id === call.callId && r.addedBy === scope.addedBy && r.date === scope.date && r.linkVaultId === scope.linkVaultId)
+        : undefined;
+      if (!call.feedback && !call.referral) {
         if (held) db.refereeCalls = db.refereeCalls.filter((r) => r !== held);
         return;
       }
@@ -2668,7 +2670,7 @@ const rawRepo = {
         ...text,
         lookingFor: null,
         refereeId: null,
-        candidateId: scope.candidateId ?? null,
+        candidateId: null,
         linkVaultId: scope.linkVaultId,
         createdAt: now,
         updatedAt: now,

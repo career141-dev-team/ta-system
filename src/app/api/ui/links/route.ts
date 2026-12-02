@@ -17,7 +17,7 @@ import { isRedirectError } from "next/dist/client/components/redirect-error";
 import {
   addLeadNote, addLink, addLinkLevel, addLinksBulk, addLinksToPipeline, addLinkTaNote, addLinkToPipeline, assignSelectedWorkLocations,
   assignWorkLocation, chooseCv, decideCvMatch, deleteLink, deleteLinkLevel, extractLinkProfile, findCv, getCompanyReferences, logOutreach,
-  moveSelectedCandidates, removeLeadNote, removeLinkTaNote, renameLinkLevel, restoreLinkLevel, saveLinkFeedback, setLinkInterest,
+  moveSelectedCandidates, removeLeadNote, removeLinkTaNote, renameLinkLevel, restoreLinkLevel, saveLinkCall, setLinkInterest,
   toggleEyeMark, toggleLinkAddOn, updateLink,
 } from "@/app/actions";
 import { GET as exportLinks } from "@/app/api/openings/[id]/links/export/route";
@@ -47,7 +47,7 @@ const RUN: Record<LinkAction, (form: FormData) => Promise<unknown>> = {
   eye: toggleEyeMark, addon: toggleLinkAddOn, interest: setLinkInterest, toPipeline: addLinkToPipeline, toPipelineMany: addLinksToPipeline,
   update: updateLink, log: logOutreach, remove: deleteLink, leadNote: addLeadNote, removeLeadNote, note: addLinkTaNote,
   removeNote: removeLinkTaNote, location: assignWorkLocation, locationMany: assignSelectedWorkLocations, cvMatch: decideCvMatch, chooseCv,
-  feedback: saveLinkFeedback, stageMany: moveSelectedCandidates,
+  call: saveLinkCall, stageMany: moveSelectedCandidates,
 };
 
 const cors = (req: Request) => uiCors(req.headers.get("origin"), "GET, POST, OPTIONS");
@@ -85,14 +85,14 @@ export async function GET(req: NextRequest) {
   const nameOfId = (id: string) => nameOf.get(id) ?? "";
   const deskWide = new Set(users.filter(isDeskWide).map((u) => u.id));
   const location = workLocationView(opening, req.nextUrl.searchParams.get("location") ?? undefined);
-  // Profile feedback per row (2 Dec 2026): the newest call written on it; the viewer's own today wins.
+  // Referee calls made for each row (2 Dec 2026), newest first, ten at most.
   const today = workdayDate(Date.now());
-  type Feedback = { text: string; result: "positive" | "negative"; date: string; today: boolean; mine: boolean; by: string };
-  const feedbackOf = new Map<string, Feedback>();
-  for (const c of repo.refereeCalls(openingId, {}).filter((c) => c.linkVaultId).sort((a, b) => a.updatedAt - b.updatedAt)) {
-    const was = feedbackOf.get(c.linkVaultId!);
-    if (was?.today && was.mine && !(c.date === today && c.addedBy === user.id)) continue;
-    feedbackOf.set(c.linkVaultId!, { text: c.feedback, result: resultOf(c), date: c.date, today: c.date === today, mine: c.addedBy === user.id, by: nameOfId(c.addedBy) });
+  type Call = { id: string; referral: string; contactNumber: string; feedback: string; result: "positive" | "negative"; date: string; today: boolean; mine: boolean; by: string };
+  const callsOf = new Map<string, Call[]>();
+  for (const c of repo.refereeCalls(openingId, {}).filter((c) => c.linkVaultId).sort((a, b) => b.createdAt - a.createdAt)) {
+    const list = callsOf.get(c.linkVaultId!) ?? [];
+    if (list.length < 10) list.push({ id: c.id, referral: c.referral, contactNumber: c.contactNumber ?? "", feedback: c.feedback, result: resultOf(c), date: c.date, today: c.date === today, mine: c.addedBy === user.id, by: nameOfId(c.addedBy) });
+    callsOf.set(c.linkVaultId!, list);
   }
   // The linked people's own facts for the shared filters (gender, education, where
   // they live, notice - meeting 26 Nov 2026): every linked candidate fetched in ONE
@@ -149,7 +149,7 @@ export async function GET(req: NextRequest) {
         leadNotes: (r.leadNotes ?? []).map((n) => ({ id: n.id, note: n.note, byRole: n.byRole, by: nameOfId(n.by), at: n.at, mine: n.by === user.id })),
         log: (r.conversationLog ?? []).slice(-20).map((l) => ({ at: l.at, channel: l.channel, note: l.note, by: nameOfId(l.by) })),
         addedById: r.addedBy,
-        feedback: feedbackOf.get(r.id) ?? null,
+        calls: callsOf.get(r.id) ?? [],
         // The saved LinkedIn capture (extension or Extract), for "See details" (2 Dec 2026).
         profile: r.capture ? {
           name: r.capture.fullName ?? "", headline: r.capture.headline ?? "", place: r.capture.location ?? "",

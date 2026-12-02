@@ -31,7 +31,8 @@ export type LiveRow = {
   leadNotes?: { id: string; note: string; byRole: string; by?: string; at?: number; mine: boolean }[];
   log?: { at: number; channel: string; note: string; by?: string }[];
   addedById?: string;
-  feedback?: { text: string; result: "positive" | "negative"; date: string; today: boolean; mine: boolean; by: string } | null;
+  /** Referee calls made for this person (the TA had no number and called someone who knows them). */
+  calls?: RefCall[];
   profile?: {
     name: string; headline: string; place: string; title: string; company: string; about: string; skills: string[];
     experience: { title: string; company: string; period: string }[]; education: { school: string; degree: string }[];
@@ -57,6 +58,9 @@ export type LiveLinks = {
   today?: string;
   extensionToken?: string | null;
 };
+
+/** One referee call for a row: who was called, their number, what they said. */
+export type RefCall = { id: string; referral: string; contactNumber: string; feedback: string; result: "positive" | "negative"; date: string; today: boolean; mine: boolean; by: string };
 
 /** The stored outcomes an approach can have, in the old row's words. */
 export const OUTCOMES: [string, string][] = [
