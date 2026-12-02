@@ -297,12 +297,15 @@ export default function CvPreview({
       // Start states first (a timeline's first tick comes a frame late).
       gsap.set(ghost, shapeOf(card));
       gsap.set(frame, { opacity: 0 });
-      gsap.set([...inside, ...doc], { opacity: 0, filter: "blur(10px)" });
+      // The small parts sharpen out of a blur; the CV pages only fade (a blur over a
+      // full page of canvas is the costliest frame of the opening).
+      gsap.set(inside, { opacity: 0, filter: "blur(10px)" });
+      gsap.set(doc, { opacity: 0 });
       gsap.set("[data-veil]", { opacity: 0, backdropFilter: "none" });
       gsap.set(card, { opacity: 0 });
       if (board) {
         const b = board.getBoundingClientRect();
-        gsap.set(board, { willChange: "transform, filter, opacity", transformOrigin: `${c.left - b.left + c.width / 2}px ${c.top - b.top + c.height / 2}px` });
+        gsap.set(board, { willChange: "transform, opacity", transformOrigin: `${c.left - b.left + c.width / 2}px ${c.top - b.top + c.height / 2}px` });
       }
       // Two stages (owner, 17 Nov 2026, from his recording; then "the pop-up must be the
       // same design as the card behind, with the same details"):
@@ -341,7 +344,7 @@ export default function CvPreview({
         .to(frame, { opacity: 1, duration: OPEN_LAND, ease: "sine.inOut" }, end - OPEN_LAND)
         .set(ghost, { display: "none" }, end)
         .to(inside, { opacity: 1, filter: "blur(0px)", duration: 0.4, stagger: 0.06, ease: "sine.out", clearProps: "filter" }, end - OPEN_LAND)
-        .to(doc, { opacity: 1, filter: "blur(0px)", duration: 0.4, stagger: 0.05, ease: "sine.out", clearProps: "filter" }, end - OPEN_LAND);
+        .to(doc, { opacity: 1, duration: 0.4, stagger: 0.05, ease: "sine.out" }, end - OPEN_LAND);
       return () => {
         ghost.remove();
         // The close hands over on a timer, which can beat the tween's last frame:
@@ -652,8 +655,11 @@ const GROW_EASE = "power3.inOut";
 // zoomed while the CV is open, and stay visible beside it under the dotted veil.
 // 18 Nov 2026: "the background zoom needs more, more expanded" - 1.18 -> 1.35, over a
 // little longer so the bigger move still reads smooth.
-const BOARD_AWAY = { scale: 1.35, filter: "blur(2px)", opacity: 0.6 };
-const BOARD_HOME = { scale: 1, filter: "blur(0px)", opacity: 1 };
+// 2 Dec 2026 (new AURA speed): no blur on the board. A filter on the whole zoomed board
+// repainted the full screen every frame and dropped frames on ordinary laptops; scale and
+// fade stay on the graphics card, and the dotted veil already softens it.
+const BOARD_AWAY = { scale: 1.35, opacity: 0.6 };
+const BOARD_HOME = { scale: 1, opacity: 1 };
 
 /** The sample CV's words, for asking when there is no file. */
 const sampleText = (name: string, title: string) =>

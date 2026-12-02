@@ -2,7 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import type { User } from "@/data/types";
 import { isConvex } from "@/data/mode";
-import { cvBytes, mayOpenCv } from "@/lib/cvAccess";
+import { cvBytes, cvStream, mayOpenCv } from "@/lib/cvAccess";
 import { isWordFile, wordToPdf } from "@/lib/wordToPdf";
 
 /**
@@ -17,7 +17,7 @@ export async function serveCv(
   user: User,
   candidateId: string,
   appId: string | null,
-  opts: { download: boolean; pdf: boolean; step?: (name: string) => void },
+  opts: { download: boolean; pdf: boolean; stream?: boolean; step?: (name: string) => void },
 ): Promise<NextResponse> {
   if (!mayOpenCv(user, candidateId, appId)) return new NextResponse("Not found.", { status: 404 });
 
@@ -28,6 +28,22 @@ export async function serveCv(
   }
 
   const { download } = opts;
+  if (opts.stream && !download) {
+    const live = await cvStream(candidateId);
+    opts.step?.("first-byte");
+    if (live) {
+      const filename = (live.fileName ?? "cv.pdf").replace(/["\r\n]/g, "");
+      return new NextResponse(live.body, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `inline; filename="${filename}"`,
+          ...(live.length ? { "Content-Length": live.length } : {}),
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
+  }
   const cv = await cvBytes(candidateId, download);
   opts.step?.("fetch");
   if (cv.ok && !download && opts.pdf && isWordFile(cv.fileName)) {

@@ -303,10 +303,11 @@ Repo rules that apply: never run `convex deploy/run/import/env set` against live
 - 2026-10-24 `a6118cc` interviews@ invitations move candidates to Interview; `7af4748`, `9e81d78` found by own address, furthest application, DeltaSpike; `16f977e`, `ba4ef75`, `b53590c`, `5103067` catch-up pacing (4-minute deadline, continue in fresh run).
 - 2026-10-26 `5ed2893`, `f7aaab4`, `2b9c52f`, `5bd92af` `setCvs.ts`: CVs a TA put forward by email are filed onto their opening.
 - 2026-10-29 Graph webhook: one scheduled read per mailbox (`scheduleWebhookPoll`, 20 s), not one per message.
+- 2026-12-02 `src/data/convex/backend.ts` `cvLink`: an R2 CV link is signed on the app server first (`signR2Here`, when its R2 keys are set); the `storage/r2:generateDownloadUrl` action is the fallback. Mail intake reads are unchanged.
 
 <!-- skill-meta
-verified-commit: 803acced
-verified-hash: d11604b67fe106a1d56641223194bdf4950fb9c2
+verified-commit: e43dc165
+verified-hash: 53ec8e3817cf3ce8eb681d05f32ae2d4a6d6a3d6
 verified-date: 2026-12-02
 sources:
   convex/mailIntake/**

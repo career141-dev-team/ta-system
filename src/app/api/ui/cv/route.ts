@@ -52,6 +52,7 @@ export async function GET(req: NextRequest) {
   const res = await serveCv(user, candidateId, appId, {
     download: req.nextUrl.searchParams.get("download") === "1",
     pdf: true,
+    stream: true,
     step,
   });
   return done(res);

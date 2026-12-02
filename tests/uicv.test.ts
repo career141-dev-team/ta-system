@@ -37,6 +37,18 @@ ok("a database CV (no application) never waits for the whole desk", () => {
   const s = read("src/app/api/ui/cv/route.ts");
   assert.ok(!s.includes("primeStore"));
 });
+ok("the new UI's PDF CVs stream as they arrive; the old route keeps the whole-file path", () => {
+  assert.ok(read("src/app/api/ui/cv/route.ts").includes("stream: true"));
+  assert.ok(!read("src/app/api/cv/[candidateId]/route.ts").includes("stream:"));
+  const serve = read("src/lib/cvServe.ts");
+  assert.ok(serve.indexOf("cvStream(") < serve.indexOf("cvBytes(candidateId"), "stream first, whole file as the fallback");
+  assert.ok(/\.pdf\$\/i\.test/.test(read("src/lib/cvAccess.ts")), "only a plain PDF streams; Word is converted whole");
+});
+ok("an R2 link is signed on this server first, the backend action is the fallback", () => {
+  const b = read("src/data/convex/backend.ts");
+  const fn = b.slice(b.indexOf("export async function cvLink"), b.indexOf("export async function cvFile"));
+  assert.ok(fn.indexOf("signR2Here(") > 0 && fn.indexOf("signR2Here(") < fn.indexOf('"storage/r2:generateDownloadUrl"'));
+});
 ok("the CV route says how long each step took, readable by the new UI", () => {
   const s = read("src/app/api/ui/cv/route.ts");
   assert.ok(s.includes('"server-timing"') && s.includes('"timing-allow-origin"'));
