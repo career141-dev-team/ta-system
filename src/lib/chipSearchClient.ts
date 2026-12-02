@@ -122,8 +122,8 @@ export async function chipSearch(turns: string[], narrow?: (hits: ChipHit[]) => 
   return a;
 }
 
-/** The search's own 0-450 rank as the chat's 0-99 match figure. */
-export const chipScore = (rank: number) => Math.max(1, Math.min(99, Math.round(rank / 4)));
+/** The search's own 0-450 rank as the chat's 0-99 match figure; one rule with Database matches (2 Dec 2026). */
+export { chipScore } from "../../convex/lib/search/chipMatch";
 
 /** One line on what the search read, for the chat's "I looked for" line. */
 export function chipReadLine(a: ChipAnswer): string {
