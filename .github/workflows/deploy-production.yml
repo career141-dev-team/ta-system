@@ -250,7 +250,15 @@ jobs:
             User ${{ secrets.VPS_USERNAME }}
             IdentityFile ~/.ssh/deploy_key
             IdentitiesOnly yes
+            ControlMaster auto
+            ControlPath ~/.ssh/cm-%C
+            ControlPersist 30m
           EOF
+          # One connection for the whole job (2 Dec 2026): password-guessing robots fill the
+          # server's 10 waiting places (sshd MaxStartups) and it then drops a new connection at
+          # random - 'scp: Connection closed' failed releases on 1 Dec. The first connection is
+          # retried and kept open; every later ssh/scp in this job rides on it.
+          for i in 1 2 3 4 5 6; do ssh -o ConnectTimeout=20 deploy-target true && break; echo "SSH attempt $i was dropped, trying again"; sleep $((i * 5)); done
 
       - name: Upload and switch
         working-directory: .
@@ -309,7 +317,15 @@ jobs:
             User ${{ secrets.VPS_USERNAME }}
             IdentityFile ~/.ssh/deploy_key
             IdentitiesOnly yes
+            ControlMaster auto
+            ControlPath ~/.ssh/cm-%C
+            ControlPersist 30m
           EOF
+          # One connection for the whole job (2 Dec 2026): password-guessing robots fill the
+          # server's 10 waiting places (sshd MaxStartups) and it then drops a new connection at
+          # random - 'scp: Connection closed' failed releases on 1 Dec. The first connection is
+          # retried and kept open; every later ssh/scp in this job rides on it.
+          for i in 1 2 3 4 5 6; do ssh -o ConnectTimeout=20 deploy-target true && break; echo "SSH attempt $i was dropped, trying again"; sleep $((i * 5)); done
 
       - name: Upload and restart chip-search
         env:
