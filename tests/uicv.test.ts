@@ -58,6 +58,14 @@ ok("a Word CV's PDF is made once, kept in R2 and served only while made from the
   assert.ok(serve.includes("if (opts.stream) {") && serve.indexOf("after(") > serve.indexOf("wordToPdf("), "kept after the answer, new UI only");
   assert.ok(read("src/lib/cvAccess.ts").includes("backend.cvPdfInfo(candidateId)"), "a later view streams the kept PDF");
 });
+ok("the new UI may read a CV straight from storage, after the same access test", () => {
+  const serve = read("src/lib/cvServe.ts");
+  assert.ok(serve.indexOf("mayOpenCv(") < serve.indexOf("cvDirectLink("), "access first");
+  assert.ok(read("src/app/api/ui/cv/route.ts").includes('link: req.nextUrl.searchParams.get("link") === "1"'));
+  assert.ok(read("src/lib/cvAccess.ts").includes("internalUploadUrl(at.url) === at.url"), "never an address only the server can reach");
+  const pages = read("apps/new-ui/src/app/openings/[id]/CvPages.tsx");
+  assert.ok(pages.includes("direct = false") && pages.includes("disableRange: true, disableStream: true"), "storage refusing falls back to the streamed route");
+});
 ok("the CV route says how long each step took, readable by the new UI", () => {
   const s = read("src/app/api/ui/cv/route.ts");
   assert.ok(s.includes('"server-timing"') && s.includes('"timing-allow-origin"'));

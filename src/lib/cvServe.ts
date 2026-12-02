@@ -3,7 +3,7 @@ import { after, NextResponse } from "next/server";
 import { cvPdfInfo, keepCvPdf } from "@/data/convex/backend";
 import type { User } from "@/data/types";
 import { isConvex } from "@/data/mode";
-import { cvBytes, cvStream, mayOpenCv } from "@/lib/cvAccess";
+import { cvBytes, cvDirectLink, cvStream, mayOpenCv } from "@/lib/cvAccess";
 import { isWordFile, wordToPdf } from "@/lib/wordToPdf";
 
 /**
@@ -18,7 +18,7 @@ export async function serveCv(
   user: User,
   candidateId: string,
   appId: string | null,
-  opts: { download: boolean; pdf: boolean; stream?: boolean; step?: (name: string) => void },
+  opts: { download: boolean; pdf: boolean; stream?: boolean; link?: boolean; step?: (name: string) => void },
 ): Promise<NextResponse> {
   if (!mayOpenCv(user, candidateId, appId)) return new NextResponse("Not found.", { status: 404 });
 
@@ -29,6 +29,12 @@ export async function serveCv(
   }
 
   const { download } = opts;
+  // The new UI asks for the storage link first and reads the file from R2 itself (3 Dec 2026).
+  if (opts.link) {
+    const url = await cvDirectLink(candidateId);
+    opts.step?.("link");
+    return NextResponse.json({ url }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   if (opts.stream && !download) {
     const live = await cvStream(candidateId);
     opts.step?.("first-byte");

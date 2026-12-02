@@ -61,13 +61,17 @@ const safeQuery = ((query: Parameters<typeof useQuery>[0], args: Parameters<type
   const paused = useContext(Paused);
   const held = useRef<{ key: string; answer: unknown } | null>(null);
   const key = args === "skip" ? "" : `${getFunctionName(query as never)}|${viewed?.id ?? ""}|${JSON.stringify(args)}`;
+  // A paused read still loads once (3 Dec 2026): views drawn in the background are hidden
+  // from birth, so pausing them before any answer left them skeletons until clicked, and
+  // Back's board waited for them in vain. Once it holds an answer, it stops listening.
+  const quiet = paused && held.current?.key === key;
   try {
-    answer = useQuery(query, paused || args === "skip" ? "skip" : viewed && READS_AS.has(getFunctionName(query as never)) ? { ...(args as object), as: viewed.id } : args);
+    answer = useQuery(query, quiet || args === "skip" ? "skip" : viewed && READS_AS.has(getFunctionName(query as never)) ? { ...(args as object), as: viewed.id } : args);
   } catch (error) {
     console.warn("[door] a read failed:", error instanceof Error ? error.message.split("\n")[0] : error);
     answer = READ_FAILED;
   }
-  if (answer !== undefined && !paused && args !== "skip") held.current = { key, answer };
+  if (answer !== undefined && !quiet && args !== "skip") held.current = { key, answer };
   // Paused, or just back and still waiting: the last answer for these same arguments.
   if (answer === undefined && args !== "skip" && held.current?.key === key) answer = held.current.answer;
   useBusy(!paused && args !== "skip" && answer === undefined);
