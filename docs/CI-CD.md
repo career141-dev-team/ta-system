@@ -81,6 +81,8 @@ GitHub → **Actions → Deploy Staging** (or Production) → **Run workflow**:
 | `ref` (staging) | deploy an older commit — this is the **rollback** |
 | `run_function` / `run_args` | run a Convex function after deploying, e.g. a migration `migrations/backfillX:run` |
 
+A manual run on a commit that already passed a production run skips the tests (it was tested as it is), so a dry run or a refill takes about a minute plus the queue, not about 15 (2 Dec 2026). A push always runs them.
+
 Production has no `ref` input: roll production back by moving the branch
 (`git push --force-with-lease origin <good-commit>:production`, which must still
 be on main) or by reverting on main and releasing again.
