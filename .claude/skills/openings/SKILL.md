@@ -277,9 +277,9 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - 2026-11-29 New opening knows every place in Sri Lanka (radius step 2): a city found in the list (`apps/new-ui/src/lib/places.ts` over `public/lk-places.json`, the backend's `lkPlacesCore.ts` copied by `scripts/build-lk-places.ts --copy`) shows "· 15 km" in its pill (a small menu: 5-50 km / Anywhere, a line naming the towns covered); "+ Add a city" lists places with their district; AURA asks only for a shared or unknown name; "within 20 km" in the brief or a correction sets it. Saved as `workLocations[].lat/lng/radiusKm` through `createFields`. Nothing reads the distance yet (steps 3-4).
 
 <!-- skill-meta
-verified-commit: 0419cf66
-verified-hash: 603c8e56e0a38054a096c1a96169fddf4ee03a14
-verified-date: 2026-12-01
+verified-commit: 04d75faa
+verified-hash: cc110db5dc47a7add2fa5ba8e8dec8ce4fec937a
+verified-date: 2026-12-02
 sources:
   convex/ta/openings.ts
   convex/ta/openingAccess.ts

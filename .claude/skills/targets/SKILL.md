@@ -50,9 +50,9 @@ Keep counting rules in sync with `convex/ta/workdays.ts`. Schema change reaches 
 3 Nov: added.
 
 <!-- skill-meta
-verified-commit: 0419cf66
+verified-commit: 04d75faa
 verified-hash: 73ca5543638b65d2e2787bcdd606942abee8456c
-verified-date: 2026-12-01
+verified-date: 2026-12-02
 sources:
   convex/ta/targets.ts
   convex/lib/targetsAccess.ts

@@ -270,9 +270,9 @@ Pre-merge checklist:
 - 2026-11-18 Similar designation feeds Suggestions: Research's other names for the job are searched first (src/lib/similarTitles.ts, sourcing + claudeSourcing prompts), no extra queries.
 
 <!-- skill-meta
-verified-commit: 0419cf66
+verified-commit: 04d75faa
 verified-hash: a8bef4eeb2165b4deb1656543ba8caf586f481c9
-verified-date: 2026-12-01
+verified-date: 2026-12-02
 sources:
   src/app/openings/[id]/hh/**
   src/app/openings/[id]/sourcingGate.ts

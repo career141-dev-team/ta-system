@@ -261,9 +261,9 @@ Pre-merge checklist:
 - 26 Oct `2b9c52f` a person on the opening twice counts as on it (CVs not refiled); setCvs repair of set CVs not on the opening.
 
 <!-- skill-meta
-verified-commit: 0419cf66
+verified-commit: 04d75faa
 verified-hash: 2c340c988ecc18cdc3dc004ba5a4a89bb953b195
-verified-date: 2026-12-01
+verified-date: 2026-12-02
 sources:
   tests/addToAssignedJob.test.ts
   convex/lib/sets.ts

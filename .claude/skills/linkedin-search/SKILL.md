@@ -77,9 +77,9 @@ Run `node tests/run.mjs linkedinSearch` (fake Crustdata, no spend), `npx tsc --n
 - 26 Nov 2026: a question about two places came back after every answer (the form's signals stay). `linkedinRun` now accepts every answered question and carries `accepted` on every result (more, widen, refine too). The page does not offer "Both - two searches" (nothing runs the second one). One search = one person location; no place named = Sri Lanka; another country = Sri Lankans living there unless locals are asked (`form.ts`).
 
 <!-- skill-meta
-verified-commit: 0419cf66
+verified-commit: 04d75faa
 verified-hash: 0ac60e76e3a73ff489848b9b82f167769ccb93a9
-verified-date: 2026-12-01
+verified-date: 2026-12-02
 sources:
   convex/linkedinSearch/**
   convex/ui/linkedin*.ts
