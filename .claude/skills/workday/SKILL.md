@@ -305,8 +305,8 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` against
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: bc52b219
-verified-hash: 928b1e44fe8d0c94f96d6d8d0578ca3d8ec1ff07
+verified-commit: 9faa9ffe
+verified-hash: e5e1b38fb5b623e065b7c7fb02e2723d59b16b14
 verified-date: 2026-12-02
 sources:
   convex/ta/workdays.ts
