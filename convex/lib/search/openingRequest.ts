@@ -47,6 +47,8 @@ const EDUCATION_WORDS: Record<string, string> = {
 const NO_INDUSTRY = new Set(["", "other", "others", "any", "n/a", "na", "general", "multiple"]);
 const MAX_SIMILAR = 4;
 const MAX_SKILLS = 5;
+/** A must-have the search can use: a skill or qualification of up to 3 words, not a JD sentence. */
+const shortSkill = (s: string) => s.length >= 2 && s.length <= 32 && s.split(/\s+/).length <= 3 && !/[.;:]/.test(s);
 const MAX_PLACES = 4;
 
 const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -97,16 +99,21 @@ export function openingRequest(o: OpeningForRequest): string | null {
   const years = yearsOf(o.experienceMinYears, o.experienceMaxYears);
   if (years) parts.push(`${years}.`);
 
-  // The title ranks first and usually carries the level ("Senior Accountant");
-  // the level is said only when the title reads as another one, so it is
-  // never said twice and never contradicts a title that already says it.
+  // The title is trusted over the stored level: on live openings the stored
+  // level often contradicts it (2 Dec 2026 comparison: Manager Purchasing and
+  // Head of Operations stored "senior executive", a CMO "executive", a Head of
+  // Finance "director"), and saying it pulled the search the wrong way. So the
+  // level is said only when the title names none at all.
   const level = LEVELS[clean(o.seniorityLevel)];
-  if (level && levelFromTitle(title) !== level[1]) parts.push(`Level: ${level[0]}.`);
+  if (level && levelFromTitle(title) === null) parts.push(`Level: ${level[0]}.`);
 
   const industry = clean(o.clientIndustry);
   if (!NO_INDUSTRY.has(industry.toLowerCase())) parts.push(`Preferably from the ${industry} industry.`);
 
-  const skills = distinct((o.requiredSkills ?? []).map(clean)).filter((s) => s.length <= 60).slice(0, MAX_SKILLS);
+  // Short skill words only: the JD reader also writes whole sentences
+  // ("operational leadership across multiple manufacturing sites"), which the
+  // search reads as noise and the AI check as a hard bar (2 Dec 2026).
+  const skills = distinct((o.requiredSkills ?? []).map(clean)).filter(shortSkill).slice(0, MAX_SKILLS);
   if (skills.length) parts.push(`Must have: ${skills.join(", ")}.`);
 
   const education = EDUCATION_WORDS[clean(o.educationLevel)];

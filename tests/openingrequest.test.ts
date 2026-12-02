@@ -56,8 +56,13 @@ ok("min only", openingRequest({ title: "Driver", experienceMinYears: 3 })!.inclu
 ok("max only", openingRequest({ title: "Intern", experienceMaxYears: 1 })!.includes("up to 1 years experience."));
 ok("max below min is dropped", openingRequest({ title: "Driver", experienceMinYears: 5, experienceMaxYears: 2 })!.includes("5+ years experience."));
 ok("same min and max", openingRequest({ title: "Driver", experienceMinYears: 3, experienceMaxYears: 3 })!.includes("3 years experience."));
-ok("level said when the title reads as another", openingRequest({ title: "Accountant", seniorityLevel: "senior_executive" })!.includes("Level: senior executive."));
-ok("level not said when the title matches it", !openingRequest({ title: "Accountant", seniorityLevel: "executive" })!.includes("Level"));
+ok("level said only when the title names none", openingRequest({ title: "Driver", seniorityLevel: "senior_executive" })!.includes("Level: senior executive."));
+// The 2 Dec 2026 live comparison: the stored level contradicted the title on these.
+for (const [title, stored] of [["Manager Purchasing", "senior_executive"], ["Head of Operations", "senior_executive"], ["Chief Marketing Officer", "executive"], ["Head of Finance", "director"], ["Accountant", "senior_executive"]]) {
+  ok(`the title wins: ${title} never says the stored ${stored}`, !openingRequest({ title, seniorityLevel: stored })!.includes("Level"));
+}
+ok("JD sentences are not must-haves", openingRequest({ title: "Head of Operations", requiredSkills: ["operational leadership across multiple manufacturing sites", "Chartered Accountancy (CA) qualification", "Lean", "knitwear production", "ISO 9001", "Quality management; audits"] })!.includes("Must have: Lean, knitwear production, ISO 9001."));
+ok("no must-have line when only sentences", !openingRequest({ title: "Head of Finance", requiredSkills: ["Financial planning and analysis for the group"] })!.includes("Must have"));
 ok("'Other' industry says nothing", !openingRequest({ title: "Accountant", clientIndustry: "Other" })!.includes("industry"));
 ok("'Any' gender says nothing", !openingRequest({ title: "Accountant", targetGender: "Any" })!.includes("only"));
 ok("same opening, same words", openingRequest({ title: "Driver", location: "Kandy" }) === openingRequest({ title: "Driver", location: "Kandy" }));
