@@ -18,7 +18,7 @@ import PipelineBoard from "./PipelineBoard";
 import { BackButton } from "./PipelineBoard";
 import { warmPdf } from "./CvPages";
 import { CAN_SOURCE } from "@/lib/user";
-import { door, jobFromAddress, useDoorQuery, useLive, type Answer } from "@/lib/backend";
+import { door, jobFromAddress, PauseReads, useDoorQuery, useLive, type Answer } from "@/lib/backend";
 
 /** How far (px) the pointer may stray from a held bar before it sinks. */
 const AWAY = 64;
@@ -420,7 +420,9 @@ export default function OpeningView({ overview }: { overview: ReactNode }) {
       >
         {view === "overview" && <LoadingBar on={waiting} className="-top-3 inset-x-[38%]" />}
         {/* Shown views take their place; the rest stay mounted but hidden. */}
-        <div className={view === "overview" ? "contents" : "hidden"}>{overview}</div>
+        <div className={view === "overview" ? "contents" : "hidden"}>
+          <PauseReads when={view !== "overview"}>{overview}</PauseReads>
+        </div>
         {opened.map((v) =>
           v === "overview" ? null : (
             <div
@@ -434,6 +436,8 @@ export default function OpeningView({ overview }: { overview: ReactNode }) {
                   {v === view && <LoadingBar on={waiting} className="bottom-[3px] inset-x-[30%]" />}
                 </Notch>
               )}
+              {/* Hidden views stop listening to the backend (2 Dec 2026); see PauseReads. */}
+              <PauseReads when={v !== view}>
               <Suspense fallback={<ViewSkeleton />}>
               {v === "pipeline" ? (
                 <PipelineBoard />
@@ -467,6 +471,7 @@ export default function OpeningView({ overview }: { overview: ReactNode }) {
                 <ComingView label={viewLabel(v)} />
               )}
               </Suspense>
+              </PauseReads>
             </div>
           ),
         )}
