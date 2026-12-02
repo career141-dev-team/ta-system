@@ -1,7 +1,7 @@
 import mammoth from "mammoth";
 import { logAiFailure, modelFor, write } from "./ai";
 import { extractPageTextWithLayout } from "./pdfLayout";
-import { isPlausibleReferee } from "../../convex/lib/refereeCheck";
+import { cvTextForModel, isPlausibleReferee } from "../../convex/lib/refereeCheck";
 
 export interface ExtractedReferee {
   name: string;
@@ -105,10 +105,10 @@ export async function parseReferees(rawText: string): Promise<ExtractedReferee[]
 Answer with a JSON array, and nothing else — no markdown, no explanation:
 [{"name": "full name, with Dr./Prof./Mr./Ms. if the CV has it", "designation": "job title or null", "company": "organisation or null", "contactNo": "phone or null", "email": "email or null"}]
 
-Nobody listed as a referee means []. Never invent one.
+Referees printed side by side in two columns share each line: split them, first item to the first referee, second to the second. Nobody listed as a referee means []. Never invent one.
 
 CV:
-${rawText.slice(0, 16000)}`,
+${cvTextForModel(rawText)}`,
       1500,
       "parse",
     );
