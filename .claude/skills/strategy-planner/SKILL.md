@@ -223,8 +223,8 @@ Repo hard rules in play: never touch the live backend from a laptop (`convex run
 - 2026-10-20 `f4c1218` (HDBinath, PR #225) Notification chime: Web Audio bell and tab-title flash in `NotificationBell`, AudioContext unlock on interaction, bell polling every 10/20 s, `/api/notifications` and `listForUser` href for `strategy_assigned`, 30 s debounce wording in `bellDue`; `tests/notificationSound.test.ts`.
 
 <!-- skill-meta
-verified-commit: a68fa265
-verified-hash: 269cd7afa8676e9564765dfec056de5ecda412fc
+verified-commit: 803acced
+verified-hash: 8ebca3c9c6cf1a6855beb24e5333ec345e593d08
 verified-date: 2026-12-02
 sources:
   convex/ta/strategies.ts

@@ -305,8 +305,8 @@ Repo rules that apply: never run `convex deploy/run/import/env set` against live
 - 2026-10-29 Graph webhook: one scheduled read per mailbox (`scheduleWebhookPoll`, 20 s), not one per message.
 
 <!-- skill-meta
-verified-commit: 04d75faa
-verified-hash: 532595cf387deb3c66d3a78137a2c5bd4e17c072
+verified-commit: 803acced
+verified-hash: d11604b67fe106a1d56641223194bdf4950fb9c2
 verified-date: 2026-12-02
 sources:
   convex/mailIntake/**

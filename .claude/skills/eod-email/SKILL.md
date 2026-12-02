@@ -307,8 +307,8 @@ Short hashes from `git log`; dates are commit dates.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 
 <!-- skill-meta
-verified-commit: a68fa265
-verified-hash: 735a5a41833b90050e42ab1a04edc90757e12efc
+verified-commit: 803acced
+verified-hash: a4dd55eaa1af23e8c5d730b5e39f9b8ff76f8cb4
 verified-date: 2026-12-02
 sources:
   src/app/openings/[id]/eod/page.tsx
