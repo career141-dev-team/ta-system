@@ -4,7 +4,7 @@
  * opening, nobody twice, and the read-only preview wired the safe way.
  */
 import fs from "node:fs";
-import { chipMatchRows, chipScore, CHIP_MATCH_SHOWN } from "../convex/lib/search/chipMatch";
+import { bandScore, chipMatchRows, chipScore, CHIP_MATCH_SHOWN } from "../convex/lib/search/chipMatch";
 import { chipScore as chatScore } from "../src/lib/chipSearchClient";
 
 let pass = 0, fail = 0;
@@ -35,7 +35,10 @@ ok("else the search's why", rows[1].reason === "Accountant now");
 ok("else a plain fallback", rows[2].reason === "Matched by job title");
 ok("verdicts", rows[0].verdict === "call" && rows[1].verdict === "maybe");
 ok("unchecked when the AI did not read them", chipMatchRows([{ id: "d", score: 290, ai: null }])[0].verdict === "unchecked");
-ok("one scale, never higher than the row above", rows[0].overallScore === 95 && rows[1].overallScore === 95 && rows[2].overallScore === 75, rows.map((r) => r.overallScore).join(","));
+ok("scores by verdict, never higher than the row above", rows[0].overallScore === 98 && rows[1].overallScore === 69 && rows[2].overallScore === 69, rows.map((r) => r.overallScore).join(","));
+ok("bands: call 70-99, maybe 50-69, unchecked 1-49", bandScore("call", 0) === 70 && bandScore("call", 450) === 99 && bandScore("maybe", 0) === 50 && bandScore("maybe", 450) === 69 && bandScore("unchecked", 0) === 1 && bandScore("unchecked", 450) === 49);
+ok("a call with a missed title still reads 70+, not 1 (Head of Technical & Product Development, 2 Dec)", chipMatchRows([{ id: "t1", score: 4, ai: 2 }, { id: "t2", score: 2, ai: 2 }]).every((r) => r.overallScore >= 70));
+ok("every call above every maybe", (() => { const r = chipMatchRows([{ id: "c", score: 10, ai: 2 }, { id: "m", score: 440, ai: 1 }]); return r[0].overallScore >= 70 && r[1].overallScore < 70; })());
 ok("numbers never go up down the list", chipMatchRows(Array.from({ length: 40 }, (_, i) => ({ id: `q${i}`, score: (i * 37) % 400, ai: i % 3 ? 1 : 2 }))).every((r, i, a) => i === 0 || r.overallScore <= a[i - 1].overallScore));
 const many = Array.from({ length: 50 }, (_, i) => ({ id: `p${i}`, score: 300 - i, ai: 1 }));
 ok("30 kept by default", chipMatchRows(many).length === CHIP_MATCH_SHOWN && CHIP_MATCH_SHOWN === 30);
