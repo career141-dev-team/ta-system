@@ -4,7 +4,8 @@
  * opening, nobody twice, and the read-only preview wired the safe way.
  */
 import fs from "node:fs";
-import { bandScore, chipMatchRows, chipScore, CHIP_MATCH_SHOWN } from "../convex/lib/search/chipMatch";
+import { bandScore, chipMatchRows, chipScore, deskFlag, CHIP_MATCH_SHOWN, DESK_WINDOW_MS } from "../convex/lib/search/chipMatch";
+import { stillRunning, RUN_FRESH_MS } from "../convex/matching/startMatch";
 import { chipScore as chatScore } from "../src/lib/chipSearchClient";
 
 let pass = 0, fail = 0;
@@ -48,13 +49,40 @@ ok("nothing found = empty", chipMatchRows([]).length === 0);
 console.log("the preview action");
 const src = fs.readFileSync(new URL("../convex/matching/chipMatch.ts", import.meta.url), "utf8");
 ok("internal only (nothing public)", !/\b(query|mutation|action)\(\{/.test(src.replace(/internal(Query|Mutation|Action)\(\{/g, "")));
-ok("saves nothing: no mutation, no db write", !/runMutation|internalMutation|ctx\.db\.(insert|patch|replace|delete)/.test(src));
+ok("only the run writes, and only through saveReverseMatchResults", (src.match(/runMutation\(/g) ?? []).length === 2 && (src.match(/runMutation\(internal\.jobs\.jobs\.saveReverseMatchResults/g) ?? []).length === 2 && !/internalMutation|ctx\.db\.(insert|patch|replace|delete)/.test(src));
+ok("a failed run keeps the last good list (status error, old results)", /results: job\?\.reverseMatchResults \?\? \[\], status: "error"/.test(src));
 ok("bounded reads", (src.match(/\.take\(MAX_ROWS\)/g) ?? []).length === 3 && !/\.collect\(\)/.test(src));
 ok("a time limit on the call", /AbortController/.test(src) && /WAIT_MS/.test(src));
 ok("the service address can be changed without a release", /C141_CHIP_SEARCH_URL/.test(src));
 ok("compare only runs as a dry run (no backup, no writes)", /dryRun: v\.literal\(true\)/.test(src));
 ok("compare reads at most 10 openings, a few at a time, no extra action slots", /COMPARE_MAX_OPENINGS = 10/.test(src) && /COMPARE_AT_ONCE = 3/.test(src) && !/runAction/.test(src));
-ok("the comparison shows no names, phones or emails", !/fullName|\.phone|\.email/.test(src.slice(src.indexOf("peopleBrief"))));
+ok("the comparison shows no names, phones or emails", !/fullName|\.phone|\.email/.test(src.slice(src.indexOf("export const peopleBrief"), src.indexOf("const compareInputsRef"))));
+
+console.log("the desk's warnings (kept on the list, tagged - owner, 2 Dec 2026)");
+const NOW = Date.UTC(2026, 11, 2);
+const ago = (days: number) => NOW - days * 86_400_000;
+ok("no applications, no warning", deskFlag([], "c1", NOW) === null);
+ok("an offer out anywhere", deskFlag([{ stage: "offer", at: ago(400), client: "c9", jobTitle: "CFO" }], "c1", NOW) === "Offer out on CFO");
+ok("rejected by THIS client lately", /^Rejected by this client on /.test(deskFlag([{ stage: "rejected", at: ago(30), client: "c1", jobTitle: "Accountant" }], "c1", NOW) ?? ""));
+ok("rejected by another client: no warning", deskFlag([{ stage: "rejected", at: ago(30), client: "c2", jobTitle: "Accountant" }], "c1", NOW) === null);
+ok("rejected by this client over six months ago: no warning", deskFlag([{ stage: "rejected", at: NOW - DESK_WINDOW_MS - 1, client: "c1", jobTitle: "x" }], "c1", NOW) === null);
+ok("placed lately", /^Placed on Manager on /.test(deskFlag([{ stage: "placed", at: ago(10), client: "c3", jobTitle: "Manager" }], "c1", NOW) ?? ""));
+ok("an offer outranks the rest", deskFlag([{ stage: "placed", at: ago(10), client: "c3", jobTitle: "A" }, { stage: "offer", at: ago(1), client: "c4", jobTitle: "B" }], "c1", NOW) === "Offer out on B");
+ok("no client on the opening: no rejected warning", deskFlag([{ stage: "rejected", at: ago(5), client: null, jobTitle: "x" }], null, NOW) === null);
+
+console.log("one run at a time, every trigger through one start");
+const T = Date.parse("2026-12-02T07:00:00Z");
+ok("a fresh run is left to finish", stillRunning({ reverseMatchStatus: "running", reverseMatchedAt: new Date(T - 60_000).toISOString() }, T));
+ok("a run older than the watchdog limit is not waited for", !stillRunning({ reverseMatchStatus: "running", reverseMatchedAt: new Date(T - RUN_FRESH_MS - 1).toISOString() }, T));
+ok("done or error is not running", !stillRunning({ reverseMatchStatus: "done", reverseMatchedAt: new Date(T).toISOString() }, T) && !stillRunning({ reverseMatchStatus: "error" }, T));
+const jobsSrc = fs.readFileSync(new URL("../convex/jobs/jobs.ts", import.meta.url), "utf8");
+const reqSrc = fs.readFileSync(new URL("../convex/ta/requirements.ts", import.meta.url), "utf8");
+const startSrc = fs.readFileSync(new URL("../convex/matching/startMatch.ts", import.meta.url), "utf8");
+const dbMatchSrc = fs.readFileSync(new URL("../src/lib/dbMatch.ts", import.meta.url), "utf8");
+ok("jobs.ts starts no engine itself (publish + trigger go through startMatch)", !/runAfter\(0, internal\.matching\.agent2\.runReverseMatch/.test(jobsSrc) && (jobsSrc.match(/startMatch\(ctx/g) ?? []).length === 2);
+ok("the backend starts matching after an approved JD's details are read, and when reading fails", (reqSrc.match(/jdStatus === "approved"\) await startMatch/g) ?? []).length === 2);
+ok("the chip search is the default engine, the old one only by setting", /row\?\.value === "old" \? "old" : "chip"/.test(startSrc));
+ok("the old app keeps the three tagged kinds", /TAGGED_NOT_DROPPED = new Set\(\["client_rejected", "offer_out", "recently_placed"\]\)/.test(dbMatchSrc) && (dbMatchSrc.match(/!TAGGED_NOT_DROPPED\.has\(why\)/g) ?? []).length === 2);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
