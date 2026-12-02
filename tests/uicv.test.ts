@@ -21,14 +21,25 @@ ok("withCors adds the header to a response", () => {
   const r = withCors(new Response("x"), "https://new.career141.com");
   assert.equal(r.headers.get("access-control-allow-origin"), "https://new.career141.com");
 });
-ok("CV file runs the old CV route as a PDF", () => {
+ok("CV file shares the old CV route's access, Word -> PDF and headers (lib/cvServe)", () => {
   const s = read("src/app/api/ui/cv/route.ts");
-  assert.ok(s.includes('from "@/app/api/cv/[candidateId]/route"') && s.includes('set("view", "pdf")'));
-  assert.ok(!/cvBytes|mayOpenCv/.test(s), "access stays in the old route");
+  const old = read("src/app/api/cv/[candidateId]/route.ts");
+  assert.ok(s.includes("serveCv(") && old.includes("serveCv("));
+  assert.ok(s.includes("pdf: true"));
+  assert.ok(!/cvBytes\(|mayOpenCv\(|wordToPdf\(/.test(s + old), "access stays in one place");
+  assert.ok(read("src/lib/cvServe.ts").includes("mayOpenCv(user, candidateId, appId)"));
 });
 ok("the CV route asks who is signed in before loading anything", () => {
   const s = read("src/app/api/ui/cv/route.ts");
   assert.ok(s.indexOf("currentUser()") > 0 && s.indexOf("currentUser()") < s.indexOf("primeApplication("));
+});
+ok("a database CV (no application) never waits for the whole desk", () => {
+  const s = read("src/app/api/ui/cv/route.ts");
+  assert.ok(!s.includes("primeStore"));
+});
+ok("the CV route says how long each step took, readable by the new UI", () => {
+  const s = read("src/app/api/ui/cv/route.ts");
+  assert.ok(s.includes('"server-timing"') && s.includes('"timing-allow-origin"'));
 });
 ok("the CV routes load one opening, not every application on the desk", () => {
   for (const f of ["src/app/api/ui/cv/route.ts", "src/app/api/ui/cv-box/route.ts"]) assert.ok(!read(f).includes("allApplications"), f);

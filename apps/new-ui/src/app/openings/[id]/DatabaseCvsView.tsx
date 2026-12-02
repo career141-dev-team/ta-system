@@ -13,7 +13,7 @@ import { CLAIMED, POOL, fitOf, reasonOf, type Person } from "../../database/aura
 import AuraBarGlow from "@/app/AuraBarGlow";
 import Count from "@/app/Count";
 import { BackButton } from "./PipelineBoard";
-import CvPages, { warmPdf } from "./CvPages";
+import CvPages, { warmCancel, warmOnHover } from "./CvPages";
 import WorkdayBlocked from "./WorkdayBlocked";
 import TickBar from "./TickBar";
 import Toast from "./Toast";
@@ -457,8 +457,10 @@ export default function DatabaseCvsView() {
                     setPickedId(p.id);
                     setPanel(true);
                   }}
-                  // The CV is read ahead while the pointer is on its way, so it opens at once.
-                  onPointerEnter={() => p.cv && warmPdf(p.cv)}
+                  // The CV is read ahead once the pointer rests on the row (120 ms, two at a
+                  // time - 2 Dec 2026: every row passed over used to download its whole CV).
+                  onPointerEnter={() => p.cv && warmOnHover(p.cv)}
+                  onPointerLeave={warmCancel}
                   aria-current={on ? "true" : undefined}
                   className={
                     "grid w-full grid-cols-[minmax(0,1.2fr)_minmax(0,0.3fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-[max(1rem,10px)] rounded-md py-4 pl-7 pr-[max(11rem,120px)] text-left transition-colors max-xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] max-xl:[&>:nth-child(2)]:hidden max-xl:[&>:nth-child(4)]:hidden max-md:grid-cols-1 " +
