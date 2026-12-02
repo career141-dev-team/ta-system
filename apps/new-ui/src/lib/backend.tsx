@@ -18,7 +18,7 @@ import { isClerkAPIResponseError } from "@clerk/clerk-react/errors";
 import { ConvexReactClient, useAction, useConvex, useMutation, useQuery } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 import { getFunctionName, makeFunctionReference, type FunctionReference } from "convex/server";
-import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { setSignedIn, type Role } from "@/lib/role";
 import { useBusy } from "@/lib/busy";
 import { getViewed, READS_AS, useViewed, viewingNote } from "@/lib/viewAs";
@@ -46,35 +46,16 @@ const noMutation = async () => undefined;
 // answers does not loop) instead of reading as "loading" for ever, and every read still
 // waiting keeps the tab's loading bar running (src/lib/busy.ts) - one place for every screen.
 const READ_FAILED = { ok: false as const, message: "Could not read this just now. Reload the page to try again." };
-// 2 Dec 2026 (new AURA speed): a view kept alive but hidden (OpeningView keeps every view
-// opened on the visit) held its live reads open, so every write on the desk re-ran them on
-// the backend and redrew them in the browser while nobody looked. Inside <PauseReads when>,
-// a read stops listening and keeps showing its last answer; shown again, it listens again
-// and keeps that answer on screen until the fresh one arrives - no skeleton, no remount.
-const Paused = createContext(false);
-export function PauseReads({ when, children }: { when: boolean; children: ReactNode }) {
-  return <Paused.Provider value={when}>{children}</Paused.Provider>;
-}
 const safeQuery = ((query: Parameters<typeof useQuery>[0], args: Parameters<typeof useQuery>[1]) => {
   let answer: unknown;
   const viewed = useViewed();
-  const paused = useContext(Paused);
-  const held = useRef<{ key: string; answer: unknown } | null>(null);
-  const key = args === "skip" ? "" : `${getFunctionName(query as never)}|${viewed?.id ?? ""}|${JSON.stringify(args)}`;
-  // A paused read still loads once (3 Dec 2026): views drawn in the background are hidden
-  // from birth, so pausing them before any answer left them skeletons until clicked, and
-  // Back's board waited for them in vain. Once it holds an answer, it stops listening.
-  const quiet = paused && held.current?.key === key;
   try {
-    answer = useQuery(query, quiet || args === "skip" ? "skip" : viewed && READS_AS.has(getFunctionName(query as never)) ? { ...(args as object), as: viewed.id } : args);
+    answer = useQuery(query, args !== "skip" && viewed && READS_AS.has(getFunctionName(query as never)) ? { ...(args as object), as: viewed.id } : args);
   } catch (error) {
     console.warn("[door] a read failed:", error instanceof Error ? error.message.split("\n")[0] : error);
     answer = READ_FAILED;
   }
-  if (answer !== undefined && !quiet && args !== "skip") held.current = { key, answer };
-  // Paused, or just back and still waiting: the last answer for these same arguments.
-  if (answer === undefined && args !== "skip" && held.current?.key === key) answer = held.current.answer;
-  useBusy(!paused && args !== "skip" && answer === undefined);
+  useBusy(args !== "skip" && answer === undefined);
   return answer;
 }) as typeof useQuery;
 export const useDoorQuery = (LIVE ? safeQuery : () => undefined) as typeof useQuery;
