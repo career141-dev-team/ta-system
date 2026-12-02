@@ -20,3 +20,4 @@ apps
 # A test that reads the new UI's own code (26 Nov 2026, #125): without apps/ it cannot
 # type-check, and the old app's build stopped on it (29 Nov 2026). Tests run in CI, not here.
 tests/newuixlsx.test.ts
+tests/uimatchcriteria.test.ts
