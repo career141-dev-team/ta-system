@@ -304,8 +304,8 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` against
 - 2026-11-20 `ui/myDay:today` (convex/ui/myDay.ts): the signed-in person's own day in numbers for the AURA pet's Ask box and Today - workday, plan progress, the day's checks (stored checklist), and per position CVs in today, own shortlists today (`by_workday_owner`), own moves to Director today (`lastStageChangedAt`), CVs sent to the Director today/yesterday by accepted emails (revisions not counted). Read only, own data, 30 positions, 100 rows per count.
 
 <!-- skill-meta
-verified-commit: 803acced
-verified-hash: a02f0da625a7afa436a2720e6879ceadd97010cd
+verified-commit: 37f59a37
+verified-hash: 94bf7ff2a21a425ac80f74d243fadb96ba7927bc
 verified-date: 2026-12-02
 sources:
   convex/ta/workdays.ts

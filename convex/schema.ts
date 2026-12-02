@@ -3092,6 +3092,16 @@ export default defineSchema({
     linkKey: v.optional(v.string()), url: v.optional(v.string()), name: v.optional(v.string()),
     title: v.optional(v.string()), company: v.optional(v.string()), phone: v.optional(v.string()),
     comment: v.optional(v.string()), sheet: v.number(), row: v.number(),
+    // Every tab the person is on, and every other filled cell (2 Dec). Optional: lists saved before.
+    tabs: v.optional(v.array(v.string())),
+    extra: v.optional(v.array(v.object({ tab: v.string(), k: v.string(), v: v.string() }))),
+  }).index("by_assignment", ["assignmentId"]),
+
+  /** A tab of an old list ("L1"), with what is written above its table. Its own table
+   *  so that reading the lists stays small. */
+  pastTabs: defineTable({
+    assignmentId: v.id("pastAssignments"),
+    sheet: v.number(), name: v.string(), top: v.array(v.string()),
   }).index("by_assignment", ["assignmentId"]),
 
   /** Calls made to find a contact number for somebody being headhunted. */
