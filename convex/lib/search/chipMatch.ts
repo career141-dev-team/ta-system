@@ -71,3 +71,36 @@ export function chipMatchRows(hits: ChipHitIn[], exclude: Set<string> = new Set(
   }
   return out;
 }
+
+/** The desk's six months (lib/dbMatch SIX_MONTHS): how far back a rejection or a placement counts. */
+export const DESK_WINDOW_MS = 182 * 86_400_000;
+
+/** One of the person's applications, as the desk's rules read it. */
+export interface DeskApp {
+  stage: string;
+  /** When the stage last changed. */
+  at: number;
+  /** The client of that opening (its id, else its name), and its title. */
+  client: string | null;
+  jobTitle: string;
+}
+
+const dayOf = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Colombo" });
+
+/**
+ * The warning a TA should read before putting this person forward, or null.
+ * The owner's rule (2 Dec 2026): these people are KEPT on the list, tagged -
+ * the old desk rules (lib/dbMatch failsHardRules) took them off unseen.
+ * In the order that matters most: an offer out, this client turned them down,
+ * placed recently.
+ */
+export function deskFlag(apps: DeskApp[], client: string | null, now = Date.now()): string | null {
+  const recent = (a: DeskApp) => now - a.at < DESK_WINDOW_MS;
+  const offer = apps.find((a) => a.stage === "offer");
+  if (offer) return `Offer out on ${offer.jobTitle}`;
+  const turnedDown = client ? apps.find((a) => a.stage === "rejected" && a.client === client && recent(a)) : undefined;
+  if (turnedDown) return `Rejected by this client on ${dayOf(turnedDown.at)}`;
+  const placed = apps.find((a) => a.stage === "placed" && recent(a));
+  if (placed) return `Placed on ${placed.jobTitle} on ${dayOf(placed.at)}`;
+  return null;
+}

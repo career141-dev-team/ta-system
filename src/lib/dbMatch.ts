@@ -44,6 +44,9 @@ const RULES_FLOOR = FIT_BANDS.worth;
 const CLOSE_IN_MEANING = 0.75;
 const MEANING_FLOOR = 50;
 const SIX_MONTHS = 182 * 86_400_000;
+/** The desk's rules that tag a database match rather than remove it (owner, 2 Dec 2026). */
+const TAGGED_NOT_DROPPED = new Set(["client_rejected", "offer_out", "recently_placed"]);
+const FLAG_WORDS: Record<string, string> = { client_rejected: "rejected by this client in the last six months", offer_out: "an offer is out", recently_placed: "placed in the last six months" };
 /**
  * How many people the model scores beyond the room on the list, and the most
  * it is ever sent at once — every person costs output on the Claude
@@ -136,7 +139,9 @@ async function matchViaEngine(
   const backend = await import("@/data/convex/backend");
   const { primeStore } = await import("@/data/prime");
 
-  const run = await backend.runReverseMatch({ id: null }, o.id);
+  // The chip search answers in up to a minute plus its own reading; 150 s so a
+  // normal run is not mistaken for a dead one (2 Dec 2026).
+  const run = await backend.runReverseMatch({ id: null }, o.id, { timeoutMs: 150_000 });
   if (!run.ok) return null;
 
   const onOpening = new Set([...repo.applications(o.id).map((a) => a.candidateId), ...linkedCandidates(o.id)]);
@@ -152,7 +157,10 @@ async function matchViaEngine(
     const c = repo.candidate(r.cvId);
     if (!c) continue;
     const why = failsHardRules(c, { ...o, localOnly: req.localOnly }, req.minYears, now);
-    if (why) failed[why] = (failed[why] ?? 0) + 1;
+    // Owner, 2 Dec 2026: people this client turned down, with an offer out or
+    // placed lately are KEPT and tagged (the backend writes the tag), so the TA
+    // decides - they used to leave the list unseen.
+    if (why && !TAGGED_NOT_DROPPED.has(why)) failed[why] = (failed[why] ?? 0) + 1;
     else kept.push({ row: r, candidate: c });
   }
   kept.sort((a, b) => b.row.overallScore - a.row.overallScore);
@@ -186,7 +194,7 @@ async function matchViaEngine(
       const verdict = judged?.results.get(k.candidate.id);
       const res = repo.addCandidateToOpening(k.candidate.id, o.id, by, null, {
         kind: "auto_match",
-        note: `Matched from the database — fit ${verdict?.score ?? k.row.overallScore}. ${verdict?.reason ?? k.row.reason ?? ""}`.trim(),
+        note: `${k.row.deskFlag ? `Warning: ${k.row.deskFlag}. ` : ""}Matched from the database — fit ${verdict?.score ?? k.row.overallScore}. ${verdict?.reason ?? k.row.reason ?? ""}`.trim(),
         reason: verdict?.reason ?? k.row.reason ?? "",
         score: verdict?.score,
       });
@@ -321,17 +329,18 @@ export async function findDatabaseMatches(
 
   // 2. Hard rules.
   const failed: Record<string, number> = {};
-  const kept: { candidate: Candidate; similarity: number }[] = [];
+  const kept: { candidate: Candidate; similarity: number; flag: string | null }[] = [];
   for (const n of near) {
     const c = repo.candidate(n.id);
     if (!c) continue;
     const why = failsHardRules(c, { ...o, localOnly: req.localOnly }, req.minYears, now);
-    if (why) failed[why] = (failed[why] ?? 0) + 1;
-    else kept.push({ candidate: c, similarity: n.similarity });
+    if (why && !TAGGED_NOT_DROPPED.has(why)) failed[why] = (failed[why] ?? 0) + 1;
+    else kept.push({ candidate: c, similarity: n.similarity, flag: why ? FLAG_WORDS[why] : null });
   }
 
   // 3. Rules score — the same assessment every page shows (./assessment).
   const sim = new Map(kept.map((k) => [k.candidate.id, k.similarity]));
+  const flagOf = new Map(kept.map((k) => [k.candidate.id, k.flag]));
   const assessed = assess(o.id, kept.map((k) => k.candidate), req);
   if (!assessed.ok) return { ok: false, reason: assessed.reason };
   const allScored = kept.map((k) => ({ candidate: k.candidate, score: assessed.scores.get(k.candidate.id)! })).sort((a, b) => b.score.overall - a.score.overall);
@@ -360,7 +369,7 @@ export async function findDatabaseMatches(
     ].filter(Boolean);
     const res = repo.addCandidateToOpening(r.candidate.id, o.id, by, null, {
       kind: "auto_match",
-      note: `Matched from the database ${trigger === "nightly" ? "overnight" : trigger === "jd_approved" ? "when the JD was approved" : "on request"} — ${bits.join(", ")}`,
+      note: `${flagOf.get(r.candidate.id) ? `Warning: ${flagOf.get(r.candidate.id)}. ` : ""}Matched from the database ${trigger === "nightly" ? "overnight" : trigger === "jd_approved" ? "when the JD was approved" : "on request"} — ${bits.join(", ")}`,
     });
     if (res.ok) added++;
   }
