@@ -3,6 +3,7 @@
 import OpenAI from "openai";
 import type { ActionCtx } from "../_generated/server";
 import { isCompleteJson, hasCvDetailsJson } from "./jsonAnswer";
+import { haikuUsd, makeLedger } from "./aiSpend";
 
 
 export type TaskType = 
@@ -92,10 +93,31 @@ export function getModelForTask(_taskType: TaskType | string): string {
  *  - the model is always Claude Haiku 5.5 unless a caller names a claude- model.
  * Pass `cache_control: {type:"ephemeral"}` to cache a large repeated prefix.
  */
+// The $5 a day (1 Dec 2026, convex/lib/aiSpend.ts): this backend's actions reach the stored
+// total through its own POST /ai-spend, since getAnthropicClient has no ctx.
+const ledger = makeLedger(async (usd, feature) => {
+  const base = (process.env.CONVEX_SITE_URL ?? "").trim().replace(/\/+$/, "");
+  const secret = (process.env.C141_CLAUDE_BRIDGE_SECRET ?? "").trim();
+  if (!base || secret.length < 16) return null;
+  const res = await fetch(`${base}/ai-spend`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-c141-secret": secret },
+    body: JSON.stringify({ usd, feature }),
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!res.ok) return null;
+  const json = (await res.json()) as { total?: unknown };
+  return typeof json.total === "number" ? json.total : null;
+});
+
 export function getAnthropicClient(timeoutMs = 30000): OpenAI {
   const create = async (params: any) => {
     const key = (process.env.ANTHROPIC_API_KEY ?? "").trim();
     if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
+    // Over today's $5 (or the total cannot be read): throw, so getAuraClient answers with DeepSeek.
+    // CONVEX_SITE_URL is always set inside a deployment; without it (the test runner) there is no store to count in.
+    const counted = !!(process.env.CONVEX_SITE_URL ?? "").trim();
+    if (counted && !(await ledger.allowed())) throw new Error("Anthropic: today's $5 API cap is reached");
     // Haiku 5.5 and nothing else (owner's rule, Nov 2026): the caller's model name is ignored.
     const model = ANTHROPIC_MODEL;
     const wantsJson = params.response_format?.type === "json_object";
@@ -135,6 +157,7 @@ export function getAnthropicClient(timeoutMs = 30000): OpenAI {
       throw err;
     }
     const data: any = await res.json();
+    if (counted) await ledger.add(haikuUsd(data.usage), "backend");
     let text = (data.content ?? []).filter((b: any) => b?.type === "text").map((b: any) => b.text ?? "").join("").trim();
     if (wantsJson) text = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
     const u = data.usage ?? {};

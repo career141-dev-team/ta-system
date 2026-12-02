@@ -3844,6 +3844,13 @@ export default defineSchema({
     error: v.optional(v.string()),
   }).index("by_day", ["day"]),
 
+  // Anthropic API spend per Colombo day (1 Dec 2026): the $5 a day cap (convex/aiSpend.ts).
+  apiSpend: defineTable({
+    day: v.string(),
+    usd: v.number(),
+    calls: v.number(),
+  }).index("by_day", ["day"]),
+
   // LinkedIn Search (26 Nov): the engine's memory (convex/linkedinSearch/db.ts).
   // `data` holds the engine's own object as JSON; the columns are what is looked up.
   liProfiles: defineTable({

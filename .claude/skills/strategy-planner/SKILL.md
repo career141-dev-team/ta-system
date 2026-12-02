@@ -204,6 +204,7 @@ Pre-merge checklist: tests above pass; both tsc runs clean; any new action calls
 Repo hard rules in play: never touch the live backend from a laptop (`convex run`, `deploy`, `import`, `env set` against api.career141.com); work on `<person>/<topic>` branches via pull request; data changes are `dryRun` internal functions run by the pipeline; outbound to candidates must use `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts` (strategies send nothing to candidates, only in-app bells to staff); never set `OUTREACH_LIVE`.
 
 ## History
+- 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 - 2026-11-20 (D11 item 5) The new UI's Strategy plan chat: what its word matching cannot place goes to `ui/homeAsk:plan` (convex/ui/homeAsk.ts, Haiku). It reads strategies, TAs and a day, only from the list and team the page sends (cleanPlan in homeAskRules.ts). It saves nothing; the lead still presses Send. The same file's `ui/homeAsk:home` answers the lead/Director/Ops home questions the rules do not know, from the desk read again as the person asking. aiRuns "strategy" / "home", $5 a day.
 - 2026-11-20 (D10a) The new UI's Strategy Planner reads and saves through `src/app/api/ui/strategy` on this server: GET (strategy.assign first) = plannerJobs, the strategy list, every row on those jobs (isTicked, notApplicable, doneBy with strategyAcceptanceStatus pending, assignedAt, doneAt, note, proof count, submittedAt/By) and each active TA's strategies this Colombo week (`weekLoad`); POST `{ do }` = line (updateStrategyLine, fields selected/assignedAt/doneAt/note only), addTa (addStrategyDoneBy), removeTa (removeStrategyDoneBy), na (setStrategyNotApplicable), saveStrategy, active (setStrategyActive) (`src/lib/uiStrategy.ts`, fields read by readUiBody). No rule moved.
 - 10 Nov 2026 (desk-load-shape PR): the app's whole-table list in src/data/prime.ts is now two arrays, FAST_TABLES (30 s, includes strategies and strategyAssignments because convex/ta/strategies.ts writes them) and SLOW_TABLES (5 min, heavy text tables); tests/strategy.test.ts reads both.
@@ -220,9 +221,9 @@ Repo hard rules in play: never touch the live backend from a laptop (`convex run
 - 2026-10-20 `f4c1218` (HDBinath, PR #225) Notification chime: Web Audio bell and tab-title flash in `NotificationBell`, AudioContext unlock on interaction, bell polling every 10/20 s, `/api/notifications` and `listForUser` href for `strategy_assigned`, 30 s debounce wording in `bellDue`; `tests/notificationSound.test.ts`.
 
 <!-- skill-meta
-verified-commit: d078fcb
-verified-hash: 7e780d846370e2f87cceee2b4459ec18ccbc1048
-verified-date: 2026-10-27
+verified-commit: 0419cf66
+verified-hash: 858e84a222ebd127433cac78bb3910f2fabf1d2f
+verified-date: 2026-12-01
 sources:
   convex/ta/strategies.ts
   convex/ta/notifications.ts

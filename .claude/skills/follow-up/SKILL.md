@@ -341,11 +341,12 @@ Repo hard rules that apply: never run `convex deploy|run|import|env set` against
 - 2026-11-10 Marketing cutoff (owner): before sending `career141_application_connect`, `sendMetaTemplate` asks Meta (`GET {wabaId}/message_templates?name=...`, wabaId from `wabaForPhone`, else `META_WABA_ID`, else the main account) and `applicationTemplateHold` holds the send unless it is APPROVED + UTILITY (also when Meta cannot be asked): logged failed, `retryTemplateTomorrow`, admins belled once a day (`tellAdminsTemplateHeld`, appSettings key `application_template_held`). The Marketing fallback for applicants is removed: an applicant never gets `career141_initial_outreach`.
 - 2026-11-10 Two main templates for everyone (owner): the first WhatsApp to ANY candidate, applied or headhunted, is `career141_application_connect`; the reminder is `career141_followup_reminder`. `career141_initial_outreach` (Marketing) is sent to nobody. `REQUIRED_TEMPLATES` (Check with Meta / Ready) is now those two. The Settings demo's first button sends the application template (third button removed).
 - 2026-11-10 The Marketing cutoff covers the reminder too: `career141_followup_reminder` is checked with Meta before each send the same way (`applicationTemplateHold(found, name)`); a re-labelled or missing reminder is held, retried tomorrow, admins belled "Automatic WhatsApp to candidates stopped".
+- 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 
 <!-- skill-meta
-verified-commit: dc21f6e6
-verified-hash: a9be506ae4dcb7a679001c6328d52bdb1792e37d
-verified-date: 2026-11-13
+verified-commit: 0419cf66
+verified-hash: 8495a2fbaba33999c834706233e4f9e62f1f2ca1
+verified-date: 2026-12-01
 sources:
   convex/lib/jdFacts.ts
   tests/jdfacts.test.ts

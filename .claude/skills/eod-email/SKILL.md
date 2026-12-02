@@ -302,11 +302,12 @@ Short hashes from `git log`; dates are commit dates.
 - 2026-11-19 - the email is also built in the backend for the new UI: `convex/lib/eodCompose.ts` (`eligibleApplications` = THE roster rule, now called by `ta/dailyEmails:begin` too, so screen and send cannot drift; `shortlistRows`, `effortRow`, `defaultRecipients`, `defaultSubject`) and `ta/dailyEmails:compose` (read by `ui/email:compose`). `shortlistRowFor` and `subjectLine` moved to `src/lib/eod-format.ts`, `effortBucket` to `src/lib/cvSource.ts`; `src/lib/eod.ts` re-exports all three, so the old app is unchanged. Not yet in the backend build: the referee-calls block (still Next-only).
 
 - 2026-11-19 - the new UI sends a Midday WITHOUT CV attachments through `convex/ui/emailSend.ts` `sendMidday`: `prepareMidday` builds the email on the server (compose + the TA's table-1 cell edits via `withEdits`, `recipients` = eodRecipients with the TA's removed/added addresses, `checkResearchSubmission` with scoopsOnly from the records, `eodEmailHtml`), `middayDraft` reuses today's open draft or creates one, then the same `begin` and `eodMail:send` as the old app. The browser never gives HTML, sender, To/Cc lists or rows. Not yet: a Midday with CVs, the EOD, saving cell edits back to the candidate.
+- 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 
 <!-- skill-meta
-verified-commit: 0959134
-verified-hash: b18d13b40e0562ddc4ecbe86d1cec2722b0b5867
-verified-date: 2026-11-22
+verified-commit: 0419cf66
+verified-hash: 563735f7549643c9ab6adc840cd791d1a5a1b7f8
+verified-date: 2026-12-01
 sources:
   src/app/openings/[id]/eod/page.tsx
   src/app/openings/[id]/midday/page.tsx

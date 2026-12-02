@@ -214,11 +214,12 @@ Repo hard rules that apply: never touch the live backend or VPS from a laptop (n
 - 2026-09-24 `ec13351` OpenAI Realtime `gpt-realtime-2.1-mini`, Deepgram dropped. `315c45b` server VAD instead of semantic (the wait was the pause), reply timing logged. `9657918` ask "good time", describe role, then questions. `4b7a1c9` fixed opening that says "AI" (a test call invented its own opening, named the client, took "good time" as the go-ahead for salary). `f30bb47` local Silero VAD to stop half-sentences; `d4b4b04` back to server VAD with interruptions off (Silero was slow on raw audio).
 - 2026-10-02 `1306b28` `voice.practice` capability, TA seats lose the practice line. `3e7f73c` real voice calls also need `OUTREACH_LIVE=true`. `e5d6225` backend closed: public functions internal, ElevenLabs webhooks signed, `/api/twilio-callback` and `/api/r2-file` removed. `ba3902f` candidates can talk over Aura again (`AURA_INTERRUPTIONS`, speed 0.92, wait 600 ms, threshold 0.6, acknowledgements).
 - 2026-10-05 `cd3cd8d` desk works on phone/tablet (mobile "Voice" tab). 2026-10-20 `c0a68c7` friendly error recovery touched the call panels.
+- 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 
 <!-- skill-meta
-verified-commit: cfe63488
-verified-hash: 417f9c839915c5e768b2addad6ccc5d0e9c400cf
-verified-date: 2026-10-30
+verified-commit: 0419cf66
+verified-hash: 7e8036b3e0c5cc1643f422c2b4f213a3c9883240
+verified-date: 2026-12-01
 sources:
   voice-agent/src/index.ts
   voice-agent/src/prompt.ts

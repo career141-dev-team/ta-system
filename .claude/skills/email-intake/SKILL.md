@@ -281,6 +281,7 @@ Pre-merge checklist: pure logic has a test; any new flag is documented and defau
 Repo rules that apply: never run `convex deploy/run/import/env set` against live; work on a branch and merge by PR; outbound only through `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`; data changes are migrations with `dryRun` run by the pipeline. Tell the owner, and do not decide, anything that changes what users see (Settings copy, alerts, which stage a mail moves a person to) or what is sent to candidates (reply handling, follow-up hand-off, test-mode recipients).
 
 ## History
+- 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 - 10 Nov 2026 (desk-load-shape PR): `cvFileNamesFor` (convex/lib/cvUploadLookup.ts) looks its 50 ids up together with Promise.all instead of one after another (it ran 1-2.6 s per call on the live log); `candidatesByIds` takes `{ cvNamesFor }` so the alert badge's follow-up set skips the lookup. Nothing about mail intake changed.
 - 9 Nov 2026 (desk-warm-cache PR): the in-memory working set is kept warm in the background - `primeStore` resolves at once when the rows a page needs are held and younger than 30 s, waits only when they were never loaded or a direct backend write marked them stale, and a reload is never discarded (this process's own saves are laid over what was fetched, `src/data/warm.ts`). `pipelineEvents` is read per opening (`ta/tables:eventsFor`; `repo.events`/`openingEvents` throw a loud error for an unprimed opening). Every application is read in parallel creation-time ranges (`ta/applications:listRange`). A save copies and diffs only the tables it touched. The HH/Scoop status poll calls `invalidateOpening(openingId)`, not `resetStore()`. Tests: `tests/warmcache.test.ts`, `tests/primewrites.test.ts`.
 - 23 Nov 2026 (load-reduction): a backend write to ONE opening - a stage move (`pipelineWrites`), a follow-up (`followUpWrites`), a CV upload, claim/add/shortlist and the other `afterBackendWrite` actions - calls `staleOpening(openingId, candidateIds?)` (`src/data/primeState.ts`), not `resetStore()`: the small tables and that opening are re-read, pages holding every application re-read only the dirty openings (`state.dirtyOpenings`), and candidates are kept unless named. JD writes, opening create/delete/restore and Bin still call `resetStore()`. The root layout's alert/feedback badges stream behind Suspense. Tests: `tests/primewrites.test.ts`.
@@ -303,9 +304,9 @@ Repo rules that apply: never run `convex deploy/run/import/env set` against live
 - 2026-10-29 Graph webhook: one scheduled read per mailbox (`scheduleWebhookPoll`, 20 s), not one per message.
 
 <!-- skill-meta
-verified-commit: ebd1f4d0
-verified-hash: 3d0dac6ca43a83d11564c6f93e4f1dc5b86a2098
-verified-date: 2026-11-02
+verified-commit: 0419cf66
+verified-hash: 532595cf387deb3c66d3a78137a2c5bd4e17c072
+verified-date: 2026-12-01
 sources:
   convex/mailIntake/**
   convex/communications/emailAgent.ts

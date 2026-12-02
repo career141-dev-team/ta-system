@@ -1,9 +1,10 @@
 /**
  * The Anthropic API web search (src/lib/apiSearch). The rule under test: an
  * address is kept only when the API's web_search tool returned it, and the
- * day's cap stops searches past it.
+ * $5 a day stops calls past it.
  */
-import { parseApiSearch, takeSearch } from "@/lib/apiSearch";
+import { parseApiSearch } from "@/lib/apiSearch";
+import { dayCapUsd, haikuUsd, makeLedger } from "../convex/lib/aiSpend";
 
 let pass = 0, fail = 0;
 const eq = (l: string, got: unknown, want: unknown) => {
@@ -74,14 +75,27 @@ console.log("\nAPI search: refusals and empties");
   eq("an empty search is not an error", [empty.hits.length, empty.error], [0, undefined]);
 }
 
-console.log("\nAPI search: the day's cap");
+console.log("\nThe $5 a day on the Anthropic API (convex/lib/aiSpend.ts)");
 {
-  process.env.C141_API_SEARCH_DAILY = "2";
-  const t = Date.UTC(2026, 10, 24, 12);
-  eq("two allowed, the third refused", [takeSearch(t), takeSearch(t), takeSearch(t)], [true, true, false]);
-  eq("a new Colombo day starts again", takeSearch(t + 24 * 3_600_000), true);
-  process.env.C141_API_SEARCH_DAILY = "0";
-  eq("a cap of 0 stops every search", takeSearch(t + 48 * 3_600_000), false);
+  eq("a search: tokens plus one cent", Math.round(haikuUsd({ input_tokens: 10_000, output_tokens: 2_000, server_tool_use: { web_search_requests: 1 } }) * 1e6), 12_000);
+  eq("no usage costs nothing", haikuUsd(undefined), 0);
+  process.env.C141_AI_DAILY_USD = "9";
+  eq("the cap cannot be raised", dayCapUsd(), 5);
+  process.env.C141_AI_DAILY_USD = "2";
+  eq("it can be lowered", dayCapUsd(), 2);
+  delete process.env.C141_AI_DAILY_USD;
+
+  let stored = 4.99;
+  const sent: string[] = [];
+  const ledger = makeLedger(async (usd, feature) => { stored += usd; sent.push(feature); return stored; });
+  const t = Date.UTC(2026, 11, 1, 6);
+  eq("under $5: allowed", await ledger.allowed(t), true);
+  await ledger.add(0.02, "research");
+  eq("over $5: refused, without asking again", [await ledger.allowed(t + 1000), sent.length], [false, 2]);
+  stored = 0;
+  eq("a new Colombo day reads the store again", await ledger.allowed(t + 24 * 3_600_000), true);
+  const down = makeLedger(async () => null);
+  eq("a total that cannot be read is closed", await down.allowed(t), false);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
