@@ -93,6 +93,9 @@ export const summary = query({
           salaryMin: pick("salaryMin"),
           salaryMax: pick("salaryMax"),
           salaryCurrency: pick("salaryCurrency"),
+          // Until the JD is read, level and years are the creation placeholders.
+          status: pick("requirementsStatus"),
+          locked: pick("requirementsLockedFields") ?? [],
         },
         team: row.assignments.map((a) => ({ id: a.userId, name: team[a.userId] ?? null, role: a.role, workingStage: a.workingStage ?? null })),
         posts: row.posts.map((p) => ({ id: p.id, title: p.title, status: p.status, channel: p.channel ?? null, recruiterId: p.assignedTaId })),
@@ -330,6 +333,42 @@ export const setConfidential = mutation({
       return refused(inWords(error, "Could not change it. Try again."));
     }
     return { ok: true, message: args.on ? "Marked confidential - the client is not named to candidates." : "No longer confidential." };
+  },
+});
+
+/**
+ * "What we match candidates on", edited by hand (1 Dec 2026, meeting 4.1). The same
+ * write as the old Job details panel - ta/requirements:save, which holds who may,
+ * checks the values and locks each field sent against a later JD reading. Only the
+ * fields that changed are sent. An approved JD is then matched again.
+ */
+export const saveRequirements = mutation({
+  args: {
+    openingId: v.string(),
+    requiredSkills: v.optional(v.array(v.string())),
+    niceToHaveSkills: v.optional(v.array(v.string())),
+    seniorityLevel: v.optional(v.string()),
+    experienceMinYears: v.optional(v.number()),
+    experienceMaxYears: v.optional(v.union(v.number(), v.null())),
+    salaryMin: v.optional(v.union(v.number(), v.null())),
+    salaryMax: v.optional(v.union(v.number(), v.null())),
+    salaryCurrency: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<Done> => {
+    const open = await openFor(ctx, args.openingId);
+    if (!open.ok) return open;
+    try {
+      await ctx.runMutation(internal.ta.requirements.save, { ...args, actorId: open.user._id });
+    } catch (error) {
+      return refused(inWords(error, "Could not save the criteria. Try again."));
+    }
+    if (open.job.jdStatus !== "approved" || open.job.reverseMatchStatus === "running") return { ok: true, message: "Saved. Matching uses these from its next run." };
+    try {
+      await ctx.runMutation(internal.jobs.jobs.triggerReverseMatch, { jobId: open.jobId });
+    } catch {
+      return { ok: true, message: "Saved. Matching could not start - run it again from Database CVs." };
+    }
+    return { ok: true, message: "Saved. Matching is running against them." };
   },
 });
 
