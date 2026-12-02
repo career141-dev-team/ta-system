@@ -49,6 +49,7 @@ on:
 permissions:
   contents: read
   packages: write
+  actions: read
 
 concurrency:
   group: pipeline-production
@@ -64,6 +65,7 @@ jobs:
       new_ui: ${{ steps.parts.outputs.new_ui }}
       chip_search: ${{ steps.parts.outputs.chip_search }}
       rest: ${{ steps.parts.outputs.rest }}
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       - name: Production enabled
         if: ${{ vars.PRODUCTION_ENABLED != 'true' }}
@@ -90,6 +92,25 @@ jobs:
             exit 1
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # A manual run (a function such as a refill or a dry run) on a commit that
+      # already went through a successful production run skips the tests: that
+      # run tested this exact commit, and nothing changed since. 2 Dec 2026: a
+      # 1-second dry run took ~15 minutes, 3.5 of them re-running the tests.
+      # A push (a real release) always tests.
+      - name: Already tested on this commit?
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.check.outputs.sha }}
+        run: |
+          tested=false
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-production.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq '.total_count' 2>/dev/null || echo 0)
+            [ "${n:-0}" -gt 0 ] && tested=true
+          fi
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+          echo "This commit already passed a production run (tests skipped): $tested"
 
       # One repo, two UIs (24 Nov 2026): a release deploys only the parts it
       # changes. apps/new-ui/** is the new UI (its own static site and routes);
@@ -150,6 +171,7 @@ jobs:
   ci:
     name: CI
     needs: gate
+    if: ${{ needs.gate.outputs.tested != 'true' }}
     uses: ./.github/workflows/ci.yml
     with:
       build: false
@@ -158,7 +180,7 @@ jobs:
   deploy:
     name: Production
     needs: [gate, ci]
-    if: ${{ needs.gate.outputs.rest == 'true' }}
+    if: ${{ always() && needs.gate.outputs.rest == 'true' && needs.gate.result == 'success' && (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && needs.gate.outputs.tested == 'true')) }}
     uses: ./.github/workflows/deploy.yml
     secrets: inherit
     with:
@@ -189,7 +211,7 @@ jobs:
   new-ui:
     name: New UI
     needs: [gate, ci, deploy]
-    if: ${{ always() && needs.gate.outputs.new_ui == 'true' && needs.gate.result == 'success' && needs.ci.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') }}
+    if: ${{ always() && needs.gate.outputs.new_ui == 'true' && needs.gate.result == 'success' && (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && needs.gate.outputs.tested == 'true')) && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -287,7 +309,7 @@ jobs:
   chip-search:
     name: Chip Search
     needs: [gate, ci]
-    if: ${{ always() && needs.gate.outputs.chip_search == 'true' && needs.gate.result == 'success' && needs.ci.result == 'success' }}
+    if: ${{ always() && needs.gate.outputs.chip_search == 'true' && needs.gate.result == 'success' && (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && needs.gate.outputs.tested == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
