@@ -887,6 +887,10 @@ export default defineSchema({
     storageId: v.optional(v.id("_storage")),
     s3Key: v.optional(v.string()), // Added for Cloudflare R2
     storageProvider: v.optional(v.string()), // 'convex' | 'r2'
+    // A Word CV as a PDF in R2, made once on its first view (2 Dec 2026, new AURA speed),
+    // and the file it was made from (s3Key or storageId) - a different file means it is old.
+    pdfKey: v.optional(v.string()),
+    pdfFrom: v.optional(v.string()),
     fileName: v.string(),
     fileSize: v.float64(),
     fileType: v.string(),

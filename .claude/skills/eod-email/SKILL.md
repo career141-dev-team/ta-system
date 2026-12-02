@@ -305,10 +305,11 @@ Short hashes from `git log`; dates are commit dates.
 
 - 2026-11-19 - the new UI sends a Midday WITHOUT CV attachments through `convex/ui/emailSend.ts` `sendMidday`: `prepareMidday` builds the email on the server (compose + the TA's table-1 cell edits via `withEdits`, `recipients` = eodRecipients with the TA's removed/added addresses, `checkResearchSubmission` with scoopsOnly from the records, `eodEmailHtml`), `middayDraft` reuses today's open draft or creates one, then the same `begin` and `eodMail:send` as the old app. The browser never gives HTML, sender, To/Cc lists or rows. Not yet: a Midday with CVs, the EOD, saving cell edits back to the candidate.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
+- 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: 803acced
-verified-hash: a4dd55eaa1af23e8c5d730b5e39f9b8ff76f8cb4
+verified-commit: bc52b219
+verified-hash: 14f91e80ebcc64b11da83f196dc01c9adacd23a2
 verified-date: 2026-12-02
 sources:
   src/app/openings/[id]/eod/page.tsx

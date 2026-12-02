@@ -304,10 +304,11 @@ Repo rules that apply: never run `convex deploy/run/import/env set` against live
 - 2026-10-26 `5ed2893`, `f7aaab4`, `2b9c52f`, `5bd92af` `setCvs.ts`: CVs a TA put forward by email are filed onto their opening.
 - 2026-10-29 Graph webhook: one scheduled read per mailbox (`scheduleWebhookPoll`, 20 s), not one per message.
 - 2026-12-02 `src/data/convex/backend.ts` `cvLink`: an R2 CV link is signed on the app server first (`signR2Here`, when its R2 keys are set); the `storage/r2:generateDownloadUrl` action is the fallback. Mail intake reads are unchanged.
+- 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: e43dc165
-verified-hash: 53ec8e3817cf3ce8eb681d05f32ae2d4a6d6a3d6
+verified-commit: bc52b219
+verified-hash: 700d4c48ece9617bb7d6950eea3b2fc956119c70
 verified-date: 2026-12-02
 sources:
   convex/mailIntake/**

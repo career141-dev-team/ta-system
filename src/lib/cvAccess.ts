@@ -5,6 +5,7 @@ import { allows, can } from "@/lib/auth";
 import { seatFor, visibleToSeat } from "@/lib/visibility";
 import * as backend from "@/data/convex/backend";
 import { internalUploadUrl } from "@/lib/convexServer";
+import { isWordFile } from "@/lib/wordToPdf";
 
 /**
  * Who may open a candidate's CV — one test for every route that hands one out
@@ -51,17 +52,38 @@ export type CvBytes =
 /**
  * A candidate's PDF CV passed on as it arrives, for viewing (2 Dec 2026, new AURA
  * speed): `cvBytes` waits for the whole file before the first byte goes out, so a
- * CV took the storage read plus the send, one after the other. Null when it is not
- * a plain PDF (Word is converted first, so it needs the whole file) or the first
+ * CV took the storage read plus the send, one after the other. A Word CV streams the
+ * PDF made once from it (backend.cvPdfInfo). Null when there is none yet or the first
  * try fails - the caller then takes the `cvBytes` path, with its retry and words.
  */
-export async function cvStream(candidateId: string): Promise<{ body: ReadableStream<Uint8Array>; fileName: string | null; length: string | null } | null> {
+export async function cvPdfLink(candidateId: string): Promise<{ url: string; fileName: string | null } | null> {
   const link = await backend.cvLink({ id: null }, candidateId, false);
-  if (!link.ok || !/\.pdf$/i.test(link.fileName ?? "")) return null;
+  if (!link.ok) return null;
+  if (/\.pdf$/i.test(link.fileName ?? "")) return { url: link.url, fileName: link.fileName };
+  // A Word CV whose PDF was made once and kept (backend.cvPdfInfo, 2 Dec 2026).
+  const stored = isWordFile(link.fileName) ? (await backend.cvPdfInfo(candidateId)).link : null;
+  return stored ? { url: stored, fileName: (link.fileName ?? "cv").replace(/\.[a-z]+$/i, ".pdf") } : null;
+}
+
+/**
+ * The signed storage link itself, for the browser to read straight from R2 (3 Dec 2026,
+ * measured live: a 1.77 MB CV took 6.5 s through this server at ~270 KB/s; R2 answers
+ * from Cloudflare's own network). Null when there is none or it is an address only this
+ * server can reach; the new UI then reads the streamed route as before.
+ */
+export async function cvDirectLink(candidateId: string): Promise<string | null> {
+  const at = await cvPdfLink(candidateId);
+  return at && internalUploadUrl(at.url) === at.url && /^https:\/\//.test(at.url) ? at.url : null;
+}
+
+export async function cvStream(candidateId: string): Promise<{ body: ReadableStream<Uint8Array>; fileName: string | null; length: string | null } | null> {
+  const at = await cvPdfLink(candidateId);
+  if (!at) return null;
+  const { url, fileName } = at;
   try {
-    const res = await fetch(internalUploadUrl(link.url), { signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(internalUploadUrl(url), { signal: AbortSignal.timeout(20_000) });
     if (!res.ok || !res.body) return null;
-    return { body: res.body, fileName: link.fileName, length: res.headers.get("content-length") };
+    return { body: res.body, fileName, length: res.headers.get("content-length") };
   } catch {
     return null;
   }

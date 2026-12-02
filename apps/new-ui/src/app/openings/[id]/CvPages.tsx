@@ -35,6 +35,7 @@ function letGoOld() {
   }
 }
 
+let direct = true;
 function openPdf(src: string) {
   let p = docs.get(src);
   if (p) {
@@ -43,9 +44,23 @@ function openPdf(src: string) {
     docs.set(src, p);
   } else {
     // An old-server CV (D6) goes with the person's session; one plain GET, no ranges.
-    p = Promise.all([pdfjs(), cvHeaders(src)]).then(([m, httpHeaders]) =>
-      m.getDocument({ url: src, httpHeaders, disableRange: true, disableStream: true }).promise,
-    );
+    p = Promise.all([pdfjs(), cvHeaders(src)]).then(async ([m, httpHeaders]) => {
+      // Straight from storage first (3 Dec 2026, measured live: a 1.77 MB CV took 6.5 s
+      // through the old server, ~270 KB/s). R2 answers from Cloudflare's network and
+      // serves ranges, so pdf.js reads only what page 1 needs. If storage refuses this
+      // page (its CORS rule not set) the streamed route below is used, and not tried again.
+      const headers = httpHeaders as Record<string, string>;
+      if (direct && headers.Authorization) {
+        try {
+          const res = await fetch(`${src}&link=1`, { headers });
+          const url = res.ok ? ((await res.json()) as { url?: string | null }).url : null;
+          if (url) return await m.getDocument({ url, disableAutoFetch: true }).promise;
+        } catch {
+          direct = false;
+        }
+      }
+      return m.getDocument({ url: src, httpHeaders, disableRange: true, disableStream: true }).promise;
+    });
     docs.set(src, p);
     p.catch(() => docs.delete(src));
     letGoOld();
