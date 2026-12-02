@@ -53,7 +53,7 @@ type Mode = "people" | "referees";
 
 type Turn =
   | { id: string; from: "me"; text: string }
-  | ({ id: string; from: "aura"; ran?: string } & Reply);
+  | ({ id: string; from: "aura"; ran?: string; dropped?: string[] } & Reply);
 type Thread = {
   id: string;
   title: string;
@@ -138,6 +138,50 @@ function ReplyPoints({ lines }: { lines: string[] }) {
     </ul>
   );
 }
+
+// Signed in, Referees mode searches the real referees (old AURA's Referral Search, 2 Dec 2026).
+const REF_URL = `${OLD_SERVER}/api/ui/referral`;
+type LiveReferees = {
+  ok: true;
+  q: string;
+  drop: string[];
+  total: number;
+  chips: { label: string; kind: "title" | "company" }[];
+  referees: {
+    id: string;
+    name: string;
+    title?: string;
+    company?: string;
+    phone?: string;
+    email?: string;
+    relationship?: string;
+    namedBy: string[];
+    read: string;
+    cv: { id: string; name: string; title: string; company: string; city: string } | null;
+  }[];
+};
+/** The real search's answer as a chat turn, worded as the samples were. */
+const refereeTurn = (a: LiveReferees): Turn => {
+  const said = a.chips.map((c) => c.label).join(" · ") || "everyone";
+  const n = a.referees.length;
+  const more = a.total > n ? ` Showing ${n} of ${a.total} - add a title or a company to narrow it.` : "";
+  return {
+    id: nid(),
+    from: "aura",
+    ran: a.q,
+    dropped: a.drop,
+    warn: !n,
+    text: n
+      ? `${n} ${n === 1 ? "referee" : "referees"} named on our CVs - ${said}. Titles and companies are what each CV said, so check before you call.${more}`
+      : `No referee on our CVs matches ${said}. Take a filter off, or try another title or company.`,
+    chips: a.chips.map((c) => ({ label: c.label, added: false, test: `${c.kind}:${c.label.toLowerCase()}` })),
+    referees: a.referees.map((r) => ({
+      ...r,
+      industry: "",
+      cv: r.cv ? { ...r.cv, years: 0, notice: 0, tags: [], score: 0, cv: cvUrl({ candidate: r.cv.id }) } : null,
+    })),
+  };
+};
 
 /** A past chat with no saved turns: its words and a button to run it again. */
 const olderChat = (id: string, query: string): Turn[] => [
@@ -433,16 +477,19 @@ export default function DatabaseView() {
       setOpenId(id);
     }
     const inProject = cur ? cur.projectId : projectId || undefined;
-    if (live && mode_ === "people") {
-      setThreads((all) => all.map((x) => (x.id === id ? { ...x, turns: [...x.turns, { id: nid(), from: "me", text: t }] } : x)));
-      void answerLive(id, t, turns, projects.find((p) => p.id === inProject)?.guide ?? "");
-      return;
-    }
-    const { chips, last } = contextOf(turns);
     // Referees mode reads the sentence into titles and companies; a pasted list of
     // names is still the people check ("do we have ...").
     const parts = t.split(/\n|,|;/).filter((x) => x.trim());
     const names = /do we have/i.test(t) || (parts.length >= 2 && parts.every((x) => /^\s*[A-Z][a-z]+(?:\s+[A-Z][a-z.]+){1,3}\s*$/.test(x)));
+    if (live && !opts.panel) {
+      setThreads((all) => all.map((x) => (x.id === id ? { ...x, turns: [...x.turns, { id: nid(), from: "me", text: t }] } : x)));
+      // Signed in, Referees mode asks the real Referral Search (2 Dec 2026: it answered from
+      // twelve made-up referees, so every search looked like Dialog). Names go to the people check.
+      if (mode_ === "referees" && !names) void answerReferees(id, t, turns);
+      else void answerLive(id, t, turns, projects.find((p) => p.id === inProject)?.guide ?? "");
+      return;
+    }
+    const { chips, last } = contextOf(turns);
     const answer = opts.panel
       ? filterReply(chips, opts.panel)
       : mode_ === "referees" && !names
@@ -478,6 +525,27 @@ export default function DatabaseView() {
       setThinking(false);
       setLook(null);
     }, LOOK_MS);
+  };
+
+  // Referees mode on the real referees: old AURA's Referral Search through /api/ui/referral.
+  // A follow-up narrows the last search (its words are sent with it, newest last); the x on a
+  // chip sends "Remove <chip>", which runs the same search without it.
+  const answerReferees = async (id: string, t: string, turns: Turn[]) => {
+    const lastRan = [...turns].reverse().find((x) => x.from === "aura" && x.ran) as Extract<Turn, { from: "aura" }> | undefined;
+    const rm = t.match(/^remove\s+(.+)$/i);
+    const fresh = /^start over$/i.test(t.trim());
+    const q = rm && lastRan?.ran ? lastRan.ran : lastRan?.ran && !fresh ? `${lastRan.ran}
+${t}` : t;
+    const drop = fresh ? [] : [...(lastRan?.dropped ?? []), ...(rm ? [rm[1].trim()] : [])];
+    setThinking(true);
+    setLook({ id: nid(), kind: "referees", real: 0 });
+    petSay("working", "Looking through referees on our CVs…");
+    const res = await fetch(REF_URL, { method: "POST", headers: { "Content-Type": "application/json", ...(await cvHeaders(REF_URL)) }, body: JSON.stringify({ q, drop }) }).catch(() => null);
+    const got = ((await res?.json().catch(() => null)) as LiveReferees | { ok: false; message: string } | null) ?? { ok: false as const, message: NO_LINE };
+    const turn: Turn = got.ok ? refereeTurn(got) : { id: nid(), from: "aura", text: got.message, warn: true };
+    setThreads((all) => all.map((x) => (x.id === id ? { ...x, turns: [...x.turns, turn] } : x)));
+    setThinking(false);
+    setLook(null);
   };
 
   // One message on the real database. Searches go to old AURA's own search; adding to
@@ -2255,7 +2323,7 @@ function RefereeList({ list, onPick, basket }: { list: Referee[]; onPick: (p: Pe
         {list.map((r) => {
           const on = ticked.includes(r.id);
           // A CV we hold under the same name - maybe them (never claimed to be).
-          const cv = POOL.find((p) => p.name.toLowerCase() === r.name.toLowerCase());
+          const cv = r.cv !== undefined ? r.cv : POOL.find((p) => p.name.toLowerCase() === r.name.toLowerCase());
           return (
             <li key={r.id} className={"rounded-md border px-4 py-3 transition-colors " + (on ? "border-brand bg-brand-tint" : "border-border bg-surface")}>
               <div className="flex flex-wrap items-start gap-x-5 gap-y-2">
