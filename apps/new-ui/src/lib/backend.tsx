@@ -312,6 +312,9 @@ export const door = {
   refreshChecks: makeFunctionReference<"mutation">("ui/day:refreshChecks"),
   startDay: makeFunctionReference<"mutation">("ui/day:start"),
   addPosition: makeFunctionReference<"mutation">("ui/day:addPosition"),
+  removePosition: makeFunctionReference<"mutation">("ui/day:removePosition"),
+  planApproveChanges: makeFunctionReference<"mutation">("ui/plan:approveChanges"),
+  planKeep: makeFunctionReference<"mutation">("ui/plan:keepPlan"),
   setWorkType: makeFunctionReference<"mutation">("ui/day:setWorkType"),
   excuseCheck: makeFunctionReference<"mutation">("ui/day:excuseCheck"),
   saveCheck: makeFunctionReference<"mutation">("ui/day:saveCheck"),
@@ -485,6 +488,7 @@ function LiveBell() {
       got.rows.notifications.map((n) => ({
         id: n.id, title: n.title, body: n.body, unread: !n.read, needs: NEEDS.has(n.type), icon: ICON[n.type] ?? "bell",
         href: bellHref(n.type, n.jobId, n.title),
+        scoop: n.type === "scoop_received",
       })),
       (id) => void (id ? one({ notificationId: id }) : all({})).catch(() => {}),
     );
