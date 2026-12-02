@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Candidate } from "../src/data/types";
 import { limitAsked } from "../src/lib/chipSearchClient";
-import { MAX_TURNS, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf, searchStart, countFits, cleanReply } from "../src/lib/uiDatabase";
+import { MAX_TURNS, moreOf, oneEach, readPage, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf, searchStart, countFits, cleanReply } from "../src/lib/uiDatabase";
 
 let n = 0;
 const ok = (l: string, f: () => void) => { f(); n++; console.log(`  ok   ${l}`); };
@@ -135,6 +135,18 @@ ok("Excel Tables rows read their linked people in one batch", () => {
   assert.ok(r.includes("primeStore({ openingId, candidateIds: linked })"));
   assert.equal((r.match(/primeStore\(/g) ?? []).length, 2, "the opening, then one batch for every row's person");
   for (const k of ["gender:", "qualification:", "home:", "noticeDays:"]) assert.ok(r.includes(k), k);
+});
+
+ok("every match a page at a time, one row per person, the chat id kept (2 Dec 2026)", () => {
+  assert.deepEqual(moreOf([{ id: "a", fit: 80, reason: "r" }, { id: "b", fit: 30, tier: "unconfirmed" }]), [["a", 80, 0, "r"], ["b", 30, 1, ""]]);
+  assert.equal(readPage({ q: "x" }), null);
+  const page = readPage({ page: [["a", 200, 1, "why"], [5, 1, 0, ""], ["", 1, 0, ""], ...Array.from({ length: 80 }, (_, i) => [`p${i}`, 50, 0, ""])] })!;
+  assert.deepEqual(page[0], ["a", 99, 1, "why"]);
+  assert.ok(page.length <= 60);
+  const rows = oneEach([{ name: "Shashika K", company: "Little Lion" }, { name: "shashika k ", company: "Little Lion" }, { name: "Shashika K", company: "Other" }, { name: "", company: "" }, { name: "", company: "" }]);
+  assert.equal(rows.length, 4);
+  assert.equal((readSearchBody({ q: "x", chatId: "c_1" }) as { body: { chatId?: string } }).body.chatId, "c_1");
+  assert.ok(route.includes("readPage(body)") && route.includes("chatId"));
 });
 
 console.log(`\n${n} passed, 0 failed`);

@@ -317,10 +317,10 @@ async function load(): Promise<void> {
     const scorer = search;
     const similar = createSimilar();
     agent2 = createQueryAgent(list, querier.query, built.tables, callAgent2Model, {
-      rank: async (ids, job) => {
+      rank: async (ids, job, max = 60) => {
         const r = await scorer!([job], { inspect: false });
         const hits = (r.all as any[]).filter((h) => ids.has(h.card.id));
-        return { placed: hits.length, hits: hits.slice(0, 60).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
+        return { placed: hits.length, hits: hits.slice(0, max).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
       },
       ...(similar ? { similar } : {}),
       cvFull: async (ids) => cvFull(ids),
@@ -387,14 +387,18 @@ const server = http.createServer(async (req, res) => {
       const limit = Number.isFinite(Number(body.limit)) && Number(body.limit) > 0 ? Math.min(200, Math.round(Number(body.limit))) : null;
       // The query agent when it is switched on; if it cannot answer, the first agent does, so the chat is never worse off.
       const v2 = !!agent2 && (AGENT2_MODE === "on" || (AGENT2_MODE === "test" && body.v2 === true));
-      const cacheKey = JSON.stringify({ turns, currentIds, wantGender, limit, g: Object.keys(genders).length, n: Object.keys(names).length, v2 });
+      // 2 Dec 2026: answers and the last search are kept per chat. A new chat with the same first message got the
+      // last chat's answer back at once, good or bad, for 15 minutes (TAs deleted and retried 3-4 times).
+      const chatId = typeof body.chatId === "string" ? body.chatId.slice(0, 80) : "";
+      const cacheKey = JSON.stringify({ chatId, turns, currentIds, wantGender, limit, g: Object.keys(genders).length, n: Object.keys(names).length, v2 });
       const cached = agentCache.get(cacheKey);
       if (cached && Date.now() - cached.at < AGENT_CACHE_MS) return send(res, 200, cached.r);
-      const before = lastSearch.get(turns.slice(0, -1).join("\n"));
+      const lastKey = chatId ? `chat:${chatId}` : key;
+      const before = lastSearch.get(chatId ? lastKey : turns.slice(0, -1).join("\n"));
       const r2 = v2 ? await agent2!({ turns, currentIds, genders, names, wantGender, limit, last: before && Date.now() - before.at < LAST_MS ? before.last : null }) : null;
       if (r2?.last) {
         if (lastSearch.size > 500) lastSearch.clear();
-        lastSearch.set(key, { at: Date.now(), last: r2.last });
+        lastSearch.set(lastKey, { at: Date.now(), last: r2.last });
       }
       const r = r2 ?? (await agent({ turns, currentIds, genders, names, wantGender, limit }));
       // One line per search, so a slow or unfinished one can be read afterwards (1 Dec 2026: no trace of a

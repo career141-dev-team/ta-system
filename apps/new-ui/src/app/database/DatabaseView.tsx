@@ -29,7 +29,7 @@ import { useSignedInPerson } from "@/lib/role";
 import { useSpeech } from "@/lib/useSpeech";
 import type { MyDay } from "@/lib/askAura";
 import { replyLines } from "./replyLines";
-import { chipsOf, jobIn, parseSavedTurns, pastChats, personOf, readLive, serializeTurns, whoIn, type LiveAnswer } from "./live";
+import { chipsOf, jobIn, parseSavedTurns, pastChats, personOf, readLive, serializeTurns, whoIn, type LiveAnswer, type MoreRow } from "./live";
 
 // D1 · Database - search by chatting with AURA (owner's design, 14 Nov 2026).
 // Left: the chats (Today / Earlier) and New search - the history IS the chats, so
@@ -75,7 +75,7 @@ type Project = { id: string; name: string; guide: string };
 // (ta-system #42, /api/ui/database): the engine and the desk rules.
 const DB_URL = `${OLD_SERVER}/api/ui/database`;
 const NO_LINE = "Could not reach the TA System. Check your connection and try again.";
-async function searchLive(body: { q: string; mode: "natural" | "boolean"; full?: boolean; currentIds?: string[]; guide?: string }): Promise<LiveAnswer | { ok: false; message: string }> {
+async function searchLive(body: { q: string; mode: "natural" | "boolean"; full?: boolean; currentIds?: string[]; guide?: string; chatId?: string } | { page: MoreRow[] }): Promise<LiveAnswer | { ok: false; message: string }> {
   const res = await fetch(DB_URL, { method: "POST", headers: { "Content-Type": "application/json", ...(await cvHeaders(DB_URL)) }, body: JSON.stringify(body) }).catch(() => null);
   const got = (await res?.json().catch(() => null)) as (LiveAnswer | { ok: false; message: string }) | null;
   return got ?? { ok: false, message: NO_LINE };
@@ -102,7 +102,7 @@ const liveNext = (people: Person[], asked = "") => {
 };
 // The line counts the people listed, never a bigger "matches" figure the list does not hold
 // (owner 28 Nov 2026: "843 match" over 45 rows confused the TAs).
-const foundLine = (a: LiveAnswer, what = "", shown = a.rows.length) =>
+const foundLine = (a: LiveAnswer, what = "", loaded = a.rows.length, shown = a.more?.length ? Math.max(a.total, loaded) : loaded) =>
   a.reply?.trim()
     ? a.reply.trim()
     : shown
@@ -403,6 +403,8 @@ export default function DatabaseView() {
   const [mode, setMode] = useState<Mode>("people");
   const [thinking, setThinking] = useState(false);
   const [look, setLook] = useState<Look | null>(null);
+  // The chat the search is running for: only that chat shows it (2 Dec 2026: every chat looked busy).
+  const [lookChat, setLookChat] = useState("");
   const [text, setText] = useState("");
   const [expanded, setExpanded] = useState<string[]>([]);
   const [picked, setPicked] = useState<Person | null>(null);
@@ -476,6 +478,7 @@ export default function DatabaseView() {
       ]);
       setOpenId(id);
     }
+    setLookChat(id);
     const inProject = cur ? cur.projectId : projectId || undefined;
     // Referees mode reads the sentence into titles and companies; a pasted list of
     // names is still the people check ("do we have ...").
@@ -548,6 +551,34 @@ ${t}` : t;
     setLook(null);
   };
 
+  // The next page of everyone a search found (2 Dec 2026, owner: "found 800, showed 66 - show everything").
+  // Best first, as the search ranked them; a person already on the list is not added twice.
+  const loadMore = async (chatId: string, turnId: string) => {
+    const turn = threads.find((x) => x.id === chatId)?.turns.find((x) => x.id === turnId);
+    const more = turn && turn.from === "aura" ? turn.more ?? [] : [];
+    if (!more.length || thinking) return;
+    setThinking(true);
+    const a = await searchLive({ page: more.slice(0, 60) });
+    setThinking(false);
+    if (!a.ok) return petSay("failed", a.message);
+    const key = (p: Person) => `${p.name.trim().toLowerCase()}|${p.company.trim().toLowerCase()}`;
+    setThreads((all) =>
+      all.map((x) => {
+        if (x.id !== chatId) return x;
+        const turns = x.turns.map((y) => {
+          if (y.id !== turnId || y.from !== "aura") return y;
+          const had = y.people ?? [];
+          const seen = new Set([...had.map((p) => p.id), ...had.map(key)]);
+          const added = cardsOf(a).filter((p) => !seen.has(p.id) && !seen.has(key(p)));
+          return { ...y, people: [...had, ...added], more: more.slice(60) };
+        });
+        if (live) void record({ chatId, title: x.title, query: x.q ?? x.title, count: contextOf(turns).last.length, turnsJson: serializeTurns(turns) });
+        return { ...x, turns };
+      }),
+    );
+    setExpanded((e) => (e.includes(turnId) ? e : [...e, turnId]));
+  };
+
   // One message on the real database. Searches go to old AURA's own search; adding to
   // a job is the Database shortlist (shortlistMatch, ta-system #30); CVs come with the
   // person's session. Each search is kept (ui/searches:record) for "searches today".
@@ -586,13 +617,13 @@ ${t}` : t;
       // The person open beside the chat goes first: "where is he based" is about them, and only the first 40 are sent.
       const onScreen = [...new Set([...(picked ? [picked.id] : []), ...last.map((p) => p.id)])];
       const currentIds = onScreen.length ? onScreen : undefined;
-      const a = await searchLive({ q, mode, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) });
+      const a = await searchLive({ q, mode, chatId: id, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) });
       if (!a.ok) return put({ text: a.message, warn: true, ran: keep });
       const ran = mode === "natural" ? q : undefined;
       const show = (x: LiveAnswer) => {
         const people = cardsOf(x, skip);
         put(
-          { text: foundLine(x, what, people.length), chips: chipsOf(x.chips), people, actions: liveNext(people, q), warn: !people.length && !x.reply, ran, ...(x.reply && x.read ? { searched: x.read } : {}), ...(x.trail?.length ? { trail: x.trail } : {}), ...(mode === "boolean" ? { boolean: q } : {}) },
+          { text: foundLine(x, what, people.length), chips: chipsOf(x.chips), people, actions: liveNext(people, q), warn: !people.length && !x.reply, ran, ...(x.more?.length ? { more: x.more } : {}), ...(x.reply && x.read ? { searched: x.read } : {}), ...(x.trail?.length ? { trail: x.trail } : {}), ...(mode === "boolean" ? { boolean: q } : {}) },
           { query: q, count: people.length },
         );
       };
@@ -602,7 +633,7 @@ ${t}` : t;
       // and the steps (one line now, under the quick list) say so.
       setThinking(false);
       setLook((l) => l && { ...l, real: 3 });
-      const full = await searchLive({ q, mode, full: true, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) });
+      const full = await searchLive({ q, mode, full: true, chatId: id, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) });
       if (full.ok) show(full);
     };
     try {
@@ -976,6 +1007,7 @@ ${t}` : t;
                     }
                     onPick={pick}
                     onSend={send}
+                    onMore={() => void loadMore(thread.id, t.id)}
                     busy={thinking}
                     basket={basket}
                     onDownload={(f) => void downloadCvs(f)}
@@ -983,7 +1015,7 @@ ${t}` : t;
                 ),
               )
             )}
-            {look && (
+            {look && (!lookChat || lookChat === openId) && (
               <div ref={orb} className="flex items-start gap-[max(0.9rem,10px)]">
                 <Orb breathing={thinking} />
                 <Looking key={look.id} look={look} compact={!thinking} />
@@ -1431,11 +1463,13 @@ function Answer({
   onAll,
   onPick,
   onSend,
+  onMore,
   busy,
   basket,
   onDownload,
 }: {
   t: Extract<Turn, { from: "aura" }>;
+  onMore: () => void;
   latest: boolean;
   open: boolean;
   picked?: string;
@@ -1553,6 +1587,8 @@ function Answer({
           <Results
             onDownload={(ps) => onDownload(filesOf(ps))}
             people={t.people}
+            more={t.more?.length ?? 0}
+            onMore={onMore}
             open={open}
             picked={picked}
             busy={busy}
@@ -1645,9 +1681,14 @@ function Results({
   onPick,
   onShortlist,
   onDownload,
+  more = 0,
+  onMore,
 }: {
   onDownload: (people: Person[]) => void;
   people: Person[];
+  /** How many more the search found, not loaded yet, and the press that loads the next page. */
+  more?: number;
+  onMore?: () => void;
   open: boolean;
   picked?: string;
   busy: boolean;
@@ -1822,7 +1863,17 @@ function Results({
           aria-expanded={open}
           className="self-start rounded-full px-3 py-1.5 text-small font-medium text-brand-strong hover:bg-surface-2"
         >
-          {open ? "Show fewer" : `See all ${people.length}`}
+          {open ? "Show fewer" : `See all ${people.length + more}`}
+        </button>
+      )}
+      {open && more > 0 && onMore && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onMore}
+          className="self-start rounded-full border border-border px-4 py-1.5 text-small font-medium text-ink hover:bg-surface-2 disabled:opacity-40"
+        >
+          Show {Math.min(60, more)} more · {more} not shown yet
         </button>
       )}
     </div>
