@@ -41,6 +41,7 @@ import type {
   TaNote,
   LinkVaultEntry,
   RefereeCall,
+  RefereeCallResult,
   LinkOutcome,
   Role,
   BenchmarkEntry,
@@ -2630,6 +2631,50 @@ const rawRepo = {
         });
       });
     });
+  },
+
+  /**
+   * Profile feedback written on an Excel Tables row (2 Dec 2026): one call per row, person
+   * and Colombo day. A second edit the same day changes that call; empty feedback takes it
+   * away. Company, name and number come from the row, so the call reads the same as one
+   * typed on the call sheet and goes into the End of day the same way.
+   */
+  saveLinkFeedback(
+    scope: { openingId: Id; addedBy: Id; date: string; workLocationId?: string; linkVaultId: Id; candidateId?: Id | null },
+    call: { company: string; referral: string; contactNumber?: string; feedback: string; result: RefereeCallResult | null },
+  ): RefereeCall | null {
+    const now = Date.now();
+    let id: Id | null = null;
+    mutate((db) => {
+      const held = db.refereeCalls.find((r) =>
+        r.linkVaultId === scope.linkVaultId && r.addedBy === scope.addedBy && r.date === scope.date);
+      if (!call.feedback) {
+        if (held) db.refereeCalls = db.refereeCalls.filter((r) => r !== held);
+        return;
+      }
+      const text = { company: call.company, referral: call.referral, contactNumber: call.contactNumber || undefined, feedback: call.feedback, result: call.result };
+      if (held) {
+        Object.assign(held, text, { updatedAt: now });
+        id = held.id;
+        return;
+      }
+      id = `rc_${Math.random().toString(36).slice(2, 10)}`;
+      db.refereeCalls.push({
+        id,
+        openingId: scope.openingId,
+        ...(scope.workLocationId ? { workLocationId: scope.workLocationId } : {}),
+        addedBy: scope.addedBy,
+        date: scope.date,
+        ...text,
+        lookingFor: null,
+        refereeId: null,
+        candidateId: scope.candidateId ?? null,
+        linkVaultId: scope.linkVaultId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    return id ? load().refereeCalls.find((r) => r.id === realId(id!)) ?? null : null;
   },
 
   updateRefereeCall(

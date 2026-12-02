@@ -4647,6 +4647,41 @@ export async function updateRefereeCall(formData: FormData): Promise<RefereeCall
   return { ...result, ...(result.ok && call ? { call } : {}) };
 }
 
+/**
+ * Profile feedback written on an Excel Tables row (owner 2 Dec 2026: "every user able to add
+ * this detail through the Excel sheet"). It is today's call for that row - company, name and
+ * number from the row - so it shows on the call sheet and goes into the End of day's Profile
+ * Feedback table like a typed one. Empty feedback takes today's call away.
+ */
+export async function saveLinkFeedback(formData: FormData) {
+  const openingId = String(formData.get("openingId") ?? "");
+  await primeStore({ openingId });
+  const user = await authorize(formData, "opening.act", { link: "entryId", opening: "openingId" });
+  if (!isTa(user)) await fail("Profile feedback is written by the TA working the opening.");
+  const entryId = String(formData.get("entryId") ?? "");
+  const entry = repo.linkVault(openingId).find((e) => e.id === entryId);
+  if (!entry) return fail("That row is no longer in this table.");
+  const { FIELD_MAX } = await import("@/lib/refereeGrid");
+  const feedback = String(formData.get("feedback") ?? "").trim();
+  if (feedback.length > FIELD_MAX.feedback) await fail(`Feedback is too long (at most ${FIELD_MAX.feedback} characters).`);
+  const rawResult = String(formData.get("result") ?? "");
+  const result = rawResult === "positive" || rawResult === "negative" ? rawResult : null;
+  const { workdayDate } = await import("@/lib/workday");
+  const clip = (v: string | null | undefined, max: number) => String(v ?? "").trim().slice(0, max);
+  repo.saveLinkFeedback(
+    { openingId, addedBy: user.id, date: workdayDate(Date.now()), workLocationId: entry.workLocationId, linkVaultId: entry.id, candidateId: entry.candidateId ?? null },
+    {
+      company: clip(entry.company ?? entry.capture?.currentCompany, FIELD_MAX.company),
+      referral: clip(entry.name ?? entry.capture?.fullName, FIELD_MAX.referral),
+      contactNumber: clip(entry.phoneNumber, FIELD_MAX.contactNumber),
+      feedback,
+      result,
+    },
+  );
+  revalidatePath(`/openings/${openingId}`, "layout");
+  await done(feedback ? "Feedback saved - it goes into today's End of day." : "Feedback taken off.");
+}
+
 export async function addMiddayEmail(formData: FormData) {
   const openingId = String(formData.get("openingId") ?? "");
   await primeStore({ openingId });
@@ -5281,7 +5316,7 @@ async function emailEod(input: {
   // Today's workbook is not a past day's; a late end of day goes without it.
   if (!isMidday && !input.daily?.forDate && !input.skipAttachments) {
     const { buildOpeningExcelAttachment } = await import("@/lib/linkExport");
-    excelAttachment = buildOpeningExcelAttachment(openingId, user, opening.title, opening.workLocations?.length ? input.workLocationId ?? "" : undefined);
+    excelAttachment = buildOpeningExcelAttachment(openingId, user, opening.title, opening.workLocations?.length ? input.workLocationId ?? "" : undefined, input.refereeCalls);
     if (excelAttachment && excelAttachment.rowCount > 0) {
       attachments.push({
         name: excelAttachment.filename,

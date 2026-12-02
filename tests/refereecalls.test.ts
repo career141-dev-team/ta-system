@@ -1,4 +1,4 @@
-import { classifyFeedback, resultOf } from "@/lib/refereeCalls";
+import { classifyFeedback, profileFeedbackSheet, resultOf } from "@/lib/refereeCalls";
 import { eodEmailHtml, type EffortRow } from "@/lib/eod-format";
 
 let passed = 0;
@@ -46,7 +46,13 @@ const effort: EffortRow = {
   backUp: 0,
 };
 const html = (refereeCalls?: Parameters<typeof eodEmailHtml>[0]["refereeCalls"]) => eodEmailHtml({ rows: [], effort, senderName: "Nimali", refereeCalls });
-eq("no calls leaves the existing email unchanged", html().includes("Referee calls"), false);
+eq("no calls leaves the existing email unchanged", html().includes("Profile Feedback"), false);
+{
+  const withCalls = eodEmailHtml({ rows: [], effort, senderName: "Nimali", researchLink: "https://chatgpt.com/share/abc", refereeCalls: [{ company: "A", referral: "One", contactNumber: "071", feedback: "Number received", result: "positive" }] });
+  eq("the table is called Profile Feedback", withCalls.includes("Profile Feedback"), true);
+  eq("Profile Feedback comes after the research link", withCalls.indexOf("Profile Feedback") > withCalls.indexOf("View ChatGPT Research"), true);
+  eq("Profile Feedback comes before the sign-off", withCalls.indexOf("Profile Feedback") < withCalls.indexOf("Best Regards"), true);
+}
 const negatives = html([{ company: "Medihelp", referral: "Ravi", contactNumber: "", feedback: "No answer", result: "negative" }]);
 eq("only negatives omits the Positive box", negatives.includes("Positive – contacts available"), false);
 eq("only negatives includes Not successful", negatives.includes("Not successful"), true);
@@ -61,6 +67,18 @@ eq("the Positive box numbers from one", /<td[^>]*>1<\/td>/.test(positiveBox), tr
 eq("the Not successful box numbers from one", /<td[^>]*>1<\/td>/.test(negativeBox), true);
 const escaped = html([{ company: "<script>alert(1)</script>", referral: "R", contactNumber: "1", feedback: "Number received", result: "positive" }]);
 eq("email values are escaped", escaped.includes("&lt;script&gt;alert(1)&lt;/script&gt;") && !escaped.includes("<script>alert(1)</script>"), true);
+
+eq("no calls, no Profile Feedback sheet", profileFeedbackSheet([]), null);
+{
+  const sheet = profileFeedbackSheet([
+    { company: "A", referral: "One", contactNumber: "071", feedback: "Number received", result: null },
+    { company: "B", referral: "Two", feedback: "Number received", result: "negative" },
+  ])!;
+  eq("the sheet is named Profile Feedback", sheet.name, "Profile Feedback");
+  eq("one row per call, numbered from one", sheet.rows.map((r) => r[0]), ["1", "2"]);
+  eq("the result reads like the email (classifier, then a moved call)", sheet.rows.map((r) => r[5]), ["Positive – contacts available", "Not successful"]);
+  eq("a missing number is an empty cell", sheet.rows[1][3], "");
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

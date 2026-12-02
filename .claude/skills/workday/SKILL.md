@@ -269,6 +269,7 @@ Pre-merge checklist:
 Repo hard rules that apply: never run `convex deploy/run/import/env set` against live from a laptop; live changes only via the release pipeline; outbound only through `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`; data changes are `dryRun` internal functions run by the pipeline; branch `<person>/<topic>` + PR, never push to `main`/`production`; no secrets in code or docs.
 
 ## History
+- 2026-12-02 profile-feedback-merge PR: touches shared files only - `refereeCalls.linkVaultId` (optional, the Excel Tables row a call was written on; schema, types, model/tables) and `saveLinkFeedback` / `repo.saveLinkFeedback` (profile feedback saved from an Excel row as that day's call). Nothing in this feature changes; see the excel-tables skill.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 - 2026-12-01 AURA Today (meeting items 1.1-1.6). `ui/day:removePosition` (`ta/workdays:removePosition`) takes a position off today unless it carries earlier work, any email went for it, or it is the last one; its checklist row goes and its open plan tasks are skipped. Plan changes from chat that re-plan the day are now kept on `auraDayPlans.pending` until the TA approves (`ui/plan:approveChanges` / `keepPlan`); tick and quiet still act at once. A new Scoop suggests a review task the same way (`ui/plan:suggestScoop`). The rail (`today/RailPanels.tsx`) shows the suggested update, new Scoops (red dot), notifications and the current plan. The signed-in bell no longer starts with sample alerts. A violet-dot key sits under the position chips.
 - 2026-11-30 Today's plan chat: AURA (ui/aura:askToday) now gets each today position's open checks (`today[].open`, from the rail) and must give every open check and due strategy its own step; an earlier plan goes back to it as JSON with 24-hour times so a change edits it; it may place the Midday/EOD email at a time the TA gives. Once the plan is approved, a non-question in the Today chat goes to ui/planTalk:change (keeps the plan, saves) instead of a new plan. planRules.readChange: naming the Midday or End of day email with a time moves the plan's own one (it used to add a second).
@@ -302,8 +303,8 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` against
 - 2026-11-20 `ui/myDay:today` (convex/ui/myDay.ts): the signed-in person's own day in numbers for the AURA pet's Ask box and Today - workday, plan progress, the day's checks (stored checklist), and per position CVs in today, own shortlists today (`by_workday_owner`), own moves to Director today (`lastStageChangedAt`), CVs sent to the Director today/yesterday by accepted emails (revisions not counted). Read only, own data, 30 positions, 100 rows per count.
 
 <!-- skill-meta
-verified-commit: 04d75faa
-verified-hash: 5fcc8ece086c7dc63e31056f8bcf21d9cf2e1896
+verified-commit: 26216025
+verified-hash: de973146d1e3b2856d06270c8e40967a71f65885
 verified-date: 2026-12-02
 sources:
   convex/ta/workdays.ts

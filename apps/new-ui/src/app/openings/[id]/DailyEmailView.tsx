@@ -14,6 +14,7 @@ import PillMenu from "./PillMenu";
 import { useFilters } from "@/lib/filters";
 import { NoResults, ResultLine } from "@/app/FilterBits";
 import { useOpeningView, type WorkView } from "./view";
+import { classifyFeedback, readReferees } from "./refereeLive";
 import {
   CandidateTable,
   CHIP,
@@ -76,6 +77,10 @@ type Mail = {
   targets: Targets;
   refs: Ref[];
   includeRefs: boolean;
+  /** Signed in: Profile Feedback left out of this End of day (on unless switched off). */
+  liveRefsOff?: boolean;
+  /** Signed in: calls moved to the other group, by call id (sent as refereeCallResults). */
+  liveMoves?: Record<string, "positive" | "negative">;
   noCvs: boolean;
 };
 
@@ -383,6 +388,24 @@ export default function DailyEmailView() {
   // and the days that missed their End of day, from ui/email:emails. The screen's
   // own drafts stay here; what the backend holds is shown as it is, read only.
   const whoami = useSignedIn();
+  // Signed in: today's Profile Feedback calls of this TA, which the TA System puts in the
+  // End of day as its own table at the end (owner 2 Dec 2026). Read once per visit.
+  const [liveRefs, setLiveRefs] = useState<Ref[]>([]);
+  useEffect(() => {
+    if (!signedIn || !job) return;
+    let gone = false;
+    void readReferees(job, "", "").then((got) => {
+      if (gone || !got.ok || got.data.day !== got.data.today) return;
+      setLiveRefs(
+        got.data.calls
+          .filter((c) => c.addedBy === got.data.me)
+          .map((c) => ({ id: c.id, company: c.company, referral: c.referral, phone: c.contactNumber, feedback: c.feedback, good: (c.result ?? classifyFeedback(c.feedback)) === "positive" })),
+      );
+    });
+    return () => {
+      gone = true;
+    };
+  }, [signedIn, job]);
   const emailsRead = useDoorQuery(door.emails, job ? { jobId: job } : "skip") as DoorEmails | undefined;
   // Others' emails carry only a user id: name them from the opening's team.
   const summary = useDoorQuery(door.summary, job ? { openingId: job } : "skip") as Answer<{ opening: { team: { id: string; name: string }[] } }> | undefined;
@@ -774,6 +797,9 @@ export default function DailyEmailView() {
                 extraTo: mail.to.filter((a) => !built?.to.includes(a)).join(","),
                 extraCc: mail.cc.filter((a) => !built?.cc.includes(a)).join(","),
                 removed: [...was].filter((a) => !now.has(a)).join(","),
+                ...(isEod && !mail.forDate
+                  ? { includeRefereeCalls: mail.liveRefsOff ? "no" : "yes", refereeCallResults: JSON.stringify(mail.liveMoves ?? {}) }
+                  : {}),
                 ...cells,
               }),
             }),
@@ -1203,6 +1229,22 @@ export default function DailyEmailView() {
                         r.id === id ? { ...r, good: !r.good } : r,
                       ),
                     }))
+                  }
+                />
+              )}
+              {/* Signed in: today's real calls; the switch and the moves go with the send. */}
+              {isEod && !mail.missed && signedIn && liveRefs.length > 0 && (
+                <RefereeCalls
+                  refs={liveRefs.map((r) => (mail.liveMoves?.[r.id] ? { ...r, good: mail.liveMoves[r.id] === "positive" } : r))}
+                  include={!mail.liveRefsOff}
+                  readOnly={readOnly}
+                  onInclude={(v) => edit({ liveRefsOff: !v })}
+                  onMove={(id) =>
+                    edit((m) => {
+                      const r = liveRefs.find((x) => x.id === id);
+                      const good = m.liveMoves?.[id] ? m.liveMoves[id] === "positive" : !!r?.good;
+                      return { liveMoves: { ...m.liveMoves, [id]: good ? "negative" : "positive" } };
+                    })
                   }
                 />
               )}

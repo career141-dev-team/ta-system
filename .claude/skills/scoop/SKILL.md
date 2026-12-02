@@ -225,6 +225,7 @@ Pre-merge checklist:
 Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex import`/`convex env set` or touch api.career141.com / the VPS from a laptop (live changes go through `.github/workflows/deploy-production.yml`); work on a branch and merge through a PR; backfills of scoop flags are migrations (an internal function with a `dryRun` arg, run by the pipeline) - never ad-hoc scripts; outbound only through `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`; no secrets in code or docs.
 
 ## History
+- 2026-12-02 profile-feedback-merge PR: touches shared files only - `refereeCalls.linkVaultId` (optional, the Excel Tables row a call was written on; schema, types, model/tables) and `saveLinkFeedback` / `repo.saveLinkFeedback` (profile feedback saved from an Excel row as that day's call). Nothing in this feature changes; see the excel-tables skill.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 - 2026-12-01 A TA Lead uploads scoops on any opening (`ta/scoopUpload:queue`); the first filing of a scoop bells the opening's recruiters (`scoop_received`, not the uploader) and suggests a plan update to each with an approved plan.
 - 2026-12-01 New UI scoop upload: `ui/opening:queueScoop` returned the whole answer as the upload id ("[object Object]"), so the progress card stayed at 4% until a refresh; it returns the id. A CV opened before it is filed is asked for again (five times, 3 s apart) and a refused read is no longer remembered (`CvPages.tsx`). The old server answered "Not found" for a just-uploaded CV while it held the opening from before the upload; `primeApplication` now marks that opening stale and reads it again.
@@ -248,8 +249,8 @@ Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex impor
 - 2026-10-28 `d34d9a6` a scoop moved to Follow-up or Director Shortlist gets the opening's only active work location (`placeInOnlyLocation` in `ta/applications.ts`); Try again / Remove on failed scoop cards (`ta/hhUpload:retry`).
 
 <!-- skill-meta
-verified-commit: 04d75faa
-verified-hash: 1610d31bf8f891da2d301ee7bc5e01ca27b05b31
+verified-commit: 26216025
+verified-hash: ceda8eb588d13d02bec4f36f1ef5b16935e6d17d
 verified-date: 2026-12-02
 sources:
   convex/ta/scoopUpload.ts

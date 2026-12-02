@@ -14,9 +14,11 @@ import WorkdayBlocked from "./WorkdayBlocked";
 import { FIELD_PILL, GENDERS, NOTICES, educationChoices, factsMatch, inBand, locationChoices } from "./filters";
 import { useFilters } from "@/lib/filters";
 import { cvUrl, jobFromAddress, LIVE, useLive } from "@/lib/backend";
-import { actionFor, addedBucket, sendLink, sheetDate, sheetsOf, useLiveLinks, VIA_FROM, type LiveLinks, type LiveRow } from "./excelLive";
+import { actionFor, addedBucket, askLink, CHANNELS, downloadExport, OUTCOMES, sendLink, sheetDate, sheetsOf, uploadHeadhunted, useLiveLinks, VIA_FROM, type LiveLinks, type LiveRow } from "./excelLive";
+import { classifyFeedback } from "./refereeLive";
 import { useLiftMenu } from "./liftMenu";
 import { useOpeningView } from "./view";
+import { useMe } from "@/lib/role";
 
 const CvPreview = dynamic(() => import("./CvPreview"), { ssr: false });
 const FADE = { opacity: 0 };
@@ -66,6 +68,16 @@ type Row = {
   profile?: Profile;
   /** Another TA shortlisted this person first: nothing to send to the pipeline. */
   shortlistedBy?: string;
+  /** When it was added (signed in), for the day filter and the work-by-person cards. */
+  at?: number;
+  /** The stored outcome, the approach log and lead notes (old row, 2 Dec 2026). */
+  outcome?: string;
+  log?: { at: number; channel: string; note: string; by?: string }[];
+  leadNotes?: { id: string; note: string; byRole: string; by?: string; mine: boolean }[];
+  /** Profile feedback written on this row (2 Dec 2026): it is that day's call for the End of day. */
+  feedback?: { text: string; result: "positive" | "negative"; date?: string; today: boolean; mine: boolean; by?: string } | null;
+  /** TA Support reading another TA's row: nothing on it may be changed. */
+  readOnly?: boolean;
   /** The linked person's gender, degree/school, home town and notice, for the shared filters. */
   gender?: string | null;
   qualification?: string | null;
@@ -196,7 +208,12 @@ const ADDED: MenuOption[] = [
   { value: "yesterday", label: "yesterday" },
   { value: "week", label: "this week" },
   { value: "any", label: "any time" },
+  { value: "day", label: "on a day…" },
 ];
+/** The Colombo day of a time, "2026-12-02". */
+const colomboDay = (t: number) => new Date(t + 5.5 * 3600_000).toISOString().slice(0, 10);
+/** Rows shown at a time, as the old table's pages (PAGE_SIZE 25). */
+const PAGE = 25;
 
 const LI = /linkedin\.com\/in\/([\w%-]+)/i;
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
@@ -239,6 +256,13 @@ function liveRow(l: LiveRow, where: Map<string, string>): Row {
     education: l.education,
     home: l.home,
     noticeDays: l.noticeDays,
+    at: l.createdAt,
+    outcome: l.outcome,
+    log: l.log,
+    leadNotes: l.leadNotes,
+    feedback: l.feedback ?? null,
+    readOnly: l.readOnly,
+    profile: l.profile ? { ...l.profile } : undefined,
   };
 }
 const keyOf = (url: string) => (url.match(LI)?.[1] ?? url).toLowerCase();
@@ -269,13 +293,20 @@ const INPUT =
 export default function ExcelTablesView() {
   const signed = useSignedHeaders();
   const gate = useWorkdayGate();
+  const me = useMe();
   // Signed in on a real opening: the old table's rows and this person's sheets.
   const live = useLive();
   const [job] = useState(jobFromAddress);
   const signedIn = live && !!job;
   const [rows, setRows] = useState<Row[]>(() => (LIVE && jobFromAddress() ? [] : START));
   const [sheets, setSheets] = useState<Sheet[]>(() => (LIVE && jobFromAddress() ? [] : SHEETS));
-  const { data: liveData, error: liveError, reload } = useLiveLinks(job, signedIn);
+  // The work location shown (old table's tabs) and whose L-sheets (a lead's pick under Added by).
+  const [loc, setLoc] = useState("");
+  const [owner, setOwner] = useState("");
+  const { data: liveData, error: liveError, reload } = useLiveLinks(job, signedIn, { location: loc, by: owner });
+  const [todayKey] = useState(() => colomboDay(Date.now()));
+  const [day, setDay] = useState(todayKey);
+  const [page, setPage] = useState(1);
   const liveById = useMemo(() => new Map((liveData?.rows ?? []).map((l) => [l.id, l])), [liveData]);
   // "all" shows every sheet at once.
   const [sheet, setSheet] = useState<number | null | "all">(3);
@@ -294,7 +325,11 @@ export default function ExcelTablesView() {
   const setEyeOnly = (v: boolean | ((x: boolean) => boolean)) => setKept({ eyeOnly: typeof v === "function" ? v(eyeOnly) : v });
   const setAddOnsOnly = (v: boolean | ((x: boolean) => boolean)) => setKept({ addOnsOnly: typeof v === "function" ? v(addOnsOnly) : v });
   const setQ = (v: string) => setKept({ q: v });
-  const setBy = (v: string) => setKept({ by: v });
+  const setBy = (v: string) => {
+    setKept({ by: v });
+    // A sheet is one person's: picking a person shows their L-sheets (old table, 22 Oct).
+    setOwner(liveData?.people?.find((p) => p.name === v)?.id ?? "");
+  };
   const setAdded = (v: string) => setKept({ added: v });
   const [ticked, setTicked] = useState<string[]>([]);
   const [undo, setUndo] = useState<{ sheet: Sheet; ids: string[] } | null>(
@@ -333,14 +368,21 @@ export default function ExcelTablesView() {
     return res.ok;
   };
 
-  const mine = (x: Row) => x.addedBy === ME;
+  // Signed in, the TA System decides: a TA works their own rows and the ones a lead put in;
+  // TA Support only reads other TAs' rows (old table's authorize + readOnly, 2 Dec 2026).
+  const mine = (x: Row) => (signedIn ? !x.readOnly : x.addedBy === ME);
+  const locations = liveData?.locations ?? [];
+  const locName = (id: string) => locations.find((l) => l.id === id)?.name ?? "";
+  // Where an added profile goes: the tab shown, or the only location the job has.
+  const addLoc = loc || (locations.length === 1 ? locations[0].id : "");
   const edit = (id: string, patch: Partial<Row>) => {
     const lr = signedIn ? liveById.get(id) : undefined;
     if (lr && job) {
       // "Same person" on a match the TA System found: the old CV-match answer.
       if (patch.hasCv) {
+        // A match the TA System found is confirmed here; one picked through Find CV is
+        // already saved by its own choose (below), so the row only shows it.
         if (lr.cvMatch) void send({ do: "cvMatch", openingId: job, entryId: id, decision: "same" });
-        else return say("Finding a CV in the database is not switched on here yet - do it in AURA for now.", undefined, true);
       } else {
         const body = actionFor(lr, patch as Record<string, unknown>, job, rows.find((x) => x.id === id)?.notes.length ?? 0, liveData?.locations ?? []);
         if (body) void send(body);
@@ -356,8 +398,8 @@ export default function ExcelTablesView() {
       (sheet === "all" || x.sheet === sheet) &&
       (by === "all" || x.addedBy === by) &&
       (added === "any" ||
-        x.added === added ||
-        (added === "week" && x.added !== "week" ? true : false)) &&
+        (added === "day" ? !!x.at && colomboDay(x.at) === day : x.added === added) ||
+        (added === "week" && (x.added === "today" || x.added === "yesterday"))) &&
       (!eyeOnly || x.eye) &&
       (!addOnsOnly || x.addOn) &&
       // A row with no linked person has nothing on file and passes (26 Nov).
@@ -437,9 +479,13 @@ export default function ExcelTablesView() {
   }, [undo]);
 
   // ---- Adding people ----
-  const addFromPaste = (text: string, p?: Profile) => {
+  const addFromPaste = (text: string, p?: Profile, leadNote = "") => {
     if (gate) return false;
     if (signedIn && job) {
+      if (locations.length > 1 && !addLoc) {
+        say("Pick a work location above first - every profile belongs to one.", undefined, true);
+        return false;
+      }
       // The old table's own add: one link (read from LinkedIn when asked), or pasted
       // Excel rows; it picks the sheet, skips people already there and says so.
       const lines = text.split(/\r?\n/).filter((l) => l.trim());
@@ -456,7 +502,12 @@ export default function ExcelTablesView() {
       // The old add also looks for their CV and takes ~9 s live (20 Nov): say it
       // is working at once, so the cleared box does not read as "nothing happened".
       say(one ? (p ? "Reading the profile and adding it…" : "Adding the profile…") : `Adding ${lines.length} rows…`);
-      void send(one ? { do: p ? "extract" : "add", openingId: job, url: text.trim(), level } : { do: "paste", openingId: job, rows: text, level });
+      const where = addLoc ? { workLocationId: addLoc } : {};
+      void send(
+        one
+          ? { do: p ? "extract" : "add", openingId: job, url: text.trim(), level, ...where, ...(!p && leadNote.trim() ? { note: leadNote.trim() } : {}) }
+          : { do: "paste", openingId: job, rows: text, level, ...where },
+      );
       return true;
     }
     // Not in a sheet or All: the link goes to your latest L-sheet, or starts L1.
@@ -597,6 +648,56 @@ export default function ExcelTablesView() {
   const tickedRows = rows.filter((x) => ticked.includes(x.id));
   const eligible = tickedRows.filter(canGo);
 
+  // ---- What each row can do beyond the table's own buttons (old row, 2 Dec 2026) ----
+  const rowLive = (x: Row): RowLive => ({
+    feedback: (text, result) => {
+      if (signedIn && job) return void send({ do: "feedback", openingId: job, entryId: x.id, feedback: text, result: result ?? "" });
+      setRows((all) => all.map((y) => (y.id === x.id ? { ...y, feedback: text ? { text, result: result ?? classifyFeedback(text), today: true, mine: true } : null } : y)));
+      say(text ? " - feedback saved, it goes into today's End of day" : " - feedback taken off", x.name);
+    },
+    log: (channel, note) => {
+      if (signedIn && job) return void send({ do: "log", openingId: job, entryId: x.id, channel, note });
+      edit(x.id, { notes: [...x.notes, `Approached (${channel}): ${note}`] });
+      say(" - approach logged", x.name);
+    },
+    leadNote: liveData?.canNote || (!signedIn && me.lead)
+      ? (note) => {
+          if (signedIn && job) return void send({ do: "leadNote", openingId: job, entryId: x.id, note });
+          setRows((all) => all.map((y) => (y.id === x.id ? { ...y, leadNotes: [...(y.leadNotes ?? []), { id: `ln${Date.now()}`, note, byRole: "TA Lead", by: "You", mine: true }] } : y)));
+          say(" - lead note added", x.name);
+        }
+      : undefined,
+    removeLeadNote: (id) => {
+      if (signedIn && job) return void send({ do: "removeLeadNote", openingId: job, entryId: x.id, noteId: id });
+      setRows((all) => all.map((y) => (y.id === x.id ? { ...y, leadNotes: (y.leadNotes ?? []).filter((n) => n.id !== id) } : y)));
+    },
+    different: () => {
+      if (signedIn && job) return void send({ do: "cvMatch", openingId: job, entryId: x.id, decision: "different" });
+      edit(x.id, { matches: undefined });
+      say(" - not the person we hold; the match is put aside", x.name);
+    },
+    refs: async () => {
+      if (!signedIn || !job) return { ok: true, people: rows.filter((y) => y.id !== x.id && y.company && y.company === x.company).map((y) => ({ id: y.id, name: y.name, line: y.title, phone: y.phone ?? null })) };
+      const got = await askLink<{ colleagues: { id: string; fullName: string; currentTitle: string; currentEmployer: string; phone: string | null; email: string | null }[] }>(
+        { do: "companyRefs", openingId: job, company: x.company, ...(liveById.get(x.id)?.cvId ? { candidateId: liveById.get(x.id)!.cvId } : {}) },
+      );
+      return got.ok
+        ? { ok: true, people: got.colleagues.map((c) => ({ id: c.id, name: c.fullName, line: [c.currentTitle, c.currentEmployer].filter(Boolean).join(" · "), phone: c.phone ?? c.email })) }
+        : got;
+    },
+    find: signedIn && job
+      ? {
+          find: async () => {
+            const res = await askLink<{ hits: { candidateId: string; fullName: string; currentTitle: string | null; currentEmployer: string | null; hasCv: boolean }[] }>({ do: "findCv", openingId: job, entryId: x.id });
+            return res.ok
+              ? { ok: true as const, hits: res.hits.map((h) => ({ id: h.candidateId, name: h.fullName, detail: [h.currentTitle, h.currentEmployer, h.hasCv ? "CV on file" : "no CV yet"].filter(Boolean).join(" · ") })) }
+              : res;
+          },
+          choose: (id) => send({ do: "chooseCv", openingId: job, entryId: x.id, candidateId: id }),
+        }
+      : undefined,
+  });
+
   // ---- Export: the old layout - Interested, then Pending, then Not interested ----
   const exportRows = () => {
     const order: Interest[] = ["yes", "approach", "no"];
@@ -688,14 +789,59 @@ export default function ExcelTablesView() {
           L-sheet
         </button>
         <div className="ml-auto flex shrink-0 items-center gap-2 max-md:ml-0">
-          <CaptureChip />
+          {signedIn && job && <HhUploadButton disabled={!!gate} onPick={async (file) => {
+            if (locations.length > 1 && !addLoc) return say("Pick a work location above first - the CV belongs to one.", undefined, true);
+            say("Uploading the CV…");
+            const res = await uploadHeadhunted(job, file, addLoc);
+            say(res.message, undefined, !res.ok);
+          }} />}
+          <CaptureChip token={liveData?.extensionToken ?? null} live={signedIn} />
           <ExportMenu
             rows={exportRows}
-            file={`PGP Glass - Head of SAP - ${sheetName ? `L${sheetName.n}` : sheet === "all" ? "All sheets" : "Not in a sheet"}.csv`}
+            file={`Excel Tables - ${sheetName ? `L${sheetName.n}` : sheet === "all" ? "All sheets" : "Not in a sheet"}.csv`}
             onCopied={() => say("Copied - paste it into Excel")}
+            server={
+              signedIn && job
+                ? async (all) => {
+                    const params: Record<string, string> = all ? { all: "1" } : {
+                      ...(typeof sheet === "number" ? { level: String(sheet) } : {}),
+                      ...(interest !== "all" ? { status: interest === "yes" ? "interested" : interest === "no" ? "not_interested" : "pending" } : {}),
+                      ...(owner ? { by: owner } : {}),
+                      ...(eyeOnly ? { imark: "1" } : {}),
+                      ...(addOnsOnly ? { addons: "1" } : {}),
+                      ...(q ? { q } : {}),
+                    };
+                    if (loc) params.location = loc;
+                    const fault = await downloadExport(job, params);
+                    say(fault ?? "Downloaded - the Excel file has a sheet per person and L, with links", undefined, !!fault);
+                  }
+                : undefined
+            }
           />
         </div>
       </div>
+
+      {/* The opening's work locations, as the old table's tabs: each profile belongs to one. */}
+      {signedIn && locations.length > 1 && (
+        <div role="tablist" aria-label="Work location" className="mt-[max(0.9rem,10px)] flex flex-wrap gap-1">
+          {[{ id: "", name: "Every location" }, ...locations].map((l) => (
+            <button
+              key={l.id || "all"}
+              type="button"
+              role="tab"
+              aria-selected={loc === l.id}
+              onClick={() => {
+                setLoc(l.id);
+                setPage(1);
+              }}
+              className={"rounded-full px-[max(1rem,12px)] py-[max(0.45rem,6px)] text-small transition-colors " + (loc === l.id ? "bg-ink text-white" : "text-ink-2 hover:bg-surface-2 hover:text-ink")}
+            >
+              {l.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {liveData?.seesEveryone && <WorkByPerson rows={rows} today={todayKey} />}
 
       {undo && (
         <div
@@ -727,7 +873,8 @@ export default function ExcelTablesView() {
 
       <PasteBar
         disabled={!!gate}
-        onAdd={addFromPaste}
+        canNote={!!liveData?.canNote}
+        onAdd={(text, note) => addFromPaste(text, undefined, note)}
         onExtract={async (text) => {
           const link = text.trim();
           if (!LI.test(link) || link.includes("\n")) {
@@ -811,7 +958,7 @@ export default function ExcelTablesView() {
           </label>
           <PillMenu
             key={`by-${by}`}
-            options={BY}
+            options={liveData?.seesEveryone ? [...BY, ...(liveData.people ?? []).filter((p) => p.id !== liveData.me).map((p) => ({ value: p.name, label: p.name }))] : BY}
             initial={by}
             onChange={setBy}
             prefix="Added by:"
@@ -827,6 +974,16 @@ export default function ExcelTablesView() {
             mark="tick"
             pillClass={FIELD_PILL + " text-ink-2"}
           />
+          {added === "day" && (
+            <input
+              type="date"
+              value={day}
+              max={todayKey}
+              onChange={(e) => setDay(e.target.value)}
+              aria-label="Added on this day"
+              className={FIELD_PILL + " text-ink-2"}
+            />
+          )}
           <PillMenu key={`g-${gender}`} options={GENDERS} initial={gender} onChange={(v) => setKept({ gender: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
           <PillMenu key={`e-${education}`} options={educationChoices(rows)} initial={education} onChange={(v) => setKept({ education: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
           <PillMenu key={`h-${home}`} options={locationChoices(rows.map((x) => x.home))} initial={home} onChange={(v) => setKept({ home: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
@@ -846,12 +1003,17 @@ export default function ExcelTablesView() {
           (ticked.length ? "pb-20" : "")
         }
       >
-        <table className="w-full min-w-[max(64rem,1000px)] table-fixed border-separate border-spacing-0 text-left">
+        {/* What is on screen, as the old table's "You're viewing" line. */}
+        <p className="sticky left-0 px-4 pt-[max(0.6rem,7px)] text-caption text-ink-3">
+          Viewing {[loc && locName(loc), by === "all" ? "everyone" : by === ME ? "your rows" : by, sheet === "all" ? "all sheets" : sheet === null ? "not in a sheet" : `L${sheet}`, interest === "all" ? "" : INTEREST_TABS.find((t) => t.key === interest)?.label].filter(Boolean).join(" › ")} — {shown.length}
+        </p>
+        <table className="w-full min-w-[max(80rem,1180px)] table-fixed border-separate border-spacing-0 text-left">
           <colgroup>
             <col className="w-[max(3rem,38px)]" />
-            <col className="w-[34%]" />
+            <col className="w-[28%]" />
             <col className="w-[max(10.5rem,128px)]" />
             <col className="w-[max(13rem,150px)]" />
+            <col className="w-[max(17rem,200px)]" />
             <col className="w-[max(5.5rem,68px)]" />
             <col />
           </colgroup>
@@ -863,6 +1025,7 @@ export default function ExcelTablesView() {
               <th className={TH}>Person</th>
               <th className={TH}>Phone</th>
               <th className={TH}>Interest</th>
+              <th className={TH} title="What they said on the call. It goes into today's End of day as Profile Feedback.">Profile feedback</th>
               <th className={TH}>
                 <span className="sr-only">Eye-mark and notes</span>
               </th>
@@ -872,10 +1035,11 @@ export default function ExcelTablesView() {
             </tr>
           </thead>
           <tbody>
-            {shown.map((x, i) => (
+            {shown.slice(0, page * PAGE).map((x, i) => (
               <TableRow
                 key={x.id}
                 x={x}
+                live={rowLive(x)}
                 mine={mine(x)}
                 blocked={!!gate}
                 up={shown.length > 4 && i >= shown.length - 3}
@@ -911,6 +1075,15 @@ export default function ExcelTablesView() {
             ))}
           </tbody>
         </table>
+        {shown.length > page * PAGE && (
+          <button
+            type="button"
+            onClick={() => setPage((p) => p + 1)}
+            className="mx-auto my-3 flex rounded-full border border-border px-4 py-2 text-small text-ink-2 hover:bg-surface-2 hover:text-ink"
+          >
+            Show {Math.min(PAGE, shown.length - page * PAGE)} more · {shown.length - page * PAGE} left
+          </button>
+        )}
         {shown.length === 0 && (
           <div className="flex flex-col items-center gap-3 py-14 text-center text-small text-ink-3">
             {inSheet > 0 && base.length === 0 && added !== "any" ? (
@@ -958,8 +1131,17 @@ export default function ExcelTablesView() {
           }}
           onOutcome={(to, why) => {
             if (signedIn && job) {
-              if (to === "approach") return say("Moving people back to To approach is not switched on here yet - do it in AURA for now.", undefined, true);
               const them = tickedRows.filter((x) => mine(x) && !x.pipeline && !x.shortlistedBy);
+              if (to === "approach") {
+                // Back to To approach = the stored outcome "Not contacted" (old edit form).
+                for (const x of them) {
+                  const lr = liveById.get(x.id);
+                  if (lr) void sendLink(actionFor(lr, { outcome: "no_contact" }, job, x.notes.length, locations)!);
+                }
+                say(`${them.length} sent back to To approach - the table shows each answer in a moment`);
+                setTimeout(() => void reload(), 2000);
+                return;
+              }
               for (const x of them)
                 void sendLink({ do: "interest", openingId: job, entryId: x.id, interest: to === "yes" ? "interested" : "not_interested", ...(to === "no" ? { reason: why ?? "" } : {}) });
               say(`${them.length} sent to the TA System - the table shows each answer in a moment`);
@@ -1001,6 +1183,14 @@ export default function ExcelTablesView() {
             say(
               `${ticked.length} changed to ${to === "no" ? "Not interested" : "To approach"}`,
             );
+          }}
+          locations={signedIn ? locations.map((l) => l.name) : LOCATIONS}
+          inPipeline={tickedRows.filter((x) => mine(x) && x.pipeline).length}
+          onStage={(stage, label) => {
+            const them = tickedRows.filter((x) => mine(x) && x.pipeline);
+            if (signedIn && job) return void send({ do: "stageMany", openingId: job, entryId: them.map((x) => x.id), stage });
+            setRows((all) => all.map((x) => (them.some((y) => y.id === x.id) ? { ...x, pipeline: label } : x)));
+            say(`${them.length} moved to ${label}`);
           }}
           onLocation={(loc) => {
             if (signedIn && job) {
@@ -1134,20 +1324,27 @@ function SheetChip({
 /** "Paste a LinkedIn profile link — or paste many rows straight from Excel". */
 function PasteBar({
   disabled,
+  canNote,
   onAdd,
   onExtract,
 }: {
   disabled: boolean;
-  onAdd: (text: string) => boolean;
+  /** A lead may add a note every TA on the job sees, with the profile (old add form). */
+  canNote?: boolean;
+  onAdd: (text: string, note: string) => boolean;
   onExtract: (text: string) => Promise<boolean>;
 }) {
   const [text, setText] = useState("");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   // Always green, as drawn; an empty press puts the cursor in the box.
   const box = useRef<HTMLTextAreaElement>(null);
   const go = () => {
     if (!text.trim()) return box.current?.focus();
-    if (onAdd(text)) setText("");
+    if (onAdd(text, note)) {
+      setText("");
+      setNote("");
+    }
   };
   const extract = async () => {
     if (!text.trim()) return box.current?.focus();
@@ -1174,6 +1371,17 @@ function PasteBar({
         aria-label="Paste a LinkedIn profile link or Excel rows"
         className="min-w-0 flex-1 resize-none bg-transparent py-1.5 text-small text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
       />
+      {canNote && (
+        <input
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={500}
+          disabled={disabled}
+          placeholder="Lead note (optional)"
+          aria-label="Lead note for this profile"
+          className="w-[max(14rem,150px)] min-w-0 rounded-full bg-surface px-3 py-1.5 text-small text-ink outline-none placeholder:text-ink-3 max-md:hidden"
+        />
+      )}
       <button
         type="button"
         onClick={extract}
@@ -1233,6 +1441,7 @@ function Toggle({
 /** One person. */
 function TableRow({
   x,
+  live: rl,
   mine,
   blocked,
   up,
@@ -1246,6 +1455,7 @@ function TableRow({
   onRemove,
 }: {
   x: Row;
+  live: RowLive;
   mine: boolean;
   blocked: boolean;
   /** Near the bottom of the list: panels open upwards. */
@@ -1260,6 +1470,7 @@ function TableRow({
   onRemove: () => void;
 }) {
   const can = mine && !blocked;
+  const whyBlocked = () => say("Start your workday on Today first - then you can add numbers and feedback.", undefined, true);
   const { go } = useOpeningView();
   // The linked CV, read in a window over the table (the name opens it). The backend row
   // carries no candidate id yet, so until it does the viewer shows the sample layout.
@@ -1340,13 +1551,17 @@ function TableRow({
       <td className={TD}>
         <Phone
           x={x}
-          can={can}
+          can={mine}
           up={up}
           onSave={(phone, via) => edit({ phone, via })}
+          onBlocked={blocked ? whyBlocked : undefined}
         />
       </td>
       <td className={TD}>
         <InterestChip x={x} />
+      </td>
+      <td className={TD}>
+        <FeedbackCell x={x} can={mine} up={up} onSave={rl.feedback} onBlocked={blocked ? whyBlocked : undefined} />
       </td>
       <td className={TD}>
         <div className="flex items-center gap-0.5">
@@ -1374,6 +1589,11 @@ function TableRow({
           >
             <EyeIcon />
           </button>
+          {(x.leadNotes?.length ?? 0) > 0 && (
+            <span title={x.leadNotes!.map((n) => `${n.byRole}${n.by ? ` (${n.by})` : ""}: ${n.note}`).join("\n")} className="rounded-full bg-info-soft px-2 text-caption font-medium text-info">
+              Lead note{x.leadNotes!.length > 1 ? `s ${x.leadNotes!.length}` : ""}
+            </span>
+          )}
           {x.notes.length > 0 && (
             <NotesList
               x={x}
@@ -1496,6 +1716,7 @@ function TableRow({
                 <FindCvButton
                   name={x.name}
                   matches={x.matches}
+                  live={rl.find}
                   onView={live ? undefined : () => setCvOpen(true)}
                   up={up}
                   className="whitespace-nowrap"
@@ -1507,6 +1728,7 @@ function TableRow({
               )}
               <RowMenu
                 x={x}
+                live={rl}
                 blocked={blocked}
                 up={up}
                 edit={edit}
@@ -1924,17 +2146,21 @@ function Phone({
   can,
   up,
   onSave,
+  onBlocked,
 }: {
   x: Row;
   can: boolean;
   up: boolean;
   onSave: (phone: string, via: Via) => void;
+  /** Set when the row is the person's but their workday has not started: the click says so. */
+  onBlocked?: () => void;
 }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
   const [num, setNum] = useState("");
   const [via, setVia] = useState<Via>("mutual");
   const ok = /^\d{9,15}$/.test(digits(num));
   const start = () => {
+    if (onBlocked) return onBlocked();
     if (open) return setOpen(false);
     setNum(x.phone ?? "");
     setVia(x.via ?? (x.phone ? "other" : "mutual"));
@@ -2102,6 +2328,7 @@ function NoButton({
 /** The row's ⋯: what the old row panel holds - an approach, a note, add-on, details, remove. */
 function RowMenu({
   x,
+  live: rl,
   blocked,
   up,
   edit,
@@ -2109,6 +2336,7 @@ function RowMenu({
   onRemove,
 }: {
   x: Row;
+  live: RowLive;
   blocked: boolean;
   up?: boolean;
   edit: (patch: Partial<Row>) => void;
@@ -2116,9 +2344,9 @@ function RowMenu({
   onRemove: () => void;
 }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
-  const [mode, setMode] = useState<"menu" | "approach" | "note" | "details">(
-    "menu",
-  );
+  const [mode, setMode] = useState<"menu" | "approach" | "note" | "lead" | "details" | "history" | "refs">("menu");
+  const [channel, setChannel] = useState("linkedin");
+  const [outcome, setOutcome] = useState(x.outcome ?? "");
   const [text, setText] = useState("");
   const [name, setName] = useState(x.name);
   const [company, setCompany] = useState(x.company);
@@ -2168,6 +2396,31 @@ function RowMenu({
               >
                 Log an approach
               </button>
+              {rl.leadNote && (
+                <button role="menuitem" type="button" className={item} onClick={() => setMode("lead")}>
+                  Add a lead note
+                </button>
+              )}
+              <button role="menuitem" type="button" className={item} onClick={() => setMode("history")}>
+                History ({(x.log?.length ?? 0) + (x.leadNotes?.length ?? 0)})
+              </button>
+              <button role="menuitem" type="button" disabled={!x.company} title={x.company ? undefined : "No company on this row"} className={item} onClick={() => setMode("refs")}>
+                Company reference
+              </button>
+              {!x.hasCv && (x.matches?.length ?? 0) > 0 && (
+                <button
+                  role="menuitem"
+                  type="button"
+                  disabled={blocked}
+                  className={item}
+                  onClick={() => {
+                    rl.different();
+                    close();
+                  }}
+                >
+                  Not the person we hold
+                </button>
+              )}
               <button
                 role="menuitem"
                 type="button"
@@ -2202,7 +2455,7 @@ function RowMenu({
                 className={item}
                 onClick={() => setMode("details")}
               >
-                Edit name and company
+                Edit details
               </button>
               <button
                 role="menuitem"
@@ -2236,6 +2489,18 @@ function RowMenu({
                 maxLength={120}
                 className={INPUT}
               />
+              {x.outcome !== undefined && (
+                <label className="text-caption text-ink-3">
+                  Outcome
+                  <select value={outcome} onChange={(e) => setOutcome(e.target.value)} className={INPUT + " mt-1"}>
+                    {OUTCOMES.map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -2248,7 +2513,7 @@ function RowMenu({
                   type="button"
                   disabled={!name.trim()}
                   onClick={() => {
-                    edit({ name: name.trim(), company: company.trim() });
+                    edit({ name: name.trim(), company: company.trim(), ...(outcome && outcome !== x.outcome ? { outcome } : {}) });
                     say(" saved", name.trim());
                     close();
                   }}
@@ -2258,13 +2523,35 @@ function RowMenu({
                 </button>
               </div>
             </div>
+          ) : mode === "history" ? (
+            <RowHistory x={x} onRemoveLead={rl.removeLeadNote} onBack={() => setMode("menu")} />
+          ) : mode === "refs" ? (
+            <CompanyRefs x={x} load={rl.refs} onBack={() => setMode("menu")} />
           ) : (
             <div className="flex flex-col gap-2 p-2">
               <p className="text-caption text-ink-3">
                 {mode === "approach"
-                  ? "How did you reach them? (LinkedIn message, call…)"
-                  : "A note for this row"}
+                  ? "How did you reach them, and what happened?"
+                  : mode === "lead"
+                    ? "A lead note - every TA on this job sees it"
+                    : "A note for this row"}
               </p>
+              {mode === "approach" && (
+                <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Channel">
+                  {CHANNELS.map(([v, l]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={channel === v}
+                      onClick={() => setChannel(v)}
+                      className={"rounded-full px-2.5 py-1 text-caption transition-colors " + (channel === v ? "bg-ink text-white" : "bg-surface-2 text-ink-2 hover:text-ink")}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              )}
               <textarea
                 autoFocus
                 value={text}
@@ -2285,19 +2572,12 @@ function RowMenu({
                   type="button"
                   disabled={!text.trim()}
                   onClick={() => {
-                    edit({
-                      notes: [
-                        ...x.notes,
-                        (mode === "approach" ? "Approached: " : "") +
-                          text.trim(),
-                      ],
-                    });
-                    say(
-                      mode === "approach"
-                        ? " - approach logged"
-                        : " - note added",
-                      x.name,
-                    );
+                    if (mode === "approach") rl.log(channel, text.trim());
+                    else if (mode === "lead") rl.leadNote?.(text.trim());
+                    else {
+                      edit({ notes: [...x.notes, text.trim()] });
+                      say(" - note added", x.name);
+                    }
                     close();
                   }}
                   className="rounded-full bg-brand px-3 py-1 text-small font-medium text-white disabled:opacity-40"
@@ -2323,6 +2603,9 @@ function BulkBar({
   onOutcome,
   onLocation,
   onPipeline,
+  locations,
+  inPipeline,
+  onStage,
 }: {
   count: number;
   eligible: number;
@@ -2332,8 +2615,12 @@ function BulkBar({
   onOutcome: (to: Interest, why?: string) => void;
   onLocation: (loc: string) => void;
   onPipeline: () => void;
+  locations: string[];
+  /** Picked people already in the pipeline: they can be moved there in one go. */
+  inPipeline: number;
+  onStage: (stage: string, label: string) => void;
 }) {
-  const [mode, setMode] = useState<"" | "note" | "outcome" | "location">("");
+  const [mode, setMode] = useState<"" | "note" | "outcome" | "location" | "stage">("");
   const [text, setText] = useState("");
   const [to, setTo] = useState<Interest>("yes");
   const bar = useRef<HTMLDivElement>(null);
@@ -2436,12 +2723,23 @@ function BulkBar({
                 Mark {count}
               </button>
             </div>
+          ) : mode === "stage" ? (
+            <div className="flex w-60 flex-col">
+              <p className="px-3 pb-1 pt-1 text-small font-medium text-ink">Move {inPipeline} in the pipeline to</p>
+              {BULK_STAGES.map(([v, l]) => (
+                <button key={v} type="button" onClick={() => (onStage(v, l), done())} className="rounded-sm px-3 py-2 text-left text-small hover:bg-surface-2">
+                  {l}
+                </button>
+              ))}
+              <p className="px-3 pt-1 text-caption text-ink-3">Interviews, offers and placements are done on the Pipeline.</p>
+            </div>
           ) : (
             <div className="flex w-60 flex-col">
               <p className="px-3 pb-1 pt-1 text-small font-medium text-ink">
                 Work location for {count}
               </p>
-              {LOCATIONS.map((l) => (
+              {locations.length === 0 && <p className="px-3 py-2 text-small text-ink-3">This job has no work locations.</p>}
+              {locations.map((l) => (
                 <button
                   key={l}
                   type="button"
@@ -2485,6 +2783,11 @@ function BulkBar({
         >
           Work location…
         </button>
+        {inPipeline > 0 && (
+          <button type="button" disabled={blocked} onClick={() => setMode(mode === "stage" ? "" : "stage")} className={item(mode === "stage")}>
+            Move in pipeline…
+          </button>
+        )}
         {/* Only when some of the picked are Interested and not in the pipeline
             yet - "Add 0 to pipeline" said nothing (owner, 14 Nov 2026). Marking
             people Interested puts them in the pipeline by itself. */}
@@ -2519,7 +2822,8 @@ function BulkBar({
 }
 
 /** The Chrome capture extension: connected or not, and what it does. */
-function CaptureChip() {
+function CaptureChip({ token, live }: { token: string | null; live: boolean }) {
+  const [copied, setCopied] = useState(false);
   const { open, setOpen, root, panel, shown } = useLiftMenu();
   return (
     <div ref={root} className="relative">
@@ -2557,6 +2861,30 @@ function CaptureChip() {
           On a LinkedIn profile, press the capture button and the person lands
           in your sheet for today, with what the page shows. It reads only the
           page you have open, when you press it.
+          {live && (
+            <>
+              <ol className="mt-3 list-decimal space-y-1 pl-4 text-caption">
+                <li>In Chrome open chrome://extensions and turn on Developer mode.</li>
+                <li>Load unpacked and choose the extension folder.</li>
+                <li>Open the extension&apos;s settings and paste the key below.</li>
+                <li>Choose who you are, the opening and its work location.</li>
+              </ol>
+              {token ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(token);
+                    setCopied(true);
+                  }}
+                  className="mt-3 w-full rounded-sm bg-surface-2 px-3 py-2 text-left font-mono text-caption text-ink hover:bg-surface-3"
+                >
+                  {copied ? "Key copied" : "Copy the access key"}
+                </button>
+              ) : (
+                <p className="mt-3 text-caption text-ink-3">Only someone working this job gets the key.</p>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>
@@ -2568,10 +2896,13 @@ function ExportMenu({
   rows,
   file,
   onCopied,
+  server,
 }: {
   rows: () => string[][];
   file: string;
   onCopied: () => void;
+  /** Signed in: the TA System's own Excel file (a sheet per person and L, with links). */
+  server?: (all: boolean) => Promise<void>;
 }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
   const csv = (r: string[][]) =>
@@ -2657,8 +2988,18 @@ function ExportMenu({
               setOpen(false);
             }}
           >
-            Download this sheet
+            {server ? "Download as CSV" : "Download this sheet"}
           </button>
+          {server && (
+            <>
+              <button role="menuitem" type="button" className={item} onClick={() => (setOpen(false), void server(false))}>
+                Download this view (.xlsx)
+              </button>
+              <button role="menuitem" type="button" className={item} onClick={() => (setOpen(false), void server(true))}>
+                Download everything (.xlsx)
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -2811,5 +3152,308 @@ function NotesList({
         </div>
       )}
     </span>
+  );
+}
+
+/** What a row can do beyond its own buttons; sample mode answers on screen (2 Dec 2026). */
+type FindLive = {
+  find: () => Promise<{ ok: true; hits: { id: string; name: string; detail: string }[] } | { ok: false; message: string }>;
+  choose: (id: string) => Promise<boolean>;
+};
+type RowLive = {
+  feedback: (text: string, result: "positive" | "negative" | null) => void;
+  log: (channel: string, note: string) => void;
+  leadNote?: (note: string) => void;
+  removeLeadNote: (id: string) => void;
+  different: () => void;
+  refs: () => Promise<{ ok: true; people: { id: string; name: string; line: string; phone: string | null }[] } | { ok: false; message: string }>;
+  find?: FindLive;
+};
+
+/** The old bulk stage move's stages (lib/bulkStages); interviews and offers stay on the Pipeline. */
+const BULK_STAGES: [string, string][] = [
+  ["ta_follow_up", "TA Follow-up"], ["director_review", "Director Review"], ["director_shortlist", "Director Shortlist"],
+  ["client_shortlist", "Client Shortlist"], ["rejected", "Rejected"], ["dropped_out", "Dropped out"],
+];
+
+/**
+ * Profile feedback on the row (owner 2 Dec 2026: "every user able to add this detail through
+ * the Excel sheet"): what they said on the call, and whether it gave a contact. Saved as today's
+ * Profile Feedback call, so it goes into the End of day. The result is read off the words and a
+ * click on it flips it. A call from an earlier day shows read only, with "Add today's".
+ */
+function FeedbackCell({
+  x,
+  can,
+  up,
+  onSave,
+  onBlocked,
+}: {
+  x: Row;
+  can: boolean;
+  up?: boolean;
+  onSave: (text: string, result: "positive" | "negative" | null) => void;
+  onBlocked?: () => void;
+}) {
+  const { open, setOpen, root, panel, shown } = useLiftMenu();
+  const today = x.feedback?.today && x.feedback.mine ? x.feedback : null;
+  const [text, setText] = useState("");
+  const [picked, setPicked] = useState<"positive" | "negative" | null>(null);
+  const result = picked ?? (text.trim() ? classifyFeedback(text) : null);
+  const start = () => {
+    if (onBlocked) return onBlocked();
+    setText(today?.text ?? "");
+    setPicked(today?.result ?? null);
+    setOpen(true);
+  };
+  const save = () => {
+    onSave(text.trim(), text.trim() ? picked : null);
+    setOpen(false);
+  };
+  const chip = (r: "positive" | "negative") =>
+    "shrink-0 rounded-full px-2 text-caption font-medium " + (r === "positive" ? "bg-success-soft text-success" : "bg-danger-soft text-danger");
+  return (
+    <div ref={root} className="relative min-w-0">
+      {x.feedback ? (
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <button
+            type="button"
+            disabled={!can}
+            onClick={start}
+            aria-expanded={open}
+            title={x.feedback.text}
+            className="line-clamp-2 w-full min-w-0 text-left text-small text-ink hover:text-brand disabled:hover:text-ink"
+          >
+            {x.feedback.text}
+            {!x.feedback.today && <span className="block text-caption text-ink-3">{x.feedback.date}{x.feedback.by ? ` · ${x.feedback.by}` : ""}</span>}
+          </button>
+          {today ? (
+            <button
+              type="button"
+              disabled={!can}
+              title="Read off the words - click to change"
+              onClick={() => onSave(today.text, today.result === "positive" ? "negative" : "positive")}
+              className={chip(today.result)}
+            >
+              {today.result === "positive" ? "Positive" : "Not successful"}
+            </button>
+          ) : (
+            <span className={chip(x.feedback.result)}>{x.feedback.result === "positive" ? "Positive" : "Not successful"}</span>
+          )}
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={!can}
+          onClick={start}
+          aria-expanded={open}
+          className="whitespace-nowrap text-ink-3 transition-colors hover:text-brand disabled:hover:text-ink-3"
+        >
+          + add feedback
+        </button>
+      )}
+      {x.feedback && !today && can && (
+        <button type="button" onClick={start} className="mt-0.5 text-caption text-brand hover:underline">
+          Add today&apos;s
+        </button>
+      )}
+      {shown && (
+        <div ref={panel} role="dialog" aria-label={`Profile feedback for ${x.name}`} className={LIFT + place(up) + " left-0 w-[max(22rem,260px)]"}>
+          <p className="text-caption text-ink-3">
+            {x.name}
+            {x.company ? ` · ${x.company}` : ""}
+            {x.phone ? ` · ${x.phone}` : ""}
+          </p>
+          <textarea
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                if (text.trim()) save();
+              }
+            }}
+            rows={3}
+            maxLength={2000}
+            placeholder="What did they say? e.g. will share a contact on WhatsApp"
+            className={INPUT + " mt-1.5 resize-none"}
+          />
+          <div className="mt-2 flex items-center gap-2">
+            {result && (
+              <button
+                type="button"
+                title="Read off the words - click to change"
+                onClick={() => setPicked(result === "positive" ? "negative" : "positive")}
+                className={chip(result)}
+              >
+                {result === "positive" ? "Positive – contacts available" : "Not successful"}
+              </button>
+            )}
+            <span className="ml-auto" />
+            {today && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSave("", null);
+                  setOpen(false);
+                }}
+                className="px-2 text-small text-danger"
+              >
+                Remove
+              </button>
+            )}
+            <button type="button" onClick={() => setOpen(false)} className="px-2 text-small text-ink-2">
+              Cancel
+            </button>
+            <button type="button" disabled={!text.trim()} onClick={save} className="rounded-full bg-brand px-3 py-1 text-small font-medium text-white disabled:opacity-40">
+              Save
+            </button>
+          </div>
+          <p className="mt-2 text-caption text-ink-3">Goes into today&apos;s End of day as Profile Feedback.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const CHANNEL_WORD = Object.fromEntries(CHANNELS) as Record<string, string>;
+const when = (t: number) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Colombo" });
+
+/** The row's approaches and lead notes, newest first (the old row's conversation log). */
+function RowHistory({ x, onRemoveLead, onBack }: { x: Row; onRemoveLead: (id: string) => void; onBack: () => void }) {
+  const log = [...(x.log ?? [])].reverse();
+  return (
+    <div className="flex max-h-[max(22rem,260px)] w-[max(20rem,240px)] flex-col gap-2 overflow-auto p-2">
+      <button type="button" onClick={onBack} className="self-start text-caption text-brand hover:underline">
+        ← Back
+      </button>
+      {(x.leadNotes ?? []).map((n) => (
+        <div key={n.id} className="rounded-sm bg-info-soft p-2 text-small text-ink">
+          <p className="text-caption font-medium text-info">
+            {n.byRole}
+            {n.by ? ` · ${n.by}` : ""}
+          </p>
+          {n.note}
+          {n.mine && (
+            <button type="button" onClick={() => onRemoveLead(n.id)} className="mt-1 block text-caption text-danger hover:underline">
+              Remove
+            </button>
+          )}
+        </div>
+      ))}
+      {log.map((l, i) => (
+        <div key={i} className="border-b border-border pb-2 text-small text-ink last:border-0">
+          <p className="text-caption text-ink-3">
+            {when(l.at)} · {CHANNEL_WORD[l.channel] ?? l.channel}
+            {l.by ? ` · ${l.by}` : ""}
+          </p>
+          {l.note}
+        </div>
+      ))}
+      {!log.length && !(x.leadNotes ?? []).length && <p className="text-small text-ink-3">Nothing logged on this row yet.</p>}
+    </div>
+  );
+}
+
+/** Company Reference: people we hold who worked at the row's company (old row). */
+function CompanyRefs({ x, load, onBack }: { x: Row; load: RowLive["refs"]; onBack: () => void }) {
+  const [got, setGot] = useState<Awaited<ReturnType<RowLive["refs"]>> | null>(null);
+  useEffect(() => {
+    let gone = false;
+    void load().then((r) => {
+      if (!gone) setGot(r);
+    });
+    return () => {
+      gone = true;
+    };
+    // Read once when the panel opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="flex max-h-[max(22rem,260px)] w-[max(20rem,240px)] flex-col gap-1.5 overflow-auto p-2">
+      <button type="button" onClick={onBack} className="self-start text-caption text-brand hover:underline">
+        ← Back
+      </button>
+      <p className="text-caption text-ink-3">People we hold who worked at {x.company}</p>
+      {!got ? (
+        <p className="text-small text-ink-3">Looking…</p>
+      ) : !got.ok ? (
+        <p className="text-small text-danger">{got.message}</p>
+      ) : got.people.length === 0 ? (
+        <p className="text-small text-ink-3">Nobody else from {x.company} in the database.</p>
+      ) : (
+        got.people.slice(0, 30).map((p) => (
+          <div key={p.id} className="text-small text-ink">
+            <span className="font-medium">{p.name}</span>
+            {p.line && <span className="block text-caption text-ink-3">{p.line}</span>}
+            {p.phone && <span className="block font-mono text-caption text-ink-2">{p.phone}</span>}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+/** "Upload headhunted CV" (old table): a CV a headhunted person sent, read into the database. */
+function HhUploadButton({ disabled, onPick }: { disabled: boolean; onPick: (file: File) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept=".pdf,.doc,.docx"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) onPick(f);
+        }}
+      />
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => input.current?.click()}
+        title="A CV a headhunted person sent: it is read and linked like any other (10 MB at most)"
+        className={BTN + " gap-2 border border-border text-ink hover:bg-surface-2 disabled:opacity-40"}
+      >
+        Upload headhunted CV
+      </button>
+    </>
+  );
+}
+
+/** Work by person, for a lead (old table's cards): rows added, today's, and today's first to last time. */
+function WorkByPerson({ rows, today }: { rows: Row[]; today: string }) {
+  const time = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Colombo" });
+  const by = new Map<string, Row[]>();
+  for (const x of rows) by.set(x.addedBy, [...(by.get(x.addedBy) ?? []), x]);
+  if (by.size === 0) return null;
+  return (
+    <details className="mt-[max(0.9rem,10px)] rounded-md border border-border bg-surface px-4 py-2">
+      <summary className="cursor-pointer text-small font-medium text-ink">Work by person</summary>
+      <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(max(14rem,170px),1fr))] gap-2 pb-1">
+        {[...by.entries()].map(([who, list]) => {
+          const done = list.filter((x) => x.at && colomboDay(x.at) === today).map((x) => x.at!).sort((a, b) => a - b);
+          const hours = Array.from({ length: 12 }, (_, i) => done.filter((t) => Number(new Date(t + 5.5 * 3600_000).toISOString().slice(11, 13)) === 8 + i).length);
+          const top = Math.max(1, ...hours);
+          return (
+            <div key={who} className="rounded-sm bg-surface-2 p-2.5 text-small">
+              <p className="font-medium text-ink">{who === ME ? "You" : who}</p>
+              <p className="text-caption text-ink-2">
+                {list.length} in all · {done.length} today
+                {done.length ? ` · ${time(done[0])}–${time(done[done.length - 1])}` : ""}
+              </p>
+              <div className="mt-1.5 flex h-6 items-end gap-0.5" title="Added today, 8:00 to 20:00">
+                {hours.map((n, i) => (
+                  <span key={i} className="flex-1 rounded-xs bg-brand/70" style={{ height: `${(n / top) * 100}%`, minHeight: n ? 2 : 0 }} />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </details>
   );
 }

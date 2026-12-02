@@ -859,7 +859,9 @@ const COUNTS: Partial<Record<View, string>> = {
 // The opening itself is not in either set: it holds both, so it has its own Job
 // button at the bar's left (owner, 13 Nov 2026 - an "Overview" in ATS beside the
 // Headhunting Overview read as the same thing twice).
-const tabsOf = (set: ViewSet): View[] => (set === "hh" ? HH_VIEWS : VIEW_TABS).map(([k]) => k);
+// Profile Feedback is a column of Excel Tables now (owner 2 Dec 2026): not a tab of its own;
+// the "hh-referees" key stays so old links and Ask AURA still open its call sheet.
+const tabsOf = (set: ViewSet): View[] => (set === "hh" ? HH_VIEWS : VIEW_TABS).map(([k]) => k).filter((k) => k !== "hh-referees");
 
 // The set last looked at, so the bar opened from the opening itself shows it again.
 const SET_KEY = "ta-ui:view-set";

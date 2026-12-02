@@ -27,6 +27,15 @@ export type LiveRow = {
   createdAt: number;
   workLocationId: string | null;
   notes: { id: string; note: string; mine: boolean }[];
+  /** Lead notes, the approach log, today's profile feedback and the saved capture (2 Dec 2026). */
+  leadNotes?: { id: string; note: string; byRole: string; by?: string; at?: number; mine: boolean }[];
+  log?: { at: number; channel: string; note: string; by?: string }[];
+  addedById?: string;
+  feedback?: { text: string; result: "positive" | "negative"; date: string; today: boolean; mine: boolean; by: string } | null;
+  profile?: {
+    name: string; headline: string; place: string; title: string; company: string; about: string; skills: string[];
+    experience: { title: string; company: string; period: string }[]; education: { school: string; degree: string }[];
+  } | null;
   /** The linked person's facts for the shared filters (26 Nov); missing from an older backend. */
   gender?: string | null;
   qualification?: string | null;
@@ -39,7 +48,23 @@ export type LiveLinks = {
   sheets: { n: number; at: number; name: string | null }[];
   undo: { n: number; name: string | null } | null;
   locations: { id: string; name: string }[];
+  canNote?: boolean;
+  seesEveryone?: boolean;
+  /** Whose L-sheets these are (the viewer, or the person picked under Added by). */
+  sheetOwner?: string;
+  people?: { id: string; name: string }[];
+  me?: string;
+  today?: string;
+  extensionToken?: string | null;
 };
+
+/** The stored outcomes an approach can have, in the old row's words. */
+export const OUTCOMES: [string, string][] = [
+  ["no_contact", "Not contacted"], ["contacted", "Contacted"], ["responded", "Responded"], ["cv_received", "CV received"],
+  ["shortlisted", "Shortlisted"], ["declined", "Declined"], ["unreachable", "Unreachable"],
+];
+/** The approach channels of the old row's "Log approach". */
+export const CHANNELS: [string, string][] = [["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["call", "Call"], ["email", "Email"]];
 
 /** The UI's "how did you get the number" words, and the old table's. */
 export const VIA_TO: Record<string, string> = {
@@ -97,15 +122,16 @@ export function actionFor(
     const id = locations.find((l) => l.name === patch.location)?.id;
     return id ? { do: "location", openingId: opening, linkId: row.id, workLocationId: id } : null;
   }
-  if ("phone" in patch || "name" in patch || "company" in patch) {
+  if ("phone" in patch || "name" in patch || "company" in patch || "outcome" in patch) {
     const via = "via" in patch ? VIA_TO[String(patch.via)] ?? "" : row.phoneSource ?? "";
     return {
       do: "update",
       ...base,
       name: String(patch.name ?? row.name ?? ""),
       company: String(patch.company ?? row.company ?? ""),
-      // Sent back exactly as stored: an edit never changes where they stand.
-      outcome: row.outcome,
+      // Sent back exactly as stored unless the outcome itself was changed: a phone or name
+      // edit never changes where they stand.
+      outcome: String(patch.outcome ?? row.outcome),
       phoneNumber: String(("phone" in patch ? patch.phone : row.phone) ?? ""),
       phoneSource: via,
     };

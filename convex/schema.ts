@@ -3109,6 +3109,8 @@ export default defineSchema({
     result: v.optional(v.union(v.literal("positive"), v.literal("negative"), v.null())),
     refereeId: v.optional(v.union(v.id("referees"), v.null())),
     candidateId: v.optional(v.union(v.id("candidates"), v.null())),
+    /** The Excel Tables row this call was written on (2 Dec 2026: profile feedback on the row). */
+    linkVaultId: v.optional(v.union(v.id("linkVault"), v.null())),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

@@ -737,6 +737,8 @@ export interface RefereeCall {
   result?: RefereeCallResult | null;
   refereeId?: Id | null;
   candidateId?: Id | null;
+  /** The Excel Tables row this call was written on, when it was (2 Dec 2026). */
+  linkVaultId?: Id | null;
   createdAt: number;
   updatedAt: number;
 }

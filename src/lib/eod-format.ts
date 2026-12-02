@@ -337,7 +337,8 @@ export function eodEmailHtml(input: {
   attachmentNote?: string | null;
   /** The TA's ChatGPT research link; checked again here, so only a share link is ever written as an address. */
   researchLink?: string | null;
-  /** Calls logged by this TA today; omitted entirely when there are none. */
+  /** Profile Feedback calls logged by this TA today: their own table at the end, just before the
+   *  sign-off (owner 2 Dec: "at the end of the email, a separate table"); omitted when there are none. */
   refereeCalls?: RefereeCallEmailRow[] | null;
 }): string {
   const th = 'style="border:1px solid #cfd6d1;background:#eef2ef;padding:6px 8px;text-align:left;font-size:11px;font-weight:600;white-space:nowrap"';
@@ -374,7 +375,7 @@ export function eodEmailHtml(input: {
   );
 
   const refereeCalls = input.refereeCalls?.length
-    ? `<div style="margin:16px 0 12px"><div style="font-size:13px;font-weight:700;margin-bottom:8px">Referee calls</div>${([
+    ? `<div style="margin:16px 0 12px"><div style="font-size:13px;font-weight:700;margin-bottom:8px">Profile Feedback</div>${([
         { result: "positive", label: "Positive – contacts available", background: "#e8f5ec", color: "#1b5e36", border: "#b7dcc4" },
         { result: "negative", label: "Not successful", background: "#fcebea", color: "#8a1f1b", border: "#f0c4c1" },
       ] as const).map((group) => {
@@ -414,9 +415,9 @@ export function eodEmailHtml(input: {
 ${intro}
 ${input.rows.length ? shortlist : ""}
 ${effort}
-${refereeCalls}
 ${research}
 ${input.attachmentNote ? `<p style="color:#6b736d">${esc(input.attachmentNote)}</p>` : ""}
+${refereeCalls}
 ${outro}
 </div>`;
 }

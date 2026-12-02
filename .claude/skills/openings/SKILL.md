@@ -251,6 +251,7 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - Owner flags (do not decide alone): anything that changes what users see on `/openings`, Overview, status labels, dashboard wording, or what candidates receive (JD prompts feed adverts; snippets); status/automation effects; access rules; Bin retention. Never touch the live server/backend without the owner's explicit go-ahead in conversation.
 
 ## History
+- 2026-12-02 profile-feedback-merge PR: touches shared files only - `refereeCalls.linkVaultId` (optional, the Excel Tables row a call was written on; schema, types, model/tables) and `saveLinkFeedback` / `repo.saveLinkFeedback` (profile feedback saved from an Excel row as that day's call). Nothing in this feature changes; see the excel-tables skill.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 - 2026-12-01 Jobs abroad from the new UI: the New opening sheet has a Country box (default Sri Lanka). "Hiring for" keeps Any nationality / Local / Expat. The country box is typed to search every country. A city is asked for Sri Lanka only; abroad the sheet asks just how many people, saved as one work location named after the country. Repeated Sri Lankan cities are merged. `createFields` sends `hiringFor` "local" (Local) or "" (Any nationality / Expat = no restriction). `ta/openings:create` now stores "local" as the job country's nationality (`localNationalities`, `src/lib/intakeOptions.ts`; no restriction for a country with no word there) instead of the word "local"; openings made earlier keep what they have.
 - 2026-12-01 AURA's "What we match candidates on" can be edited (Job Description, `MatchCriteria.tsx`): must-have and nice-to-have skills, level, years, salary. `ui/opening:saveRequirements` saves only the changed fields through `ta/requirements:save` (same rights; each field sent is locked against later JD readings) and starts matching again for an approved JD. Re-read asks once more when there are hand edits (it clears them). Level and years show only once read or set by hand, not the creation placeholders.
@@ -277,8 +278,8 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - 2026-11-29 New opening knows every place in Sri Lanka (radius step 2): a city found in the list (`apps/new-ui/src/lib/places.ts` over `public/lk-places.json`, the backend's `lkPlacesCore.ts` copied by `scripts/build-lk-places.ts --copy`) shows "· 15 km" in its pill (a small menu: 5-50 km / Anywhere, a line naming the towns covered); "+ Add a city" lists places with their district; AURA asks only for a shared or unknown name; "within 20 km" in the brief or a correction sets it. Saved as `workLocations[].lat/lng/radiusKm` through `createFields`. Nothing reads the distance yet (steps 3-4).
 
 <!-- skill-meta
-verified-commit: 04d75faa
-verified-hash: cc110db5dc47a7add2fa5ba8e8dec8ce4fec937a
+verified-commit: 26216025
+verified-hash: a91b72f543f58d92303fd6d3ecb1ce1982a75083
 verified-date: 2026-12-02
 sources:
   convex/ta/openings.ts

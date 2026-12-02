@@ -204,6 +204,7 @@ Pre-merge checklist:
 Repo hard rules that apply: never touch the live backend or VPS from a laptop (no `convex deploy/run/env set`, no starting or restarting the voice containers); all outbound goes through `convex/lib/outreachSafety.ts` and `outboundGuard.ts`; data changes are `dryRun` migrations run by the pipeline; work on a `<person>/<topic>` branch and merge by PR. Anything that changes what the candidate hears (prompt, opening, closing, questions) or what a TA sees recorded must be flagged to the owner to decide.
 
 ## History
+- 2026-12-02 profile-feedback-merge PR: touches shared files only - `refereeCalls.linkVaultId` (optional, the Excel Tables row a call was written on; schema, types, model/tables) and `saveLinkFeedback` / `repo.saveLinkFeedback` (profile feedback saved from an Excel row as that day's call). Nothing in this feature changes; see the excel-tables skill.
 - 23 Nov 2026 (load-reduction): `AuraCallButton`, `WebCallPanel` and `voice/VoiceTestPanel` import `livekit-client` types only and load the library with `await import("livekit-client")` when a call starts, so its ~540 KB chunk is no longer in the initial bundle of pages that show a candidate row. Connection logic is unchanged.
 
 - 2026-09-15 `637a766` Hold the AI screening call in a browser room (no SIP trunk): `ta/voice:prepareWebCall`, room and token minted by the Next server, results on the candidate's Call tab. `376c8a2` outbound lock (`C141_OUTBOUND_LOCK`) added to LiveKit SIP and ElevenLabs calls; dispatch calls require a desk user on the opening.
@@ -217,8 +218,8 @@ Repo hard rules that apply: never touch the live backend or VPS from a laptop (n
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 
 <!-- skill-meta
-verified-commit: 04d75faa
-verified-hash: 7e8036b3e0c5cc1643f422c2b4f213a3c9883240
+verified-commit: 26216025
+verified-hash: 624c688431d415022d79ffa17d7fe8b7c7989279
 verified-date: 2026-12-02
 sources:
   voice-agent/src/index.ts

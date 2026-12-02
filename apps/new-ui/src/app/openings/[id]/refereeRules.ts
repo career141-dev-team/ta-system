@@ -50,3 +50,43 @@ export function dayLabel(day: string, today: string): string {
   const words = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
   return day === today ? `Today · ${words}` : words;
 }
+
+/** The old system's sorting of a call (src/lib/refereeCalls.ts classifyFeedback):
+ *  pessimistic - until somebody has offered or given a contact, it has not worked. */
+export function classifyFeedback(feedback: string): "positive" | "negative" {
+  const t = feedback.trim().toLowerCase();
+  if (
+    /can(?:not|'t)\s+give\b[\s\S]*\b(?:will\s+pass|will\s+call\s+back)\b/.test(
+      t,
+    )
+  )
+    return "positive";
+  const negative = [
+    /\bno\s+contacts?\b/,
+    /\bno\s+(?:phone\s+)?number\b/,
+    /\bno\s+answer\b/,
+    /\bnot\s+respond(?:ing|ed)?\b/,
+    /\bnot\s+answer(?:ing|ed)?\b/,
+    /\bwrong\s+number\b/,
+    /\b(?:overseas|abroad)\b/,
+    /\bnot\s+available\b/,
+    /\bnot\s+interested\b/,
+    /\bno\s+interest\b/,
+    /\bcan(?:not|'t)\s+give\b/,
+    /\b(?:refused|declined)\b/,
+    /\bswitched\s+off\b/,
+    /\bnot\s+reachable\b/,
+  ];
+  if (negative.some((x) => x.test(t))) return "negative";
+  const positive = [
+    /\b(?:have|has)\s+(?:got\s+)?a\s+contact\b/,
+    /\bwill\s+share\b/,
+    /\bwill\s+send\b/,
+    /\bwill\b[\s\S]*\bwhats\s*app\b/,
+    /\bwill\s+call\s+back\b/,
+    /\bwill\s+pass\b/,
+    /\bnumber\s+(?:received|given|shared)\b/,
+    /\binterested\b/,
+  ];
+  return positive.some((x) => x.test(t)) ? "positive" : "negative";
+}
