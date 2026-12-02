@@ -28,6 +28,7 @@ import { createSimilar } from "./vectors";
 import { agentOpenRouter } from "./openrouter";
 import { r2FromEnv, r2Get, cachePath } from "./r2";
 import { scrub } from "./read";
+import { cleanChipSettings, type ChipSettings } from "../../convex/lib/search/chipSettings";
 
 const FILE = process.env.CHIP_CARDS || "/data/cards.jsonl";
 // Each candidate's CV text for the query agent's word search, written nightly by build.ts beside the cards.
@@ -51,6 +52,25 @@ const AGENT2_MODEL = process.env.CHIP_AGENT2_MODEL || "claude-sonnet-5-5";
 // notice-period follow-up (1 Dec) and high took 46-61 s a search; medium on Sonnet is not yet measured.
 // CHIP_AGENT2_EFFORT in /opt/chip-search/agent.env overrides it without a release.
 const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "medium";
+// The dashboard switch (2 Dec 2026, owner: switch Sonnet/Haiku from the Convex dashboard, no server):
+// the same three names set in the Convex dashboard's environment variables win over agent.env. Read from
+// the backend's GET /chip-settings at most once a minute; a failed read keeps the last good answer,
+// a name taken out of the dashboard falls back to agent.env, then the defaults above.
+const SETTINGS_URL = process.env.C141_CHIP_SETTINGS_URL || "https://api.career141.com/http/chip-settings";
+let dash: ChipSettings = {};
+let dashAt = 0;
+function refreshSettings() {
+  if (!SETTINGS_URL || SETTINGS_URL === "off" || Date.now() - dashAt < 60_000) return;
+  dashAt = Date.now();
+  fetch(SETTINGS_URL, { signal: AbortSignal.timeout(3000) })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`settings ${r.status}`))))
+    .then((j) => { dash = cleanChipSettings(j); })
+    .catch((e) => console.warn("[chip-search] settings:", (e as Error).message));
+}
+const agentModel = () => (refreshSettings(), dash.agentModel || AGENT_MODEL);
+const agent2Model = () => (refreshSettings(), dash.agent2Model || AGENT2_MODEL);
+const agent2Effort = () => (refreshSettings(), dash.agent2Effort || AGENT2_EFFORT);
+refreshSettings();
 const DEEPSEEK_MODEL = process.env.CHIP_FALLBACK_MODEL || "deepseek/deepseek-v4-flash";
 // A day's AI spend stops at this; the search then runs on the word rules alone.
 const DAILY_USD = Number(process.env.CHIP_DAILY_USD || 10);
@@ -66,8 +86,19 @@ const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
  */
 let claudeOutUntil = 0;
 const claudeOut = () => Date.now() < claudeOutUntil;
+// An outage (overloaded, server errors, no connection; 2 Dec 2026, owner): each part asked Claude, waited for
+// it to fail, then the next part asked it again - a TA waited a minute and more before DeepSeek answered.
+// Now Claude is left alone for 3 minutes and every call goes straight to DeepSeek, then Claude is tried
+// again. A slow answer (our own time limit) is NOT an outage: a hard search can think long.
+const OUTAGE_MS = 3 * 60_000;
+const claudeDown = () => { claudeOutUntil = Math.max(claudeOutUntil, Date.now() + OUTAGE_MS); log("claude looks down, DeepSeek for 3 min"); };
 const noteClaude = (status: number, message: string) => {
   if (status === 401 || status === 403 || (status === 400 && /usage limit|credit|billing/i.test(message))) claudeOutUntil = Date.now() + 15 * 60_000;
+  else if (status >= 500) claudeDown();
+};
+/** A thrown call: no connection (fetch's TypeError) or a 5xx raised as "Error: 5xx" counts as an outage. */
+const noteClaudeError = (e: unknown) => {
+  if (e instanceof TypeError || /^Error: 5\d\d$/.test(String(e))) claudeDown();
 };
 
 let spend = { day: "", usd: 0 };
@@ -113,7 +144,7 @@ async function ask(system: string, user: string): Promise<string | null> {
         if (text) return text;
         break;
       } catch (e) {
-        if (t === 1) { log("ask failed", String(e)); break; }
+        if (t === 1) { log("ask failed", String(e)); noteClaudeError(e); break; }
         await new Promise((s) => setTimeout(s, 1500));
       }
     }
@@ -157,6 +188,7 @@ const callAgentOpenRouter = (system: string, messages: { role: string; content: 
 
 /** One tool-calling turn for the Database chat agent: Anthropic primary, automatic fallback to OpenRouter DeepSeek. */
 const callAgentModel: AgentModelCaller = async ({ system, messages, tools, finish }) => {
+  const m1 = agentModel();
   if (!KEY && !OPENROUTER_KEY) return null;
   if (spend.day === today() && spend.usd >= DAILY_USD) return null;
   if (KEY && !PREFER_OPENROUTER && !claudeOut()) {
@@ -164,16 +196,18 @@ const callAgentModel: AgentModelCaller = async ({ system, messages, tools, finis
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: AGENT_MODEL, max_tokens: 4096, system, messages, tools }),
+        body: JSON.stringify({ model: m1, max_tokens: 4096, system, messages, tools }),
         signal: AbortSignal.timeout(25_000),
       });
+      if (r.status >= 500) throw new Error(String(r.status));
       const j = (await r.json()) as AgentModelResponse & { error?: { message?: string } };
-      addSpend(j.usage, AGENT_MODEL);
+      addSpend(j.usage, m1);
       if (r.ok) return j;
       log("agent refused", r.status, j?.error?.message ?? "");
       noteClaude(r.status, j?.error?.message ?? "");
     } catch (e) {
       log("agent failed", String(e));
+      noteClaudeError(e);
     }
   }
   return callAgentOpenRouter(system, messages, tools, finish);
@@ -186,6 +220,7 @@ const callAgentModel: AgentModelCaller = async ({ system, messages, tools, finis
  * with the tools. A refusal or any failure answers null and the caller falls back.
  */
 const callAgent2Model: AgentModelCaller = async ({ system, messages, tools, finish }) => {
+  const m2 = agent2Model();
   if (!KEY && !OPENROUTER_KEY) return null;
   if (spend.day === today() && spend.usd >= DAILY_USD) return null;
   if (KEY && !PREFER_OPENROUTER && !claudeOut()) {
@@ -194,23 +229,25 @@ const callAgent2Model: AgentModelCaller = async ({ system, messages, tools, fini
         method: "POST",
         headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({
-          model: AGENT2_MODEL,
+          model: m2,
           max_tokens: 16000,
           thinking: { type: "adaptive" },
-          output_config: { effort: AGENT2_EFFORT },
+          output_config: { effort: agent2Effort() },
           system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
           messages,
           tools,
         }),
         signal: AbortSignal.timeout(45_000),
       });
+      if (r.status >= 500) throw new Error(String(r.status));
       const j = (await r.json()) as AgentModelResponse & { error?: { message?: string } };
-      addSpend(j.usage, AGENT2_MODEL);
+      addSpend(j.usage, m2);
       if (r.ok && j.stop_reason !== "refusal") return j;
       log("agent2 refused", r.status, j?.error?.message ?? j.stop_reason ?? "");
       noteClaude(r.status, j?.error?.message ?? "");
     } catch (e) {
       log("agent2 failed", String(e));
+      noteClaudeError(e);
     }
   }
   return callAgentOpenRouter(system, messages, tools, finish);
@@ -367,7 +404,7 @@ const send = (res: http.ServerResponse, status: number, body: unknown) => {
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: AGENT_MODEL, agent2Model: AGENT2_MODEL, agent2Effort: AGENT2_EFFORT, spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
+    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: agentModel(), agent2Model: agent2Model(), agent2Effort: agent2Effort(), settingsFrom: Object.keys(dash).length ? "dashboard" : "agent.env", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
     if (req.method === "POST" && req.url === "/reload") { reload(); return send(res, 202, { ok: true }); }
     if (req.method !== "POST" || (req.url !== "/search" && req.url !== "/check" && req.url !== "/agent")) return send(res, 404, { ok: false, message: "Not found." });
     let raw = "";

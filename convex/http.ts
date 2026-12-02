@@ -35,6 +35,7 @@ import {
 import { contactsDiscover, contactsDiscoverUnder } from "./integrations/contactsHttp";
 import { websiteJobs } from "./integrations/websiteHttp";
 import { addHttp as aiSpendHttp } from "./aiSpend";
+import { getHttp as chipSettingsHttp } from "./chipSettings";
 import type { Id } from "./_generated/dataModel";
 import {
   isFreshVoiceAgentTimestamp,
@@ -46,6 +47,9 @@ const http = httpRouter();
 
 // The $5 a day Anthropic ledger, for this backend's own actions (convex/aiSpend.ts).
 http.route({ path: "/ai-spend", method: "POST", handler: aiSpendHttp });
+
+// The Database chat's model and effort from this deployment's env (the dashboard switch, 2 Dec 2026).
+http.route({ path: "/chip-settings", method: "GET", handler: chipSettingsHttp });
 
 // The partner integration is authenticated and scoped to these explicit routes;
 // no database admin credential is given to the Capacity Planner.
