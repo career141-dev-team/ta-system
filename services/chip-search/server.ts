@@ -34,6 +34,32 @@ const FILE = process.env.CHIP_CARDS || "/data/cards.jsonl";
 // Each candidate's CV text for the query agent's word search, written nightly by build.ts beside the cards.
 const CVTEXT_FILE = process.env.CHIP_CVTEXT || path.join(path.dirname(FILE), "cvtext.jsonl");
 const PORT = Number(process.env.CHIP_PORT || 3311);
+// One line per Database chat search, kept beside the cards so a restart does not lose it (2 Dec 2026: the
+// owner's search that showed 4 people could not be read back - the container log starts empty on every
+// restart and the app log holds no question). The question, how it was read and what came back; no names.
+const SEARCH_LOG = process.env.CHIP_SEARCH_LOG || path.join(path.dirname(FILE), "searches.log");
+const SEARCH_LOG_MAX = 20 * 1024 * 1024;
+function searchLogLine(x: { turns: string[]; agent: string; r: any; ms: number }): string {
+  const r = x.r ?? {};
+  return JSON.stringify({
+    at: new Date().toISOString(),
+    q: String(x.turns[x.turns.length - 1] ?? "").slice(0, 600),
+    messages: x.turns.length,
+    agent: x.agent,
+    ms: Math.round(x.ms),
+    rounds: r.steps ?? null,
+    found: Array.isArray(r.candidates) ? r.candidates.length : 0,
+    total: typeof r.total === "number" ? r.total : null,
+    read: typeof r.read === "string" ? r.read.slice(0, 300) : null,
+    unfinished: !!r.unfinished,
+  });
+}
+function keepSearchLine(line: string) {
+  fs.stat(SEARCH_LOG, (_e, st) => {
+    const write = () => fs.appendFile(SEARCH_LOG, `${line}\n`, () => {});
+    if (st && st.size > SEARCH_LOG_MAX) fs.rename(SEARCH_LOG, `${SEARCH_LOG}.1`, write); else write();
+  });
+}
 const KEY = (process.env.ANTHROPIC_API_KEY || "").trim();
 const OPENROUTER_KEY = (process.env.OPENROUTER_API_KEY || "").trim();
 const PREFER_OPENROUTER = (process.env.C141_LLM_PROVIDER || "").trim().toLowerCase() === "openrouter";
@@ -355,7 +381,7 @@ async function load(): Promise<void> {
     const similar = createSimilar();
     agent2 = createQueryAgent(list, querier.query, built.tables, callAgent2Model, {
       rank: async (ids, job, max = 60) => {
-        const r = await scorer!([job], { inspect: false });
+        const r = await scorer!([job], { inspect: false, keepAll: true });
         const hits = (r.all as any[]).filter((h) => ids.has(h.card.id));
         return { placed: hits.length, hits: hits.slice(0, max).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
       },
@@ -432,6 +458,7 @@ const server = http.createServer(async (req, res) => {
       if (cached && Date.now() - cached.at < AGENT_CACHE_MS) return send(res, 200, cached.r);
       const lastKey = chatId ? `chat:${chatId}` : key;
       const before = lastSearch.get(chatId ? lastKey : turns.slice(0, -1).join("\n"));
+      const tSearch = Date.now();
       const r2 = v2 ? await agent2!({ turns, currentIds, genders, names, wantGender, limit, last: before && Date.now() - before.at < LAST_MS ? before.last : null }) : null;
       if (r2?.last) {
         if (lastSearch.size > 500) lastSearch.clear();
@@ -441,6 +468,7 @@ const server = http.createServer(async (req, res) => {
       // One line per search, so a slow or unfinished one can be read afterwards (1 Dec 2026: no trace of a
       // "ran out of time" run). No words of the search, only its shape.
       if (v2) log(`agent2: ${r2 ? `${r2.steps} rounds, ${r2.ms} ms, ${r2.candidates.length} people${r2.unfinished ? ", unfinished" : ""}` : "no answer"}, ${turns.length} messages, ${claudeOut() ? "DeepSeek" : "Claude first"}`);
+      keepSearchLine(searchLogLine({ turns, agent: r2 ? "query agent" : r ? "first agent" : "none", r, ms: Date.now() - tSearch }));
       if (!r) return send(res, 502, { ok: false, message: "Agent could not answer." });
       // An unfinished answer is not kept: its reply says "ask again", which must search again.
       if (!(r as { unfinished?: boolean }).unfinished) {
