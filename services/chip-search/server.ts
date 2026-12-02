@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createAgent, type AgentModelCaller, type AgentModelResponse, type AgentResult } from "./agent";
 import { createQueryAgent, type LastSearch } from "./agent2";
+import { createFast, type Reading } from "./fast";
 import { createQuerier } from "./query";
 import { createSimilar } from "./vectors";
 import { agentOpenRouter } from "./openrouter";
@@ -284,6 +285,10 @@ type Agent = ReturnType<typeof createAgent>;
 let search: Search | null = null;
 let agent: Agent | null = null;
 let agent2: ReturnType<typeof createQueryAgent> | null = null;
+// The fast path (fast.ts, 3 Dec 2026): CHIP_FAST in the dashboard or agent.env, off | test (admins) | on.
+let fast: ReturnType<typeof createFast> | null = null;
+const fastMode = () => (refreshSettings(), dash.fast || (process.env.CHIP_FAST || "off").trim().toLowerCase());
+const lastReading = new Map<string, { at: number; reading: Reading }>();
 let querier: ReturnType<typeof createQuerier> | null = null;
 let tableFile = "";
 let cards = 0;
@@ -379,12 +384,14 @@ async function load(): Promise<void> {
     // The chip search's own scoring, for the agent to order a big list with (agent2.ts Extras).
     const scorer = search;
     const similar = createSimilar();
+    const rank = async (ids: Set<string>, job: string, max = 60) => {
+      const r = await scorer!([job], { inspect: false, keepAll: true });
+      const hits = (r.all as any[]).filter((h) => ids.has(h.card.id));
+      return { placed: hits.length, hits: hits.slice(0, max).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
+    };
+    fast = createFast({ ask, query: querier.query, rank });
     agent2 = createQueryAgent(list, querier.query, built.tables, callAgent2Model, {
-      rank: async (ids, job, max = 60) => {
-        const r = await scorer!([job], { inspect: false, keepAll: true });
-        const hits = (r.all as any[]).filter((h) => ids.has(h.card.id));
-        return { placed: hits.length, hits: hits.slice(0, max).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
-      },
+      rank,
       ...(similar ? { similar } : {}),
       cvFull: async (ids) => cvFull(ids),
     });
@@ -430,7 +437,7 @@ const send = (res: http.ServerResponse, status: number, body: unknown) => {
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: agentModel(), agent2Model: agent2Model(), agent2Effort: agent2Effort(), settingsFrom: Object.keys(dash).length ? "dashboard" : "agent.env", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
+    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: agentModel(), agent2Model: agent2Model(), agent2Effort: agent2Effort(), fast: fastMode(), settingsFrom: Object.keys(dash).length ? "dashboard" : "agent.env", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
     if (req.method === "POST" && req.url === "/reload") { reload(); return send(res, 202, { ok: true }); }
     if (req.method !== "POST" || (req.url !== "/search" && req.url !== "/check" && req.url !== "/agent")) return send(res, 404, { ok: false, message: "Not found." });
     let raw = "";
@@ -459,16 +466,24 @@ const server = http.createServer(async (req, res) => {
       const lastKey = chatId ? `chat:${chatId}` : key;
       const before = lastSearch.get(chatId ? lastKey : turns.slice(0, -1).join("\n"));
       const tSearch = Date.now();
-      const r2 = v2 ? await agent2!({ turns, currentIds, genders, names, wantGender, limit, last: before && Date.now() - before.at < LAST_MS ? before.last : null }) : null;
+      // The fast path first when it is on; a prompt it cannot answer as a list (or any failure) goes to the query agent.
+      const useFast = !!fast && (fastMode() === "on" || (fastMode() === "test" && body.v2 === true));
+      const lastR = useFast ? lastReading.get(lastKey) : undefined;
+      const rf = useFast ? await fast!({ turns, wantGender, limit, last: lastR && Date.now() - lastR.at < LAST_MS ? lastR.reading : null }).catch((e) => { log("fast failed", String(e)); return null; }) : null;
+      if (rf) {
+        if (lastReading.size > 500) lastReading.clear();
+        lastReading.set(lastKey, { at: Date.now(), reading: rf.reading });
+      }
+      const r2 = rf ? null : v2 ? await agent2!({ turns, currentIds, genders, names, wantGender, limit, last: before && Date.now() - before.at < LAST_MS ? before.last : null }) : null;
       if (r2?.last) {
         if (lastSearch.size > 500) lastSearch.clear();
         lastSearch.set(lastKey, { at: Date.now(), last: r2.last });
       }
-      const r = r2 ?? (await agent({ turns, currentIds, genders, names, wantGender, limit }));
+      const r = rf ?? r2 ?? (await agent({ turns, currentIds, genders, names, wantGender, limit }));
       // One line per search, so a slow or unfinished one can be read afterwards (1 Dec 2026: no trace of a
       // "ran out of time" run). No words of the search, only its shape.
       if (v2) log(`agent2: ${r2 ? `${r2.steps} rounds, ${r2.ms} ms, ${r2.candidates.length} people${r2.unfinished ? ", unfinished" : ""}` : "no answer"}, ${turns.length} messages, ${claudeOut() ? "DeepSeek" : "Claude first"}`);
-      keepSearchLine(searchLogLine({ turns, agent: r2 ? "query agent" : r ? "first agent" : "none", r, ms: Date.now() - tSearch }));
+      keepSearchLine(searchLogLine({ turns, agent: rf ? "fast" : r2 ? "query agent" : r ? "first agent" : "none", r, ms: Date.now() - tSearch }));
       if (!r) return send(res, 502, { ok: false, message: "Agent could not answer." });
       // An unfinished answer is not kept: its reply says "ask again", which must search again.
       if (!(r as { unfinished?: boolean }).unfinished) {

@@ -13,6 +13,7 @@ const ok = (l: string, cond: boolean, detail = "") => {
 console.log("the check");
 const s = chipSettingsFromEnv({ CHIP_AGENT_MODEL: "claude-haiku-5-5", CHIP_AGENT2_MODEL: " Claude-Sonnet-5-5 ", CHIP_AGENT2_EFFORT: "HIGH" });
 ok("names read and tidied", s.agentModel === "claude-haiku-5-5" && s.agent2Model === "claude-sonnet-5-5" && s.agent2Effort === "high", JSON.stringify(s));
+ok("the fast switch read", chipSettingsFromEnv({ CHIP_FAST: " Test " }).fast === "test" && chipSettingsFromEnv({ CHIP_FAST: "yes" }).fast === undefined);
 ok("nothing set, nothing sent", JSON.stringify(chipSettingsFromEnv({})) === "{}");
 ok("a typo is left out", JSON.stringify(cleanChipSettings({ agent2Model: "sonnet", agent2Effort: "max", agentModel: "gpt-5" })) === "{}");
 ok("no injection through a name", cleanChipSettings({ agent2Model: 'claude-x", "temperature": 2' }).agent2Model === undefined);

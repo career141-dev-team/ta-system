@@ -18,6 +18,8 @@ export interface ChipSettings {
   agent2Model?: string;
   /** The query agent's thinking effort. */
   agent2Effort?: "low" | "medium" | "high";
+  /** The fast search path (3 Dec 2026): off, test (admins only) or on for everyone. */
+  fast?: "off" | "test" | "on";
 }
 
 const MODEL = /^claude-[a-z0-9-]{3,40}$/;
@@ -33,6 +35,8 @@ export function cleanChipSettings(raw: unknown): ChipSettings {
   const e = word(r.agent2Effort);
   if (MODEL.test(a)) out.agentModel = a;
   if (MODEL.test(b)) out.agent2Model = b;
+  const f = word(r.fast);
+  if (f === "off" || f === "test" || f === "on") out.fast = f;
   if (EFFORTS.has(e)) out.agent2Effort = e as ChipSettings["agent2Effort"];
   return out;
 }
@@ -43,5 +47,6 @@ export function chipSettingsFromEnv(env: Record<string, string | undefined>): Ch
     agentModel: env.CHIP_AGENT_MODEL,
     agent2Model: env.CHIP_AGENT2_MODEL,
     agent2Effort: env.CHIP_AGENT2_EFFORT,
+    fast: env.CHIP_FAST,
   });
 }
