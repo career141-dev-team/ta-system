@@ -97,25 +97,110 @@ async function askChipSearch(request: string): Promise<{ hits: ChipHitIn[]; tota
  * request it sent, how many the search found, how many were left out as
  * already on the opening, and the rows (best first, at most `limit`).
  */
+async function previewOne(ctx: { runQuery: (ref: typeof openingForChipRef, args: { jobId: Id<"jobs"> }) => Promise<any> }, jobId: Id<"jobs">, limit?: number) {
+  const o = await ctx.runQuery(openingForChipRef, { jobId });
+  if (!o) return { ok: false as const, request: null, reason: "No such opening." };
+  const request = openingRequest(o.opening);
+  if (!request) return { ok: false as const, request: null, reason: "The opening has no title to search by." };
+  const answer = await askChipSearch(request);
+  if ("error" in answer) return { ok: false as const, request, reason: answer.error };
+  const exclude = new Set<string>(o.exclude);
+  const rows = chipMatchRows(answer.hits, exclude, Math.max(1, Math.min(100, Math.round(limit ?? 30))));
+  return {
+    ok: true as const,
+    request,
+    jdApproved: o.jdStatus === "approved",
+    found: answer.total,
+    alreadyOnOpening: answer.hits.filter((h) => exclude.has(String(h.id))).length,
+    ms: answer.ms,
+    rows,
+  };
+}
+
 export const preview = internalAction({
   args: { jobId: v.id("jobs"), limit: v.optional(v.number()) },
-  handler: async (ctx, { jobId, limit }) => {
-    const o = await ctx.runQuery(openingForChipRef, { jobId });
-    if (!o) return { ok: false as const, reason: "No such opening." };
-    const request = openingRequest(o.opening);
-    if (!request) return { ok: false as const, reason: "The opening has no title to search by." };
-    const answer = await askChipSearch(request);
-    if ("error" in answer) return { ok: false as const, request, reason: answer.error };
-    const exclude = new Set(o.exclude);
-    const rows = chipMatchRows(answer.hits, exclude, Math.max(1, Math.min(100, Math.round(limit ?? 30))));
-    return {
-      ok: true as const,
-      request,
-      jdApproved: o.jdStatus === "approved",
-      found: answer.total,
-      alreadyOnOpening: answer.hits.filter((h) => exclude.has(String(h.id))).length,
-      ms: answer.ms,
-      rows,
-    };
+  handler: (ctx, { jobId, limit }) => previewOne(ctx, jobId, limit),
+});
+
+/** How many openings one comparison reads, and how many people from each list. */
+const COMPARE_MAX_OPENINGS = 10;
+const COMPARE_ROWS = 10;
+/** Openings searched at the same time: the chip search's AI check runs once per search. */
+const COMPARE_AT_ONCE = 3;
+
+/** Active openings with an approved JD, newest first, or the ones asked for; each with today's list. */
+export const compareInputs = internalQuery({
+  args: { jobIds: v.optional(v.array(v.id("jobs"))), max: v.number() },
+  handler: async (ctx, { jobIds, max }) => {
+    const jobs = jobIds?.length
+      ? (await Promise.all(jobIds.map((id) => ctx.db.get(id)))).filter((j) => j !== null)
+      : (await ctx.db.query("jobs").withIndex("by_status", (q) => q.eq("status", "active")).order("desc").take(60))
+          .filter((j) => (j as { jdStatus?: string }).jdStatus === "approved");
+    return jobs.slice(0, max).map((j) => ({
+      jobId: j!._id,
+      title: j!.title,
+      location: j!.location,
+      oldStatus: j!.reverseMatchStatus ?? null,
+      oldAt: j!.reverseMatchedAt ?? null,
+      oldTotal: (j!.reverseMatchResults ?? []).length,
+      old: (j!.reverseMatchResults ?? []).slice(0, COMPARE_ROWS).map((r) => ({ cvId: String(r.cvId), score: r.overallScore })),
+    }));
   },
 });
+
+/** Title, employer, place and years for people on either list - no name, phone or email. */
+export const peopleBrief = internalQuery({
+  args: { ids: v.array(v.string()) },
+  handler: async (ctx, { ids }) => {
+    const out: Record<string, string> = {};
+    for (const raw of ids.slice(0, 400)) {
+      const id = ctx.db.normalizeId("candidates", raw);
+      const c = id ? await ctx.db.get(id) : null;
+      if (!c) continue;
+      const title = c.currentJobTitle ?? (c as { currentTitle?: string }).currentTitle ?? "title not on file";
+      const years = c.totalExperienceYears != null ? `${Math.round(c.totalExperienceYears)} yrs` : "yrs ?";
+      out[raw] = `${title} @ ${c.currentEmployer ?? "?"} | ${(c.location ?? "place ?").slice(0, 40)} | ${years}`;
+    }
+    return out;
+  },
+});
+
+const compareInputsRef = makeFunctionReference<"query", { jobIds?: Id<"jobs">[]; max: number }, {
+  jobId: Id<"jobs">; title: string; location: string; oldStatus: string | null; oldAt: string | null; oldTotal: number;
+  old: { cvId: string; score: number }[];
+}[]>("matching/chipMatch:compareInputs");
+const peopleBriefRef = makeFunctionReference<"query", { ids: string[] }, Record<string, string>>("matching/chipMatch:peopleBrief");
+
+/**
+ * Old list beside new, for up to 10 openings, as plain lines a person can read
+ * in the release log (2 Dec 2026, owner: "run the comparison"). SAVES NOTHING.
+ * `dryRun` is accepted (and must be true) so the pipeline takes no backup
+ * before a run that writes nothing.
+ */
+export const compare = internalAction({
+  args: { dryRun: v.literal(true), jobIds: v.optional(v.array(v.id("jobs"))), max: v.optional(v.number()) },
+  handler: async (ctx, { jobIds, max }) => {
+    const openings = await ctx.runQuery(compareInputsRef, { jobIds, max: Math.max(1, Math.min(COMPARE_MAX_OPENINGS, Math.round(max ?? 8))) });
+    const results: { o: (typeof openings)[number]; request: string | null; newRows: { cvId: string; overallScore: number; reason: string; verdict: string }[]; found: number; note: string | null }[] = [];
+    for (let i = 0; i < openings.length; i += COMPARE_AT_ONCE) {
+      results.push(...(await Promise.all(openings.slice(i, i + COMPARE_AT_ONCE).map(async (o) => {
+        const p = await previewOne(ctx, o.jobId, COMPARE_ROWS);
+        return p.ok
+          ? { o, request: p.request, newRows: p.rows, found: p.found, note: null }
+          : { o, request: p.request, newRows: [], found: 0, note: p.reason };
+      }))));
+    }
+    const brief = await ctx.runQuery(peopleBriefRef, { ids: [...new Set(results.flatMap((r) => [...r.o.old.map((x) => x.cvId), ...r.newRows.map((x) => x.cvId)]))] });
+    const lines: string[] = [];
+    for (const r of results) {
+      lines.push("", `=== ${r.o.title} (${r.o.location || "no place"}) ${r.o.jobId}`);
+      lines.push(`OLD engine: ${r.o.oldTotal} saved, status ${r.o.oldStatus ?? "never run"}${r.o.oldAt ? `, ${r.o.oldAt.slice(0, 16)}` : ""}`);
+      r.o.old.forEach((x, n) => lines.push(`  ${n + 1}. ${x.score} | ${brief[x.cvId] ?? "record gone"}`));
+      lines.push(`NEW chip search: ${r.note ? `FAILED - ${r.note}` : `${r.found} found`}`, `  request: ${r.request ?? "-"}`);
+      r.newRows.forEach((x, n) => lines.push(`  ${n + 1}. ${x.overallScore} ${x.verdict} | ${brief[x.cvId] ?? "record gone"} | ${x.reason.slice(0, 90)}`));
+    }
+    console.log(lines.join("\n"));
+    return { openings: results.length, failed: results.filter((r) => r.note).length, report: lines };
+  },
+});
+

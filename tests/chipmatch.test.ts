@@ -49,6 +49,9 @@ ok("saves nothing: no mutation, no db write", !/runMutation|internalMutation|ctx
 ok("bounded reads", (src.match(/\.take\(MAX_ROWS\)/g) ?? []).length === 3 && !/\.collect\(\)/.test(src));
 ok("a time limit on the call", /AbortController/.test(src) && /WAIT_MS/.test(src));
 ok("the service address can be changed without a release", /C141_CHIP_SEARCH_URL/.test(src));
+ok("compare only runs as a dry run (no backup, no writes)", /dryRun: v\.literal\(true\)/.test(src));
+ok("compare reads at most 10 openings, a few at a time, no extra action slots", /COMPARE_MAX_OPENINGS = 10/.test(src) && /COMPARE_AT_ONCE = 3/.test(src) && !/runAction/.test(src));
+ok("the comparison shows no names, phones or emails", !/fullName|\.phone|\.email/.test(src.slice(src.indexOf("peopleBrief"))));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
