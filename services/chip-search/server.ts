@@ -37,17 +37,16 @@ const KEY = (process.env.ANTHROPIC_API_KEY || "").trim();
 const OPENROUTER_KEY = (process.env.OPENROUTER_API_KEY || "").trim();
 const PREFER_OPENROUTER = (process.env.C141_LLM_PROVIDER || "").trim().toLowerCase() === "openrouter";
 const MODEL = process.env.CHIP_MODEL || "claude-haiku-5-5";
-// Both agents on Haiku 5.5 (1 Dec 2026, owner: the API credit is $100 a month). Haiku 5.5 is $0.10/$0.50 per
-// million tokens against Sonnet 5.5's $2/$10, and keeps adaptive thinking and effort, so the query agent
-// still plans and checks its own queries. CHIP_AGENT_MODEL / CHIP_AGENT2_MODEL in /opt/chip-search/agent.env
-// (start.sh passes it) bring Sonnet back with a restart, no release.
-// Haiku is the only Claude model on the API credit (owner, 1 Dec 2026): a Sonnet or Opus name in the env is read as Haiku.
-const haikuOnly = (m: string) => (/^claude-/i.test(m) && !/haiku/i.test(m) ? "claude-haiku-5-5" : m);
-const AGENT_MODEL = haikuOnly(process.env.CHIP_AGENT_MODEL || "claude-haiku-5-5");
+// Both agents on Sonnet 5.5 again (2 Dec 2026, owner: the Database chat on Haiku was much less accurate;
+// 1 Dec it had been moved to Haiku for the $100 a month API credit). The owner switches between Sonnet and
+// Haiku day to day WITHOUT a release: CHIP_AGENT_MODEL / CHIP_AGENT2_MODEL / CHIP_AGENT2_EFFORT in
+// /opt/chip-search/agent.env (start.sh passes it), then a restart. /health says which model is running.
+// Sonnet 5.5 is $2/$10 per million tokens, Haiku 5.5 $0.10/$0.50; the $10 a day cap (CHIP_DAILY_USD) still holds.
+const AGENT_MODEL = process.env.CHIP_AGENT_MODEL || "claude-sonnet-5-5";
 // The query agent (agent2.ts, 28 Nov 2026), on for everyone since 30 Nov (start.sh):
 // "on" = every /agent call, "test" = only calls that ask for it (body.v2), anything else = the first agent.
 const AGENT2_MODE = (process.env.C141_CHIP_AGENT2 || "").trim().toLowerCase();
-const AGENT2_MODEL = haikuOnly(process.env.CHIP_AGENT2_MODEL || "claude-haiku-5-5");
+const AGENT2_MODEL = process.env.CHIP_AGENT2_MODEL || "claude-sonnet-5-5";
 // "high" (owner, 1 Dec 2026: "I can't compromise the DB accuracy"). Live, "medium" (#173) was faster
 // (24-43 s) but read a notice-period follow-up wrongly; "high" was right every time at 46-61 s.
 // This is the only AI in the system that thinks hard; everything else runs with thinking off.
@@ -368,7 +367,7 @@ const send = (res: http.ServerResponse, status: number, body: unknown) => {
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
+    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: AGENT_MODEL, agent2Model: AGENT2_MODEL, agent2Effort: AGENT2_EFFORT, spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
     if (req.method === "POST" && req.url === "/reload") { reload(); return send(res, 202, { ok: true }); }
     if (req.method !== "POST" || (req.url !== "/search" && req.url !== "/check" && req.url !== "/agent")) return send(res, 404, { ok: false, message: "Not found." });
     let raw = "";
