@@ -1,0 +1,72 @@
+import "server-only";
+import { NextResponse } from "next/server";
+import type { User } from "@/data/types";
+import { isConvex } from "@/data/mode";
+import { cvBytes, mayOpenCv } from "@/lib/cvAccess";
+import { isWordFile, wordToPdf } from "@/lib/wordToPdf";
+
+/**
+ * A candidate's CV file as a response, after the one access test (lib/cvAccess).
+ * Shared by the old CV route (api/cv/[candidateId]) and the new UI's (api/ui/cv), so
+ * access, Word -> PDF and the headers stay in one place (2 Dec 2026: the new UI's
+ * Database CVs went through the old route only to reach this, and that route first
+ * waits for a copy of the whole desk it does not need without an application).
+ * The caller has the application loaded when there is one.
+ */
+export async function serveCv(
+  user: User,
+  candidateId: string,
+  appId: string | null,
+  opts: { download: boolean; pdf: boolean; step?: (name: string) => void },
+): Promise<NextResponse> {
+  if (!mayOpenCv(user, candidateId, appId)) return new NextResponse("Not found.", { status: 404 });
+
+  if (!isConvex()) {
+    return new NextResponse("CV files are held by the candidate database, which this build is not connected to.", {
+      status: 404,
+    });
+  }
+
+  const { download } = opts;
+  const cv = await cvBytes(candidateId, download);
+  opts.step?.("fetch");
+  if (cv.ok && !download && opts.pdf && isWordFile(cv.fileName)) {
+    try {
+      const pdf = await wordToPdf(cv.bytes, cv.fileName ?? "cv.docx");
+      opts.step?.("word");
+      const name = (cv.fileName ?? "cv").replace(/\.[a-z]+$/i, ".pdf").replace(/["\r\n]/g, "");
+      return new NextResponse(new Uint8Array(pdf), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `inline; filename="${name}"`,
+          "Cache-Control": "private, no-store",
+        },
+      });
+    } catch (err) {
+      console.warn("[cv word→pdf]", (err as Error).message);
+      return new NextResponse("Could not show this Word file here — use Download to open it.", {
+        status: 415,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    }
+  }
+  if (cv.ok) {
+    const filename = (cv.fileName ?? (cv.isPdf ? "cv.pdf" : "cv")).replace(/["\r\n]/g, "");
+    return new NextResponse(new Uint8Array(cv.bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": cv.contentType,
+        "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${filename}"`,
+        // A CV is one candidate's, behind this route's own access test. "public"
+        // would let any proxy between here and the browser keep a copy and hand
+        // it to the next person who asked (review, 23 Sep).
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
+  if (cv.url === undefined) {
+    return new NextResponse(cv.detail, { status: cv.status, headers: { "content-type": "text/plain; charset=utf-8" } });
+  }
+  return NextResponse.redirect(cv.url, { status: 302, headers: { "Cache-Control": "private, no-store" } });
+}

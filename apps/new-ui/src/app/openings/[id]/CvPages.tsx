@@ -19,15 +19,36 @@ const pdfjs = () =>
     return m;
   }));
 
+// ponytail: at most 12 open documents (2 Dec 2026: kept for the whole visit, a long
+// day held every CV opened and the page grew slower). The oldest one no viewer is
+// showing is let go; a viewer counts itself in `users` while it is mounted.
+const KEEP = 12;
+const users = new Map<string, number>();
+function letGoOld() {
+  for (const old of docs.keys()) {
+    if (docs.size <= KEEP) return;
+    if (users.get(old)) continue;
+    docs.get(old)?.then((d) => d.loadingTask.destroy()).catch(() => {});
+    docs.delete(old);
+    firsts.delete(old);
+    texts.delete(old);
+  }
+}
+
 function openPdf(src: string) {
   let p = docs.get(src);
-  if (!p) {
+  if (p) {
+    // Used again: newest, so the last to be let go.
+    docs.delete(src);
+    docs.set(src, p);
+  } else {
     // An old-server CV (D6) goes with the person's session; one plain GET, no ranges.
     p = Promise.all([pdfjs(), cvHeaders(src)]).then(([m, httpHeaders]) =>
       m.getDocument({ url: src, httpHeaders, disableRange: true, disableStream: true }).promise,
     );
     docs.set(src, p);
     p.catch(() => docs.delete(src));
+    letGoOld();
   }
   return p;
 }
@@ -68,8 +89,9 @@ export function warmPdf(src?: string) {
  *  it opens, so its opening motion never waits on drawing (owner, 17 Nov 2026: "it
  *  takes time and gets stuck"). One per file, kept while the page is open. */
 const firsts = new Map<string, Promise<HTMLCanvasElement>>();
-export function warmCv(src: string) {
-  if (firsts.has(src)) return;
+export function warmCv(src: string): Promise<unknown> {
+  const had = firsts.get(src);
+  if (had) return had;
   const p = openPdf(src).then(async (d) => {
     const page = await d.getPage(1);
     const base = page.getViewport({ scale: 1 });
@@ -82,7 +104,24 @@ export function warmCv(src: string) {
   });
   firsts.set(src, p);
   p.catch(() => firsts.delete(src));
+  return p;
 }
+
+/** A CV got ready for a row the pointer rests on (2 Dec 2026: every row the pointer
+ *  only passed over downloaded its whole CV, and the one clicked waited behind them).
+ *  Starts after 120 ms on the same row, at most two at a time; leaving the row
+ *  (`warmCancel`) or reaching another one drops the wait. `draw` also draws page 1. */
+let hoverWait: ReturnType<typeof setTimeout> | undefined;
+let warming = 0;
+export function warmOnHover(src: string, draw = false) {
+  clearTimeout(hoverWait);
+  hoverWait = setTimeout(() => {
+    if ((draw ? firsts : docs).has(src) || warming >= 2) return;
+    warming++;
+    (draw ? warmCv(src) : openPdf(src)).catch(() => {}).finally(() => warming--);
+  }, 120);
+}
+export const warmCancel = () => clearTimeout(hoverWait);
 
 /** The CV's words, read once per file (for "Ask AURA about this CV"). */
 const texts = new Map<string, Promise<string>>();
@@ -158,9 +197,11 @@ export default function CvPages({
       );
     };
     load(5);
+    users.set(src, (users.get(src) ?? 0) + 1);
     return () => {
       off = true;
       clearTimeout(again);
+      users.set(src, (users.get(src) ?? 1) - 1);
     };
   }, [src]);
 
