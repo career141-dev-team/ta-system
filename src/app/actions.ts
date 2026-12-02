@@ -4647,6 +4647,54 @@ export async function updateRefereeCall(formData: FormData): Promise<RefereeCall
   return { ...result, ...(result.ok && call ? { call } : {}) };
 }
 
+/**
+ * A referee call for an Excel Tables row (owner 2 Dec 2026): no number for the person on the
+ * row, so the TA called a referee who knows them and wrote what was said. Company is the row's;
+ * Referral and Contact number are the referee's (picked from the database or typed). It is a
+ * Referee Call / Profile Feedback row like one typed on the call sheet, so it goes into the End
+ * of day. `callId` changes one of today's; empty feedback and referral takes it away.
+ */
+export async function saveLinkCall(formData: FormData) {
+  const openingId = String(formData.get("openingId") ?? "");
+  await primeStore({ openingId });
+  const user = await authorize(formData, "opening.act", { link: "entryId", opening: "openingId" });
+  if (!isTa(user)) await fail("Referee calls are written by the TA working the opening.");
+  const entryId = String(formData.get("entryId") ?? "");
+  const entry = repo.linkVault(openingId).find((e) => e.id === entryId);
+  if (!entry) return fail("That row is no longer in this table.");
+  const { FIELD_MAX } = await import("@/lib/refereeGrid");
+  const text = (field: "referral" | "contactNumber" | "feedback", label: string) => {
+    const value = String(formData.get(field) ?? "").trim();
+    if (value.length > FIELD_MAX[field]) throw new Error(`${label} is too long (at most ${FIELD_MAX[field]} characters).`);
+    return value;
+  };
+  let referral = "", contactNumber = "", feedback = "";
+  try {
+    referral = text("referral", "The referee's name");
+    contactNumber = text("contactNumber", "The contact number");
+    feedback = text("feedback", "Feedback");
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+  const callId = String(formData.get("callId") ?? "") || undefined;
+  if ((feedback || referral) && !referral) await fail("Who did you call? Pick or type the referee's name.");
+  if ((feedback || referral) && !feedback) await fail("Write what the referee said.");
+  const rawResult = String(formData.get("result") ?? "");
+  const result = rawResult === "positive" || rawResult === "negative" ? rawResult : null;
+  const { workdayDate } = await import("@/lib/workday");
+  const date = workdayDate(Date.now());
+  if (callId) {
+    const held = repo.refereeCall(callId);
+    if (!held || held.linkVaultId !== entryId || held.addedBy !== user.id || held.date !== date) await fail("Only today's calls you logged can be changed.");
+  }
+  repo.saveLinkCall(
+    { openingId, addedBy: user.id, date, workLocationId: entry.workLocationId, linkVaultId: entry.id },
+    { callId, company: String(entry.company ?? entry.capture?.currentCompany ?? "").trim().slice(0, FIELD_MAX.company), referral, contactNumber, feedback, result },
+  );
+  revalidatePath(`/openings/${openingId}`, "layout");
+  await done(feedback ? "Referee call saved - it goes into today's End of day." : "Call taken off.");
+}
+
 export async function addMiddayEmail(formData: FormData) {
   const openingId = String(formData.get("openingId") ?? "");
   await primeStore({ openingId });
@@ -5281,7 +5329,7 @@ async function emailEod(input: {
   // Today's workbook is not a past day's; a late end of day goes without it.
   if (!isMidday && !input.daily?.forDate && !input.skipAttachments) {
     const { buildOpeningExcelAttachment } = await import("@/lib/linkExport");
-    excelAttachment = buildOpeningExcelAttachment(openingId, user, opening.title, opening.workLocations?.length ? input.workLocationId ?? "" : undefined);
+    excelAttachment = buildOpeningExcelAttachment(openingId, user, opening.title, opening.workLocations?.length ? input.workLocationId ?? "" : undefined, input.refereeCalls);
     if (excelAttachment && excelAttachment.rowCount > 0) {
       attachments.push({
         name: excelAttachment.filename,

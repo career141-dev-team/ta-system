@@ -16,9 +16,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import {
   addLeadNote, addLink, addLinkLevel, addLinksBulk, addLinksToPipeline, addLinkTaNote, addLinkToPipeline, assignSelectedWorkLocations,
-  assignWorkLocation, chooseCv, decideCvMatch, deleteLink, deleteLinkLevel, extractLinkProfile, findCv, logOutreach, removeLeadNote,
-  removeLinkTaNote, renameLinkLevel, restoreLinkLevel, setLinkInterest, toggleEyeMark, toggleLinkAddOn, updateLink,
+  assignWorkLocation, chooseCv, decideCvMatch, deleteLink, deleteLinkLevel, extractLinkProfile, findCv, getCompanyReferences, logOutreach,
+  moveSelectedCandidates, removeLeadNote, removeLinkTaNote, renameLinkLevel, restoreLinkLevel, saveLinkCall, setLinkInterest,
+  toggleEyeMark, toggleLinkAddOn, updateLink,
 } from "@/app/actions";
+import { GET as exportLinks } from "@/app/api/openings/[id]/links/export/route";
+import { extensionToken } from "@/lib/extension";
+import { resultOf } from "@/lib/refereeCalls";
+import { workdayDate } from "@/lib/workday";
 import { primeStore } from "@/data/prime";
 import { LINK_LEVEL_UNDO_MS, repo } from "@/data/store";
 import { STAGE_LABEL } from "@/data/types";
@@ -42,6 +47,7 @@ const RUN: Record<LinkAction, (form: FormData) => Promise<unknown>> = {
   eye: toggleEyeMark, addon: toggleLinkAddOn, interest: setLinkInterest, toPipeline: addLinkToPipeline, toPipelineMany: addLinksToPipeline,
   update: updateLink, log: logOutreach, remove: deleteLink, leadNote: addLeadNote, removeLeadNote, note: addLinkTaNote,
   removeNote: removeLinkTaNote, location: assignWorkLocation, locationMany: assignSelectedWorkLocations, cvMatch: decideCvMatch, chooseCv,
+  call: saveLinkCall, stageMany: moveSelectedCandidates,
 };
 
 const cors = (req: Request) => uiCors(req.headers.get("origin"), "GET, POST, OPTIONS");
@@ -56,6 +62,18 @@ export async function GET(req: NextRequest) {
   const openingId = req.nextUrl.searchParams.get("opening") ?? "";
   const user = await currentUser();
   if (!user) return signIn(req);
+  // The old .xlsx export (one sheet per person and L, hyperlinks), with its own rules,
+  // handed to the new UI with CORS (2 Dec 2026; was a CSV of the rows on screen).
+  if (req.nextUrl.searchParams.get("export")) {
+    const sp = new URLSearchParams(req.nextUrl.searchParams);
+    sp.delete("export");
+    sp.delete("opening");
+    const res = await exportLinks(new Request(`https://x/api/openings/${encodeURIComponent(openingId)}/links/export?${sp}`, { headers: req.headers }), { params: Promise.resolve({ id: openingId }) });
+    const headers = new Headers(res.headers);
+    for (const [k, v] of Object.entries(cors(req))) headers.set(k, v);
+    headers.set("Access-Control-Expose-Headers", "Content-Disposition");
+    return new NextResponse(res.body, { status: res.status, headers });
+  }
   await primeStore({ openingId });
   const opening = repo.opening(openingId);
   if (!opening) return answer(req, { ok: false, message: "That opening is no longer here." }, 404);
@@ -64,8 +82,18 @@ export async function GET(req: NextRequest) {
   // The same answers as the old table (components/LinkVaultTable.tsx).
   const users = repo.users();
   const nameOf = new Map(users.map((u) => [u.id, u.name]));
+  const nameOfId = (id: string) => nameOf.get(id) ?? "";
   const deskWide = new Set(users.filter(isDeskWide).map((u) => u.id));
   const location = workLocationView(opening, req.nextUrl.searchParams.get("location") ?? undefined);
+  // Referee calls made for each row (2 Dec 2026), newest first, ten at most.
+  const today = workdayDate(Date.now());
+  type Call = { id: string; referral: string; contactNumber: string; feedback: string; result: "positive" | "negative"; date: string; today: boolean; mine: boolean; by: string };
+  const callsOf = new Map<string, Call[]>();
+  for (const c of repo.refereeCalls(openingId, {}).filter((c) => c.linkVaultId).sort((a, b) => b.createdAt - a.createdAt)) {
+    const list = callsOf.get(c.linkVaultId!) ?? [];
+    if (list.length < 10) list.push({ id: c.id, referral: c.referral, contactNumber: c.contactNumber ?? "", feedback: c.feedback, result: resultOf(c), date: c.date, today: c.date === today, mine: c.addedBy === user.id, by: nameOfId(c.addedBy) });
+    callsOf.set(c.linkVaultId!, list);
+  }
   // The linked people's own facts for the shared filters (gender, education, where
   // they live, notice - meeting 26 Nov 2026): every linked candidate fetched in ONE
   // batch, then read from memory - never one lookup per row (up to 2,000 rows).
@@ -118,15 +146,31 @@ export async function GET(req: NextRequest) {
         createdAt: r.createdAt,
         workLocationId: r.workLocationId ?? null,
         notes: (r.taNotes ?? []).map((n) => ({ id: n.id, note: n.note, mine: n.by === user.id })),
-        leadNotes: (r.leadNotes ?? []).map((n) => ({ id: n.id, note: n.note, byRole: n.byRole, mine: n.by === user.id })),
-        log: (r.conversationLog ?? []).slice(-20).map((l) => ({ at: l.at, channel: l.channel, note: l.note })),
+        leadNotes: (r.leadNotes ?? []).map((n) => ({ id: n.id, note: n.note, byRole: n.byRole, by: nameOfId(n.by), at: n.at, mine: n.by === user.id })),
+        log: (r.conversationLog ?? []).slice(-20).map((l) => ({ at: l.at, channel: l.channel, note: l.note, by: nameOfId(l.by) })),
+        addedById: r.addedBy,
+        calls: callsOf.get(r.id) ?? [],
+        // The saved LinkedIn capture (extension or Extract), for "See details" (2 Dec 2026).
+        profile: r.capture ? {
+          name: r.capture.fullName ?? "", headline: r.capture.headline ?? "", place: r.capture.location ?? "",
+          title: r.capture.currentTitle ?? "", company: r.capture.currentCompany ?? "", about: r.capture.about ?? "",
+          skills: r.capture.skills ?? [],
+          experience: (r.capture.experience ?? []).map((x) => ({ title: x.title, company: x.company, period: x.dates ?? "" })),
+          education: (r.capture.education ?? []).map((x) => ({ school: x.school, degree: x.detail ?? "" })),
+        } : null,
       };
     });
-  // The person's own L-sheets here, and one deleted in the last 10 minutes (Undo).
+  // A sheet is one person's (old table): the viewer's own L-sheets, or - for someone who sees
+  // everyone - the person picked under "Added by" (?by=); and one deleted in the last 10 minutes (Undo).
   const key = location || undefined;
-  const sheets = repo.linkLevels(openingId, user.id, key).map((l) => ({ n: l.n, at: l.at, name: l.name ?? null }));
+  const seesEveryone = isDeskWide(user) || seesEveryTaRow(user);
+  const picked = req.nextUrl.searchParams.get("by") ?? "";
+  const owner = seesEveryone && picked && users.some((u) => u.id === picked) ? picked : user.id;
+  const sheets = repo.linkLevels(openingId, owner, key).map((l) => ({ n: l.n, at: l.at, name: l.name ?? null }));
   const now = Date.now();
-  const undo = repo.allLinkLevels(openingId, user.id, key).find((l) => l.deleted && l.deletedAt && now - l.deletedAt < LINK_LEVEL_UNDO_MS);
+  const undo = owner === user.id ? repo.allLinkLevels(openingId, user.id, key).find((l) => l.deleted && l.deletedAt && now - l.deletedAt < LINK_LEVEL_UNDO_MS) : undefined;
+  // Everyone with a row here, for "Added by" and the work-by-person cards.
+  const people = [...new Set(repo.linkVault(openingId).map((r) => r.addedBy))].map((id) => ({ id, name: nameOfId(id) })).filter((p) => p.name);
   return answer(req, {
     ok: true,
     rows,
@@ -134,13 +178,28 @@ export async function GET(req: NextRequest) {
     undo: undo ? { n: undo.n, name: undo.name ?? null } : null,
     locations: (opening.workLocations ?? []).map((w) => ({ id: w.id, name: w.name })),
     canNote: can(user, "link.note").ok,
-    seesEveryone: isDeskWide(user) || seesEveryTaRow(user),
+    seesEveryone,
+    sheetOwner: owner,
+    people,
+    me: user.id,
+    today,
+    // The browser extension's key, shown on the old table to the same people (Capture from LinkedIn).
+    extensionToken: can(user, "opening.sourcing", { openingId, assignment: repo.assignmentFor(openingId, user.id) ?? null }).ok ? extensionToken() : null,
   });
 }
 
 export async function POST(req: Request) {
   if (!req.headers.get("authorization")?.startsWith("Bearer ")) return signIn(req);
   const raw = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  // Company Reference only reads: people we hold who worked at the row's company (old row rule).
+  if (raw?.do === "companyRefs") {
+    if (typeof raw.openingId !== "string" || typeof raw.company !== "string") return answer(req, { ok: false, message: "Which company? Reload and try again." }, 400);
+    try {
+      return answer(req, await getCompanyReferences({ openingId: raw.openingId, company: raw.company.slice(0, 200), excludeCandidateId: typeof raw.candidateId === "string" ? raw.candidateId : null }));
+    } catch {
+      return signIn(req);
+    }
+  }
   // Find CV only reads: database people who may be this profile.
   if (raw?.do === "findCv") {
     if (typeof raw.openingId !== "string" || typeof raw.entryId !== "string") return answer(req, { ok: false, message: "Which profile is this? Reload and try again." }, 400);

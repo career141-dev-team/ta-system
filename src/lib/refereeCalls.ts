@@ -50,3 +50,24 @@ export function classifyFeedback(feedback: string): CallResult {
 export function resultOf(call: { feedback: string; result?: CallResult | null }): CallResult {
   return call.result ?? classifyFeedback(call.feedback);
 }
+
+/**
+ * The day's Profile Feedback calls as their own sheet in the End of day workbook, beside the
+ * L-sheets (owner 2 Dec: Profile Feedback lives inside Excel Tables, so the workbook carries it
+ * too). Cells are written as plain text (inlineStr), never as formulas. Null when there are none.
+ */
+export type ProfileFeedbackCall = { company: string; referral: string; contactNumber?: string | null; feedback: string; result?: CallResult | null };
+
+export function profileFeedbackSheet(
+  calls: ProfileFeedbackCall[] | null | undefined,
+): { name: string; headers: string[]; rows: string[][] } | null {
+  if (!calls?.length) return null;
+  return {
+    name: "Profile Feedback",
+    headers: ["#", "Company", "Referral", "Contact Number", "Feedback", "Result"],
+    rows: calls.map((c, i) => [
+      String(i + 1), c.company, c.referral, c.contactNumber ?? "", c.feedback,
+      resultOf({ feedback: c.feedback, result: c.result ?? null }) === "positive" ? "Positive – contacts available" : "Not successful",
+    ]),
+  };
+}

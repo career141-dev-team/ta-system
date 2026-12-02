@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useMe } from "@/lib/role";
 import { jobFromAddress, useLive } from "@/lib/backend";
-import { cellsOf, changesOf, dayLabel, readReferees, sendReferees, withIds, type LiveReferees } from "./refereeLive";
+import { cellsOf, changesOf, classifyFeedback, dayLabel, readReferees, sendReferees, withIds, type LiveReferees } from "./refereeLive";
 import { useWorkdayGate } from "@/lib/workday";
 import { BackButton } from "./PipelineBoard";
 import PillMenu, { type MenuOption } from "./PillMenu";
@@ -99,46 +99,7 @@ const START: Record<string, Call[]> = {
  *  own (Brandix in the design) is a call still being written - not counted. */
 const isCall = (x: Call) => !!(x.cells[1].trim() || x.cells[2].trim());
 
-/** The old system's sorting of a call (src/lib/refereeCalls.ts classifyFeedback):
- *  pessimistic - until somebody has offered or given a contact, it has not worked. */
-function classify(feedback: string): Result {
-  const t = feedback.trim().toLowerCase();
-  if (
-    /can(?:not|'t)\s+give\b[\s\S]*\b(?:will\s+pass|will\s+call\s+back)\b/.test(
-      t,
-    )
-  )
-    return "positive";
-  const negative = [
-    /\bno\s+contacts?\b/,
-    /\bno\s+(?:phone\s+)?number\b/,
-    /\bno\s+answer\b/,
-    /\bnot\s+respond(?:ing|ed)?\b/,
-    /\bnot\s+answer(?:ing|ed)?\b/,
-    /\bwrong\s+number\b/,
-    /\b(?:overseas|abroad)\b/,
-    /\bnot\s+available\b/,
-    /\bnot\s+interested\b/,
-    /\bno\s+interest\b/,
-    /\bcan(?:not|'t)\s+give\b/,
-    /\b(?:refused|declined)\b/,
-    /\bswitched\s+off\b/,
-    /\bnot\s+reachable\b/,
-  ];
-  if (negative.some((x) => x.test(t))) return "negative";
-  const positive = [
-    /\b(?:have|has)\s+(?:got\s+)?a\s+contact\b/,
-    /\bwill\s+share\b/,
-    /\bwill\s+send\b/,
-    /\bwill\b[\s\S]*\bwhats\s*app\b/,
-    /\bwill\s+call\s+back\b/,
-    /\bwill\s+pass\b/,
-    /\bnumber\s+(?:received|given|shared)\b/,
-    /\binterested\b/,
-  ];
-  return positive.some((x) => x.test(t)) ? "positive" : "negative";
-}
-const resultOf = (x: Call): Result => x.result ?? classify(x.cells[3]);
+const resultOf = (x: Call): Result => x.result ?? classifyFeedback(x.cells[3]);
 const RESULT_LABEL: Record<Result, string> = {
   positive: "Successful",
   negative: "Not successful",

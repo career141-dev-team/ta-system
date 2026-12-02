@@ -239,6 +239,7 @@ Pre-merge checklist:
 6. Branch `<person>/<topic>`, PR to main, no secrets, owner informed of any change to what users see or what candidates are sent. Anything touching live needs the owner's explicit go-ahead.
 
 ## History
+- 2026-12-02 profile-feedback-merge PR: touches shared files only - `refereeCalls.linkVaultId` (optional, the Excel Tables row a call was written on; schema, types, model/tables) and `saveLinkCall` / `repo.saveLinkCall` (a referee call logged from an Excel row). Nothing in this feature changes; see the excel-tables skill.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 - 9 Nov 2026 (desk-warm-cache PR): the in-memory working set is kept warm in the background - `primeStore` resolves at once when the rows a page needs are held and younger than 30 s, waits only when they were never loaded or a direct backend write marked them stale, and a reload is never discarded (this process's own saves are laid over what was fetched, `src/data/warm.ts`). `pipelineEvents` is read per opening (`ta/tables:eventsFor`; `repo.events`/`openingEvents` throw a loud error for an unprimed opening). Every application is read in parallel creation-time ranges (`ta/applications:listRange`). A save copies and diffs only the tables it touched. The HH/Scoop status poll calls `invalidateOpening(openingId)`, not `resetStore()`. Tests: `tests/warmcache.test.ts`, `tests/primewrites.test.ts`.
 - 23 Nov 2026 (load-reduction): a backend write to ONE opening - a stage move (`pipelineWrites`), a follow-up (`followUpWrites`), a CV upload, claim/add/shortlist and the other `afterBackendWrite` actions - calls `staleOpening(openingId, candidateIds?)` (`src/data/primeState.ts`), not `resetStore()`: the small tables and that opening are re-read, pages holding every application re-read only the dirty openings (`state.dirtyOpenings`), and candidates are kept unless named. JD writes, opening create/delete/restore and Bin still call `resetStore()`. The root layout's alert/feedback badges stream behind Suspense. Tests: `tests/primewrites.test.ts`.
@@ -261,8 +262,8 @@ Pre-merge checklist:
 - 26 Oct `2b9c52f` a person on the opening twice counts as on it (CVs not refiled); setCvs repair of set CVs not on the opening.
 
 <!-- skill-meta
-verified-commit: 04d75faa
-verified-hash: 2c340c988ecc18cdc3dc004ba5a4a89bb953b195
+verified-commit: a68fa265
+verified-hash: 8259633d4d1b21f9a1b5b0ef8b781c99b8d44c6e
 verified-date: 2026-12-02
 sources:
   tests/addToAssignedJob.test.ts

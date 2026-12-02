@@ -4,6 +4,7 @@ import { isDeskWide } from "@/lib/auth";
 import { scopeLinks } from "@/lib/visibility";
 import { interestOf } from "@/lib/linkViews";
 import { awaitingShortlist, movedBackToTables } from "@/lib/pipeline";
+import { profileFeedbackSheet } from "@/lib/refereeCalls";
 import { buildXlsx, formatLinkVaultExportRows, uniqueSheetNames, EXCEL_TABLES_EXPORT_HEADERS, type XlsxSheet } from "@/lib/xlsx";
 import { excelFilename } from "@/lib/excelFilename";
 import { inWorkLocation } from "./workLocations";
@@ -150,11 +151,21 @@ export function buildOpeningExcelAttachment(
   user: User,
   openingTitle: string,
   workLocationId?: string,
+  feedback?: import("@/lib/refereeCalls").ProfileFeedbackCall[] | null,
 ): ExcelExportAttachment | null {
   const { entries, facts, userNames, canSeeLeadNotes } = getScopedLinkVaultEntries(openingId, user, workLocationId);
-  if (!entries.length) return null;
+  // The day's Profile Feedback calls ride as their own sheet (owner 2 Dec), so a day with calls
+  // and no saved profiles still sends a workbook.
+  const feedbackSheet = profileFeedbackSheet(feedback);
+  if (!entries.length && !feedbackSheet) return null;
 
-  const layout = buildLinkExportLayout(entries, facts, userNames, canSeeLeadNotes);
+  const layout = entries.length
+    ? buildLinkExportLayout(entries, facts, userNames, canSeeLeadNotes)
+    : { sheets: [] as XlsxSheet[], rowCount: 0 };
+  if (feedbackSheet) {
+    const names = uniqueSheetNames([...layout.sheets.map((sh) => sh.name ?? "Sheet"), feedbackSheet.name]);
+    layout.sheets.push({ ...feedbackSheet, name: names[names.length - 1] });
+  }
 
   const opening = repo.opening(openingId);
   const location = opening?.workLocations?.find(l => l.id === workLocationId);
@@ -167,7 +178,7 @@ export function buildOpeningExcelAttachment(
     contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer,
     base64: buffer.toString("base64"),
-    rowCount: layout.rowCount,
+    rowCount: layout.rowCount + (feedbackSheet?.rows.length ?? 0),
     linkIds: entries.map(r => r.id),
   };
 }
