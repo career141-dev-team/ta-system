@@ -65,7 +65,13 @@ const gWord = (g: unknown) => (g === "f" || g === "female" ? "female" : g === "m
 const LEVEL_WORD = ["trainee", "executive", "senior executive", "assistant manager", "manager", "senior manager", "head", "director", "C-level"];
 
 const NUM: Record<string, string> = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", eleven: "11", twelve: "12", fifteen: "15", twenty: "20" };
-export function yearsAsked(text: string): { min: number; max: number | null } | null {
+/**
+ * The years a request asks for. `hard` is true only when the request names a ceiling ("max 8", "not more
+ * than 8", "above 20 too senior"); any other upper number ("10-15 years", or one we add) only ranks, so a
+ * more senior person is kept lower in the list, never dropped (2 Dec 2026: "minimum 10-15 years,
+ * preferably current GM" dropped 1,450 of 1,943 senior people from four apparel groups).
+ */
+export function yearsAsked(text: string): { min: number; max: number | null; hard?: boolean; ceiling?: number } | null {
   const t = text.toLowerCase().replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\b/g, (w) => NUM[w]);
   if (/\b(fresher|fresh graduate|no experience)\b/.test(t) && !/\d\s*\+?\s*(?:years?|yrs?)/.test(t)) return { min: 0, max: 1 };
   const Y = String.raw`\s*\+?\s*(?:years?|yrs?|y)\b`;
@@ -99,12 +105,17 @@ export function yearsAsked(text: string): { min: number; max: number | null } | 
   // Only a ceiling given ("freshers ok or max 2 yrs"): 0 up to it.
   if (!found.length) {
     const only = /\b(?:max(?:imum)?\.?|not more than|no more than|up to|under|below)\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?)\b/.exec(t);
-    return only && +only[1] <= 45 ? { min: 0, max: +only[1] } : null;
+    return only && +only[1] <= 45 ? { min: 0, max: +only[1], hard: true } : null;
   }
   // A range the request gives wins over a single number ("5+ yrs (4-6 ok)" is 4-6).
   found.sort((a, b) => Number(b.range) - Number(a.range) || Number(b.exp) - Number(a.exp) || a.at - b.at);
-  const v = { ...found[0].v };
-  if (v.max == null && cap != null && cap >= v.min) v.max = cap;
+  const v: { min: number; max: number | null; hard?: boolean; ceiling?: number } = { ...found[0].v };
+  // "minimum 10-15 years", "at least 10 to 15": the lower number is the floor, nothing above is cut.
+  if (v.max != null && /(?:^|[^a-z])(?:min(?:imum)?\.?|at least|atleast)\s*(?:of\s*)?$/.test(t.slice(Math.max(0, found[0].at - 20), found[0].at))) v.max = null;
+  if (v.max == null && cap != null && cap >= v.min) { v.max = cap; v.hard = true; }
+  else if (v.max != null && cap != null && cap <= v.max) v.hard = true;
+  // A ceiling above the range ("12-15 years, above 20 is too senior"): 16-20 stay, lower; over 20 are cut.
+  if (cap != null && cap >= v.min) v.ceiling = cap;
   return v;
 }
 const impliedMax = (min: number) => min + Math.max(3, Math.round(min * 0.6));
@@ -202,7 +213,12 @@ export function createSearch(cards: any[], ask: Ask) {
     return { final, removed, checked };
   }
 
-  const search = async function search(turns: string[], opts: { inspect?: boolean } = {}) {
+  /**
+   * keepAll (2 Dec 2026): rank a list somebody else already chose (the query agent's final list) - nobody is
+   * dropped for the job title or for years, they are only scored. Before, everyone whose title did not hold
+   * the job's words fell out of the ranking and was shown last in no order.
+   */
+  const search = async function search(turns: string[], opts: { inspect?: boolean; keepAll?: boolean } = {}) {
     const all = turns.join("\n");
     const [read, jobRaw] = await Promise.all([readAi(turns), ask(JOB_SYSTEM, all)]);
     const jo = parseJson(jobRaw) ?? {};
@@ -218,6 +234,8 @@ export function createSearch(cards: any[], ask: Ask) {
     const asked = yearsAsked(all);
     let yc: any = spec.chips.find((c: any) => c.field === "years" && !c.not);
     if (asked) { if (!yc) spec.chips.push((yc = { field: "years", must: true })); yc.min = asked.min; yc.max = asked.max; }
+    const hardMax = !!asked?.hard;
+    const ceiling = asked?.ceiling ?? null;
     if (yc) { yc.must = true; yc.includeUnknown = true; delete yc.qualifier; if (yc.max == null && yc.min != null) yc.max = impliedMax(yc.min); }
     const names = [...new Set([job.job, ...job.names].filter(Boolean) as string[])];
     const nameWords = names.map((n) => words(n).filter((w) => !STOP.has(w))).filter((n) => n.length > 1 || (n.length === 1 && !GENERIC.has(n[0])));
@@ -242,7 +260,9 @@ export function createSearch(cards: any[], ask: Ask) {
     const slack = derived ? [2, 5] : [1, 2];
     const yfit = (y: number | null | undefined) => (ylo == null && yhi == null) ? 0 : y == null ? 5
       : (y >= (ylo ?? 0) && (yhi == null || y <= yhi)) ? 25
-      : (y >= (ylo ?? 0) - slack[0] && (yhi == null || y <= yhi + slack[1])) ? 10 : -1;
+      : (y >= (ylo ?? 0) - slack[0] && (yhi == null || y <= yhi + slack[1])) ? 10
+      // More senior than an asked range that names no ceiling: kept, after the people in range (2 Dec 2026).
+      : yc && !hardMax && y > (yhi ?? Infinity) && (ceiling == null || y <= ceiling) ? 0 : -1;
     // A required qualification (26 Nov 2026): held = +20; others listed but not it = out; none on file = stays.
     const qfit = (quals: any[]) => !job.mustQuals.length ? 0 : !quals?.length ? 0 : quals.some((q) => job.mustQuals.includes(q.id ?? q)) ? 20 : -1;
     let scored: any[] = r.hits.map((h: any) => {
@@ -271,14 +291,14 @@ export function createSearch(cards: any[], ask: Ask) {
       // Specialist word (SAP, Oracle, AML...): in the title now counts most, in skills or the CV next; missing loses points.
       const kf = !job.key.length ? 0 : hasKey(nowText) ? 50 : hasKey(`${(p.skills ?? []).join(" | ")} ${cvText}`.toLowerCase()) ? 25 : -40;
       return { h, p, th, len, rh, other, ind, indOff, pl, lf, kf, yf: yfit(p.years), qf: qfit(p.quals), ex: exactNow(h.id, jobExact), here: pl > 0 };
-    }).filter((x: any) => !x.other && ((!roleChip && !nameWords.length) || x.th || x.rh));
+    }).filter((x: any) => opts.keepAll || (!x.other && ((!roleChip && !nameWords.length) || x.th || x.rh)));
     // 30 Nov 2026 (owner asked 10, got 4): who fails a strict part is kept apart with what they miss,
     // for the chat to fill a short list with, at a low score. Never mixed into the matches.
-    const outside: any[] = scored.filter((x: any) => x.yf < 0 || x.qf < 0);
-    scored = scored.filter((x: any) => x.yf >= 0 && x.qf >= 0);
+    const outside: any[] = opts.keepAll ? [] : scored.filter((x: any) => x.yf < 0 || x.qf < 0);
+    if (!opts.keepAll) scored = scored.filter((x: any) => x.yf >= 0 && x.qf >= 0);
     // 27 Nov 2026: "from healthcare or hospitality only" let unknown-industry companies through
     // because indOff was only true when nowTypes was non-empty. Require x.ind strictly when any match.
-    if (job.industryOnly) {
+    if (job.industryOnly && !opts.keepAll) {
       const inIndustry = scored.filter((x: any) => x.ind);
       if (inIndustry.length > 0) {
         outside.push(...scored.filter((x: any) => !x.ind));
@@ -292,7 +312,7 @@ export function createSearch(cards: any[], ask: Ask) {
     const seen = new Set<string>(); let dups = 0;
     const hits = scored.filter((x: any) => {
       const keys = [x.p.personKey, x.p.titleKey].filter(Boolean);
-      if (keys.some((k: string) => seen.has(k))) { dups++; return false; }
+      if (!opts.keepAll && keys.some((k: string) => seen.has(k))) { dups++; return false; }
       keys.forEach((k: string) => seen.add(k)); return true;
     }).map((x: any) => ({
       card: x.p, score: Math.round(x.rank), reason: x.h.reason,
