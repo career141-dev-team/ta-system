@@ -63,9 +63,10 @@ export function TeamPill({ pillClass }: { pillClass: string }) {
   return (
     <div ref={root} className="relative">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={pillClass + " transition-colors hover:bg-surface-2" + (open ? " bg-surface-2" : "")}>
-        <span className="flex -space-x-1.5" aria-hidden="true">
+        {/* Two letters must clear the next circle's overlap (1 Dec 2026: "HI" and "DS" ran together). */}
+        <span className="flex -space-x-1" aria-hidden="true">
           {members.slice(0, 3).map((m) => (
-            <span key={m.userId} className="grid size-5 place-items-center rounded-full border border-surface bg-surface-3 text-caption font-medium">{letters(m.name)}</span>
+            <span key={m.userId} className="grid size-[max(1.75rem,22px)] shrink-0 place-items-center rounded-full border border-surface bg-surface-3 text-[max(0.6875rem,9.5px)] font-medium">{letters(m.name)}</span>
           ))}
         </span>
         Team · {members.length}
