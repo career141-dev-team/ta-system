@@ -394,8 +394,8 @@ With `ANTHROPIC_API_KEY` set (and `C141_LLM_PROVIDER` not `openrouter`) the Deep
 **Haiku only, and cached (5 Nov 2026, later):** with the key set, `askClaudeFirst`, `askBridge`, the CLI scoring (`claudeMatch`), CLI web search and the CV vision bridge all step aside (`hasToken()` is false, `haikuOnly()` in `src/lib/claudeSub.ts`), so every answer is `claude-haiku-5-5` on the API. `anthropicModelFor` ignores `C141_MODEL_*`; `C141_RESEARCH_PROVIDER` does not apply; the reference-CV parser drops its OpenRouter/OpenAI fallbacks; the jdParser drops NVIDIA. System prompts carry `cache_control` in both runtimes.
 
 <!-- skill-meta
-verified-commit: b4b8f51c
-verified-hash: 4d9c0722433d71992b4640a398ea4f8cffcd9b7d
+verified-commit: a6e3c32c
+verified-hash: a948f4f22e08b6d09e39bbac95f9d9ada709c32e
 verified-date: 2026-12-02
 sources:
   convex/lib/search/chipMatch.ts
