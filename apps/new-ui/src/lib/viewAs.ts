@@ -31,5 +31,5 @@ export const useViewed = () =>
   useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => viewed, () => null);
 
 /** The read queries that accept `as` - every other call is the admin's own. */
-export const READS_AS = new Set(["ui/day:today", "ui/day:bell", "ui/plan:today", "ui/desk:desk", "ui/myDay:today", "ui/openings:list", "ui/pipeline:board", "ui/opening:summary", "ui/opening:scoops", "ui/opening:postApplicants", "ui/opening:matches", "ui/opening:strategies", "ui/masterSheet:search", "ui/masterSheet:list"]);
+export const READS_AS = new Set(["ui/day:today", "ui/day:bell", "ui/plan:today", "ui/desk:desk", "ui/myDay:today", "ui/openings:list", "ui/pipeline:board", "ui/opening:summary", "ui/opening:scoops", "ui/opening:postApplicants", "ui/opening:matches", "ui/opening:strategies", "ui/masterSheet:search", "ui/masterSheet:list", "ui/masterSheet:overview", "ui/masterSheet:people", "ui/masterSheet:saved"]);
 export const viewingNote = () => `You are viewing as ${viewed?.name}. This is read only - go back to your own view to change anything.`;

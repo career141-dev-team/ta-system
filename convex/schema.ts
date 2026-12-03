@@ -3099,7 +3099,16 @@ export default defineSchema({
     // Every tab the person is on, and every other filled cell (2 Dec). Optional: lists saved before.
     tabs: v.optional(v.array(v.string())),
     extra: v.optional(v.array(v.object({ tab: v.string(), k: v.string(), v: v.string() }))),
-  }).index("by_assignment", ["assignmentId"]),
+  }).index("by_assignment", ["assignmentId"])
+    .searchIndex("search_name", { searchField: "name" })
+    .searchIndex("search_title", { searchField: "title" })
+    .searchIndex("search_company", { searchField: "company" }),
+
+  /** A person's own shortcuts in the Master Sheet (3 Dec): an old list, or a question. */
+  pastSaved: defineTable({
+    userId: v.id("users"), label: v.string(),
+    assignmentId: v.optional(v.id("pastAssignments")), ask: v.optional(v.string()),
+  }).index("by_user", ["userId"]),
 
   /** A tab of an old list ("L1"), with what is written above its table. Its own table
    *  so that reading the lists stays small. */
