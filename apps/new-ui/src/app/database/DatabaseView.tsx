@@ -1618,10 +1618,10 @@ function Answer({
           <Results
             onDownload={(ps) => onDownload(filesOf(ps))}
             people={t.people}
-            more={t.more?.length ?? 0}
-            onMore={onMore}
             ticked={ticked}
             setTicked={setTicked}
+            more={t.more?.length ?? 0}
+            onMore={onMore}
             picked={picked}
             busy={busy}
             onAll={onAll}
@@ -1706,11 +1706,11 @@ function Results({
 }: {
   onDownload: (people: Person[]) => void;
   people: Person[];
+  ticked: string[];
+  setTicked: (ids: string[]) => void;
   /** How many more the search found, not loaded yet, and the press that loads the next page. */
   more?: number;
   onMore?: () => void;
-  ticked: string[];
-  setTicked: (ids: string[]) => void;
   picked?: string;
   busy: boolean;
   onAll: () => void;
@@ -1813,7 +1813,7 @@ function Results({
           </li>
         )}
       </ul>
-      {/* Every match is shown (2 Dec 2026, #202): what the search found past the first pages loads 60 at a time. */}
+      </div>
       {more > 0 && onMore && (
         <button
           type="button"
@@ -1824,7 +1824,6 @@ function Results({
           Show {Math.min(60, more)} more · {more} not shown yet
         </button>
       )}
-      </div>
     </div>
   );
 }

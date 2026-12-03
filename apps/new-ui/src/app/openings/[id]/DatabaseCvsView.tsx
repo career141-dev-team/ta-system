@@ -681,7 +681,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
             const career = p.career ?? [{ period: "Now", title: p.title, company: p.company }];
             const bits = reasonOf({ ...p, why: undefined }).split(" · ");
             // A search says why in its own words (first), then the same experience and notice ticks;
-            // a real match leads with its own reason; the sample keeps its tags.
+            // a real match leads with its own reason, the sample keeps its tags.
             const fit = search
               ? [...(p.why ? [{ ok: !p.unsure, t: p.why.split(" · ")[0] }] : []), ...factTicks(p)]
               : [...(p.why ? [{ ok: true, t: p.why }] : bits.slice(0, -2).map((t) => ({ ok: true, t }))), { ok: true, t: `${p.years} years of experience` }, { ok: p.notice <= 1, t: bits[bits.length - 1] }].slice(0, 3);
