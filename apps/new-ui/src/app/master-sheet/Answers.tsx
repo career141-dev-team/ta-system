@@ -1,13 +1,14 @@
 "use client";
 // What AURA answers with in the Master Sheet chat: old lists, people, or the warehouse
-// at a glance. Each answer keeps its own page and filters.
+// at a glance. Kept bare on purpose (3 Dec 2026, owner: "too much cluttered and complex"):
+// one sentence, one panel of rows, the pages under it.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Count from "../Count";
 import { DUR, EASE, gsap, MOTION, useSwap } from "@/lib/gsap";
 import type { Ask } from "./ask";
-import { chip, filterPill, lists, Orb, Pager, panel, people, RowsSkeleton, SaveButton, TilesSkeleton } from "./bits";
-import { useOverview, usePeople, useSearch, type Shelf } from "./data";
-import type { PastList, Row } from "./types";
+import { filterPill, lists, Orb, Pager, panel, people, Row, rows, RowsSkeleton } from "./bits";
+import { useOverview, usePeople, useSearch } from "./data";
+import type { PastList, Row as Count_ } from "./types";
 
 type Open = (l: PastList) => void;
 type Say = (text: string) => void;
@@ -22,148 +23,94 @@ function Line({ busy, children }: { busy?: boolean; children: ReactNode }) {
   );
 }
 
-export function ListCard({ list, onOpen }: { list: PastList; onOpen: Open }) {
+export function ListRow({ list, onOpen }: { list: PastList; onOpen: Open }) {
   return (
-    <button type="button" data-lift onClick={() => onOpen(list)} className="flex w-full items-center gap-3 rounded-md border border-border bg-surface px-4 py-3 text-left hover:border-border-strong">
-      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-small font-medium text-brand">
-        {list.position.charAt(0).toUpperCase()}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-small font-medium text-ink" title={list.position}>{list.position}</span>
-        <span className="block truncate text-caption text-ink-3">{[list.client, list.year].filter(Boolean).join(" · ") || "Client not written"}</span>
-      </span>
-      {list.similar && <span className={chip + "bg-info-soft text-info"}>Similar</span>}
-      {list.check && <span className={chip + "bg-warn-soft text-warn"}>Check</span>}
-      <span className="shrink-0 text-caption tabular-nums text-ink-2">{people(list.people)}</span>
-    </button>
+    <Row
+      onClick={() => onOpen(list)}
+      title={list.position}
+      sub={[list.client, list.year, list.similar && "similar"].filter(Boolean).join(" · ") || "Client not written"}
+      end={people(list.people)}
+    />
   );
 }
 
-function Lists({ ask, text, shelf, onOpen }: { ask: Extract<Ask, { kind: "lists" }>; text: string; shelf: Shelf; onOpen: Open }) {
-  const [year, setYear] = useState(ask.year);
-  const [page, setPage] = useState(1);
-  const got = useSearch(ask.q, year, page);
-  const body = useRef<HTMLDivElement>(null);
-  useSwap(body, `${year}-${page}-${got?.ok}`);
-  const about = ask.q ? `“${ask.q}”` : "every position";
+/** A sentence, then what it is about, in line with the sentence. */
+function Reply({ busy, say, children }: { busy?: boolean; say: string; children?: ReactNode }) {
   return (
     <>
-      <Line busy={!got}>
-        {!got
-          ? `Looking through the old lists for ${about}…`
-          : !got.ok
-            ? got.message
-            : got.total
-              ? `I found ${lists(got.total)} with ${people(got.people)} for ${about}${year ? ` in ${year}` : ""}.${got.similar ? ` ${got.similar} of them are similar positions.` : ""}`
-              : `Nothing for ${about}${year ? ` in ${year}` : ""}. Try fewer words.`}
-      </Line>
-      <div className="flex flex-col gap-2 pl-10 max-md:pl-0">
-        {got?.ok && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(got.years.length > 1 || year) &&
-              [undefined, ...got.years].map((y) => (
-                <button key={y ?? "all"} type="button" aria-pressed={year === y} onClick={() => { setYear(y); setPage(1); }} className={filterPill(year === y)}>
-                  {y ?? "All years"}
-                </button>
-              ))}
-            <span className="ml-auto">
-              <SaveButton shelf={shelf} keep={{ label: text, ask: text }} />
-            </span>
-          </div>
-        )}
-        <div ref={body}>
-          {!got ? (
-            <RowsSkeleton />
-          ) : got.ok ? (
-            <>
-              <ul className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
-                {got.lists.map((l) => (
-                  <li key={l.id} className="min-w-0"><ListCard list={l} onOpen={onOpen} /></li>
-                ))}
-              </ul>
-              <Pager page={got.page} pages={got.pages} total={got.total} noun="lists" onPage={setPage} />
-            </>
-          ) : null}
-        </div>
-      </div>
+      <Line busy={busy}>{say}</Line>
+      {children && <div className="flex flex-col pl-10 max-md:pl-0">{children}</div>}
     </>
+  );
+}
+
+function Lists({ ask, onOpen }: { ask: Extract<Ask, { kind: "lists" }>; onOpen: Open }) {
+  const [page, setPage] = useState(1);
+  const got = useSearch(ask.q, ask.year, page);
+  const body = useRef<HTMLDivElement>(null);
+  useSwap(body, `${page}-${got?.ok}`);
+  const about = (ask.q ? ` for “${ask.q}”` : "") + (ask.year ? ` in ${ask.year}` : "");
+  const say = !got ? "Looking through the old lists…" : !got.ok ? got.message : got.total ? `${lists(got.total)}, ${people(got.people)}${about}.` : `Nothing${about}. Try fewer words.`;
+  return (
+    <Reply busy={!got} say={say}>
+      {(!got || (got.ok && got.total > 0)) && (
+        <div ref={body}>
+          {!got || !got.ok ? (
+            <RowsSkeleton />
+          ) : (
+            <>
+              <ul className={rows}>{got.lists.map((l) => <li key={l.id}><ListRow list={l} onOpen={onOpen} /></li>)}</ul>
+              <Pager page={got.page} pages={got.pages} onPage={setPage} />
+            </>
+          )}
+        </div>
+      )}
+    </Reply>
   );
 }
 
 const BY = { name: "named", title: "with the title", company: "at" } as const;
 
-function FoundPeople({ ask, text, shelf, onOpen }: { ask: Extract<Ask, { kind: "people" }>; text: string; shelf: Shelf; onOpen: Open }) {
+function FoundPeople({ ask, onOpen }: { ask: Extract<Ask, { kind: "people" }>; onOpen: Open }) {
   const [page, setPage] = useState(1);
   const got = usePeople(ask.by, ask.q, page);
   const body = useRef<HTMLDivElement>(null);
   useSwap(body, `${page}-${got?.ok}`);
   const about = `${BY[ask.by]} “${ask.q}”`;
+  const say = !got ? "Looking…" : !got.ok ? got.message : got.total ? `${got.capped ? "At least " : ""}${people(got.total)} ${about}.` : `Nobody ${about}. Check the spelling or try fewer words.`;
   return (
-    <>
-      <Line busy={!got}>
-        {!got
-          ? `Looking for people ${about}…`
-          : !got.ok
-            ? got.message
-            : got.total
-              ? `${got.capped ? "At least " : ""}${people(got.total)} ${about} on the old lists.${got.capped ? " Add a word to narrow it." : ""}`
-              : `Nobody ${about} on the old lists. Check the spelling or try fewer words.`}
-      </Line>
-      <div className="flex flex-col gap-2 pl-10 max-md:pl-0">
-        {got?.ok && !!got.total && (
-          <div className="flex justify-end"><SaveButton shelf={shelf} keep={{ label: text, ask: text }} /></div>
-        )}
+    <Reply busy={!got} say={say}>
+      {(!got || (got.ok && got.total > 0)) && (
         <div ref={body}>
-          {!got ? (
+          {!got || !got.ok ? (
             <RowsSkeleton />
-          ) : got.ok ? (
+          ) : (
             <>
-              <ul className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
+              <ul className={rows}>
                 {got.people.map((p) => (
-                  <li key={p.id} className="flex min-w-0 flex-col gap-1 rounded-md border border-border bg-surface px-4 py-3">
-                    <span className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-small font-medium text-ink">{p.name ?? "Name not written"}</span>
-                      {p.hasLink && <span className={chip + "bg-info-soft text-info"}>LinkedIn</span>}
-                      {p.hasPhone && <span className={chip + "bg-success-soft text-success"}>Phone</span>}
-                    </span>
-                    <span className="truncate text-caption text-ink-2">{[p.title, p.company].filter(Boolean).join(" · ") || "Title not written"}</span>
-                    {p.comment && <span className="truncate text-caption text-ink-3" title={p.comment}>{p.comment}</span>}
-                    <span className="flex min-w-0 flex-wrap gap-1.5 pt-0.5">
-                      {p.lists.map((l) => (
-                        <button key={l.id} type="button" onClick={() => onOpen(l)} className="max-w-full truncate rounded-full bg-surface-2 px-2.5 py-1 text-caption text-ink-2 hover:bg-surface-3">
-                          {[l.position, l.year].filter(Boolean).join(" · ")}
-                        </button>
-                      ))}
-                    </span>
+                  <li key={p.id}>
+                    <Row
+                      onClick={p.lists[0] && (() => onOpen(p.lists[0]))}
+                      title={p.name ?? "Name not written"}
+                      sub={[p.title, p.company].filter(Boolean).join(" · ") || "Title not written"}
+                      end={p.lists[0] && [p.lists[0].position, p.lists[0].year].filter(Boolean).join(" · ") + (p.lists.length > 1 ? ` +${p.lists.length - 1}` : "")}
+                    />
                   </li>
                 ))}
               </ul>
-              <Pager page={got.page} pages={got.pages} total={got.total} noun="people" onPage={setPage} />
+              <Pager page={got.page} pages={got.pages} onPage={setPage} />
             </>
-          ) : null}
+          )}
         </div>
-      </div>
-    </>
-  );
-}
-
-export function Tiles({ items }: { items: [string, number][] }) {
-  return (
-    <dl className="grid w-full grid-cols-4 gap-3 max-md:grid-cols-2">
-      {items.map(([name, n]) => (
-        <div key={name} data-lift className={panel + " flex flex-col-reverse px-4 py-3 short:py-2"}>
-          <dt className="text-caption font-medium text-ink-3">{name}</dt>
-          <dd className="text-h2 text-brand"><Count n={n} /></dd>
-        </div>
-      ))}
-    </dl>
+      )}
+    </Reply>
   );
 }
 
 /** Bars that draw in from the left; pressing one asks the chat for those lists. */
-function Bars({ title, rows, unit, onPick }: { title: string; rows: Row[]; unit: "lists" | "people"; onPick: (name: string) => void }) {
-  const el = useRef<HTMLElement>(null);
-  const most = Math.max(1, ...rows.map((r) => r[unit]));
+function Bars({ rows: shown, unit, onPick }: { rows: Count_[]; unit: "lists" | "people"; onPick: (name: string) => void }) {
+  const el = useRef<HTMLDivElement>(null);
+  const most = Math.max(1, ...shown.map((r) => r[unit]));
   useEffect(() => {
     const bars = el.current?.querySelectorAll("[data-bar]");
     if (!bars?.length) return;
@@ -171,76 +118,80 @@ function Bars({ title, rows, unit, onPick }: { title: string; rows: Row[]; unit:
     return () => {
       tween.progress(1).kill();
     };
-  }, [rows.length]);
+  }, [shown]);
   return (
-    <section ref={el} className={panel + " flex min-w-0 flex-col gap-0.5 p-4"}>
-      <h3 className="pb-1 text-small font-medium text-ink">{title}</h3>
-      {rows.map((r) => (
-        <button key={r.name} type="button" onClick={() => onPick(r.name)} className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] items-center gap-2 rounded-sm px-1 py-1 text-left hover:bg-surface-2">
-          <span className="truncate text-caption text-ink-2" title={r.name}>{r.name}</span>
+    <div ref={el} className="flex flex-col">
+      {shown.map((r) => (
+        <button key={r.name} type="button" onClick={() => onPick(r.name)} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4rem] items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-2">
+          <span className="truncate text-small text-ink" title={r.name}>{r.name}</span>
           <span className="h-2 overflow-hidden rounded-full bg-surface-2">
             <span data-bar className="block h-full rounded-full bg-linear-to-r from-brand to-brand-leaf" style={{ width: `${Math.max(3, (r[unit] / most) * 100)}%` }} />
           </span>
-          <span className="text-caption tabular-nums text-ink-3">{r[unit].toLocaleString("en-GB")}</span>
+          <span className="text-right text-caption tabular-nums text-ink-3">{r[unit].toLocaleString("en-GB")}</span>
         </button>
       ))}
-    </section>
+    </div>
   );
 }
 
+const VIEWS = ["Years", "Positions", "Clients"] as const;
+
 export function Insights({ onAsk }: { onAsk: Say }) {
   const got = useOverview();
-  if (!got) return <div className="flex flex-col gap-3"><TilesSkeleton /><RowsSkeleton /></div>;
+  const [view, setView] = useState<(typeof VIEWS)[number]>("Years");
+  const body = useRef<HTMLDivElement>(null);
+  useSwap(body, view);
+  if (!got) return <RowsSkeleton />;
   if (!got.ok) return <p role="alert" className="text-small text-warn">{got.message}</p>;
+  const totals: [string, number][] = [["people", got.people], ["old lists", got.lists], ["clients", got.clients]];
   return (
-    <div className="flex flex-col gap-3">
-      <Tiles items={[["PEOPLE", got.people], ["OLD LISTS", got.lists], ["CLIENTS", got.clients], ["LISTS TO CHECK", got.check]]} />
-      <div className="grid grid-cols-3 items-start gap-3 max-lg:grid-cols-1">
-        <Bars title="People by year" rows={got.byYear} unit="people" onPick={(y) => /^\d/.test(y) && onAsk(`lists ${y}`)} />
-        <Bars title="Positions worked most (lists)" rows={got.topPositions} unit="lists" onPick={onAsk} />
-        <Bars title="Clients worked most (lists)" rows={got.topClients} unit="lists" onPick={onAsk} />
+    <div className={panel + " flex flex-col gap-3 p-4"}>
+      <dl className="flex flex-wrap gap-x-8 gap-y-1">
+        {totals.map(([name, n]) => (
+          <div key={name} className="flex flex-row-reverse items-baseline gap-1.5">
+            <dt className="text-small text-ink-3">{name}</dt>
+            <dd className="text-h3 font-medium text-brand"><Count n={n} /></dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex gap-1.5">
+        {VIEWS.map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={filterPill(view === v)}>{v}</button>)}
+      </div>
+      <div ref={body}>
+        {view === "Years" ? (
+          <Bars rows={got.byYear} unit="people" onPick={(y) => /^\d/.test(y) && onAsk(`lists ${y}`)} />
+        ) : (
+          <Bars rows={view === "Positions" ? got.topPositions : got.topClients} unit="lists" onPick={onAsk} />
+        )}
       </div>
     </div>
   );
 }
 
-const CAN: [string, string, string][] = [
-  ["Old lists for a position", "Exact and similar positions, by year", "Finance Manager"],
-  ["People at a company", "Who we headhunted from there", "people at Holdings"],
-  ["People with a title", "Across every old list", "people who are accountants"],
-  ["The whole picture", "By year, by position, by client", "insights"],
-];
+export const EXAMPLES = ["Finance Manager", "people at Holdings", "insights"];
 
 export function Examples({ onAsk }: { onAsk: Say }) {
   return (
-    <ul className="grid w-full grid-cols-4 gap-3 max-lg:grid-cols-2 max-md:grid-cols-1">
-      {CAN.map(([title, what, say]) => (
-        <li key={title}>
-          <button type="button" data-lift onClick={() => onAsk(say)} className={panel + " flex h-full w-full flex-col gap-1 p-4 text-left hover:border-brand/30 short:gap-0.5 short:p-3"}>
-            <span className="text-small font-medium text-ink">{title}</span>
-            <span className="text-caption text-ink-3">{what}</span>
-            <span className="mt-auto pt-2 text-caption font-medium text-brand short:pt-1">Try “{say}” →</span>
-          </button>
-        </li>
+    <p className="flex flex-wrap justify-center gap-2">
+      {EXAMPLES.map((say) => (
+        <button key={say} type="button" onClick={() => onAsk(say)} className="rounded-full border border-border bg-surface px-4 py-2 text-small text-ink hover:border-brand/30">{say}</button>
       ))}
-    </ul>
+    </p>
   );
 }
 
-export function Answer({ ask, text, shelf, onOpen, onAsk }: { ask: Ask; text: string; shelf: Shelf; onOpen: Open; onAsk: Say }) {
-  if (ask.kind === "lists") return <Lists ask={ask} text={text} shelf={shelf} onOpen={onOpen} />;
-  if (ask.kind === "people") return <FoundPeople ask={ask} text={text} shelf={shelf} onOpen={onOpen} />;
+export function Answer({ ask, onOpen, onAsk }: { ask: Ask; onOpen: Open; onAsk: Say }) {
+  if (ask.kind === "lists") return <Lists ask={ask} onOpen={onOpen} />;
+  if (ask.kind === "people") return <FoundPeople ask={ask} onOpen={onOpen} />;
   if (ask.kind === "insights")
     return (
-      <>
-        <Line>Here is what the Master Sheet holds. Press a bar to see those lists.</Line>
-        <div className="pl-10 max-md:pl-0"><Insights onAsk={onAsk} /></div>
-      </>
+      <Reply say="What the Master Sheet holds.">
+        <Insights onAsk={onAsk} />
+      </Reply>
     );
   return (
-    <>
-      <Line>Ask me for a position, a company, a title or a name. For example:</Line>
-      <div className="pl-10 max-md:pl-0"><Examples onAsk={onAsk} /></div>
-    </>
+    <Reply say="Ask me for a position, a company, a title or a name.">
+      <div className="self-start"><Examples onAsk={onAsk} /></div>
+    </Reply>
   );
 }

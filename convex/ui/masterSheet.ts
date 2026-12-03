@@ -9,9 +9,9 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { NotSignedIn, uiUser } from "./me";
 import { hasWords, hide, matchOf, overviewOf, pageOf } from "./masterSheetRules";
 
-const LISTS_A_PAGE = 10;
-const PEOPLE_A_PAGE = 20;
-const FOUND_A_PAGE = 10;
+const LISTS_A_PAGE = 6;
+const PEOPLE_A_PAGE = 7;
+const FOUND_A_PAGE = 6;
 const SAVED_MAX = 100;
 
 /** Who is asking, before anything is read: the person, or the refusal in words. */

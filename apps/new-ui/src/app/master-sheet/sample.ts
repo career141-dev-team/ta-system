@@ -54,13 +54,13 @@ export const sampleOverview = (): Overview => ({
 export function sampleSearch(q: string, year: number | undefined, at: number): Search {
   const hits = LISTS.filter((l) => has(q, `${l.position} ${l.client}`));
   const kept = year ? hits.filter((l) => l.year === year) : hits;
-  const { rows, ...paging } = page(kept, at, 10);
+  const { rows, ...paging } = page(kept, at, 6);
   return { ok: true, ...paging, people: total(kept), similar: 0, years: [2025, 2024, 2023, 2022], lists: rows };
 }
 
 export function sampleList(id: string, q: string, tab: string | undefined, at: number): OneList {
   const kept = PEOPLE.filter((p) => (!tab || p.tabs.includes(tab)) && has(q, `${p.name} ${p.title} ${p.company}`));
-  const { rows, ...paging } = page(kept, at, 20);
+  const { rows, ...paging } = page(kept, at, 7);
   return {
     ok: true,
     list: LISTS.find((l) => l.id === id) ?? LISTS[0],
@@ -75,7 +75,7 @@ export function sampleList(id: string, q: string, tab: string | undefined, at: n
 
 export function samplePeople(by: "name" | "title" | "company", q: string, at: number): People {
   const kept: Found[] = PEOPLE.filter((p) => has(q.replace(/s$/i, ""), p[by] ?? "")).map((p) => ({ ...p, lists: LISTS.slice(0, p.tabs.length) }));
-  const { rows, ...paging } = page(kept, at, 10);
+  const { rows, ...paging } = page(kept, at, 6);
   return { ok: true, ...paging, capped: false, people: rows };
 }
 

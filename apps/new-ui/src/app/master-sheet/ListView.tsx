@@ -1,9 +1,9 @@
 "use client";
-// One old list: its L tabs, what was written above them, and a page of its people.
-// A person opens to show every other column the old sheet held.
+// One old list: its L tabs and a page of its people. A person opens to show every
+// other column the old sheet held.
 import { useRef, useState } from "react";
 import { useSwap } from "@/lib/gsap";
-import { chip, filterPill, Pager, panel, people, pill, RowsSkeleton, SaveButton } from "./bits";
+import { filterPill, Pager, people, pill, rows, RowsSkeleton, SaveButton } from "./bits";
 import { useList, type Shelf } from "./data";
 import type { PastList, Person } from "./types";
 
@@ -15,24 +15,23 @@ export default function ListView({ list, shelf, onBack }: { list: PastList; shel
   const got = useList(list.id, typed.trim(), tab, page);
   const body = useRef<HTMLDivElement>(null);
   useSwap(body, `${tab}-${page}-${got?.ok}`);
-  const above = got?.ok ? got.tabs.filter((t) => (!tab || t.name === tab) && t.top.length) : [];
+  // What was written above the table shows once one L tab is chosen.
+  const top = got?.ok && tab ? got.tabs.find((t) => t.name === tab)?.top.join("  ·  ") : "";
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 pb-3">
-      <header className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={onBack} className={pill}>← Back</button>
+    <div className="flex min-h-0 flex-1 flex-col gap-3 pb-3">
+      <header className="flex items-center gap-3">
+        <button type="button" onClick={onBack} aria-label="Back" className={pill}>←</button>
         <span className="min-w-0 flex-1">
           <h2 className="truncate text-h3 font-medium text-ink">{list.position}</h2>
-          <p className="text-caption text-ink-3">{[list.client, list.year, people(list.people)].filter(Boolean).join(" · ")}</p>
+          <p className="truncate text-caption text-ink-3">{[list.client, list.year, people(list.people), list.check && "check against SharePoint"].filter(Boolean).join(" · ")}</p>
         </span>
-        {list.check && <span className={chip + "bg-warn-soft text-warn"}>Check against SharePoint</span>}
         <SaveButton shelf={shelf} keep={{ label: [list.position, list.client].filter(Boolean).join(" · "), listId: list.id }} />
       </header>
       <div className="flex flex-wrap items-center gap-1.5">
         {got?.ok && got.tabs.length > 1 &&
           [undefined, ...got.tabs.map((t) => t.name)].map((name) => (
             <button key={name ?? "all"} type="button" aria-pressed={tab === name} onClick={() => { setTab(name); setPage(1); }} className={filterPill(tab === name)}>
-              {name ?? "All tabs"}
-              {name && <span className="pl-1.5 opacity-70">{got.tabs.find((t) => t.name === name)?.people}</span>}
+              {name ?? "All"}
             </button>
           ))}
         <input
@@ -41,60 +40,50 @@ export default function ListView({ list, shelf, onBack }: { list: PastList; shel
           onChange={(e) => { setTyped(e.target.value); setPage(1); }}
           placeholder="Search this list"
           aria-label="Search inside this list"
-          className="ml-auto w-64 max-w-full rounded-full border border-border bg-surface px-4 py-1.5 text-small text-ink outline-none placeholder:text-ink-3 focus-visible:ring-2 focus-visible:ring-brand/30"
+          className="ml-auto w-64 max-w-full rounded-full bg-surface-2 px-4 py-1.5 text-small text-ink outline-none placeholder:text-ink-3 focus-visible:ring-2 focus-visible:ring-brand/30"
         />
       </div>
       <div ref={body} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">
         {!got ? (
-          <RowsSkeleton rows={10} />
+          <RowsSkeleton />
         ) : !got.ok ? (
           <p role="alert" className="text-small text-warn">{got.message}</p>
         ) : (
           <>
-            {above.length > 0 && (
-              <details className="mb-2 rounded-md bg-surface-2 px-4 py-2">
-                <summary className="cursor-pointer text-caption font-medium text-ink-2">Written at the top of the sheet</summary>
-                {above.map((t) => (
-                  <p key={t.name} className="break-words pt-1 text-caption text-ink-3"><b className="font-medium text-ink-2">{t.name}</b> {t.top.join("  ·  ")}</p>
-                ))}
-              </details>
+            {top && <p className="truncate pb-2 text-caption text-ink-3" title={top}>{top}</p>}
+            {!got.total ? (
+              <p className="text-small text-ink-3">Nobody on this list has those words.</p>
+            ) : (
+              <ul className={rows}>
+                {got.people.map((p) => <PersonRow key={p.id} p={p} open={open === p.id} onToggle={() => setOpen(open === p.id ? "" : p.id)} />)}
+              </ul>
             )}
-            {!got.total && <p className="text-small text-ink-3">Nobody on this list has those words.</p>}
-            <ul className="grid grid-cols-2 items-start gap-2 max-md:grid-cols-1">
-              {got.people.map((p) => (
-                <PersonCard key={p.id} p={p} open={open === p.id} onToggle={() => setOpen(open === p.id ? "" : p.id)} />
-              ))}
-            </ul>
           </>
         )}
       </div>
-      {got?.ok && <Pager page={got.page} pages={got.pages} total={got.total} noun="people" onPage={setPage} />}
-      <p className="text-center text-caption text-ink-3">Links and phone numbers stay locked for now.</p>
+      {got?.ok && <Pager page={got.page} pages={got.pages} onPage={setPage} />}
     </div>
   );
 }
 
-function PersonCard({ p, open, onToggle }: { p: Person; open: boolean; onToggle: () => void }) {
+function PersonRow({ p, open, onToggle }: { p: Person; open: boolean; onToggle: () => void }) {
   const more = useRef<HTMLDivElement>(null);
   useSwap(more, open);
-  const detail = p.details.length > 0 || !!p.comment;
+  const locked = [p.hasLink && "LinkedIn", p.hasPhone && "phone"].filter(Boolean).join(" and ");
   return (
-    <li className={"min-w-0 " + (open ? panel : "rounded-md border border-border bg-surface")}>
-      <button type="button" onClick={onToggle} disabled={!detail} aria-expanded={detail ? open : undefined} className="flex w-full flex-col gap-0.5 px-4 py-2.5 text-left">
-        <span className="flex w-full items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-small font-medium text-ink">{p.name ?? "Name not written"}</span>
-          {p.tabs.slice(0, 3).map((t) => <span key={t} className={chip + "bg-violet-soft text-violet"}>{t}</span>)}
-          {p.hasLink && <span className={chip + "bg-info-soft text-info"}>LinkedIn</span>}
-          {p.hasPhone && <span className={chip + "bg-success-soft text-success"}>Phone</span>}
-          <span aria-hidden="true" className={"w-3 text-small text-ink-3 " + (detail ? "" : "invisible")}>{open ? "▴" : "▾"}</span>
+    <li className={open ? "bg-surface-2/50" : ""}>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-surface-2">
+        <span className="min-w-0 flex-1 truncate text-small">
+          <span className="font-medium text-ink">{p.name ?? "Name not written"}</span>
+          <span className="pl-3 text-ink-3">{[p.title, p.company].filter(Boolean).join(" · ")}</span>
         </span>
-        <span className="w-full truncate text-caption text-ink-2">{[p.title, p.company].filter(Boolean).join(" · ") || "Title not written"}</span>
-        {!open && p.comment && <span className="w-full truncate text-caption text-ink-3">{p.comment}</span>}
+        <span aria-hidden="true" className="shrink-0 text-small text-ink-3">{open ? "▴" : "▾"}</span>
       </button>
       <div ref={more}>
         {open && (
-          <div className="border-t border-border px-4 py-3">
-            {p.comment && <p className="break-words pb-2 text-small text-ink">{p.comment}</p>}
+          <div className="flex flex-col gap-2 px-4 pb-3">
+            {(p.title || p.company) && <p className="text-small text-ink-2 md:hidden">{[p.title, p.company].filter(Boolean).join(" · ")}</p>}
+            {p.comment && <p className="break-words text-small text-ink">{p.comment}</p>}
             {p.details.length > 0 && (
               <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1">
                 {p.details.map((d, i) => (
@@ -105,6 +94,7 @@ function PersonCard({ p, open, onToggle }: { p: Person; open: boolean; onToggle:
                 ))}
               </dl>
             )}
+            <p className="text-caption text-ink-3">{["On " + p.tabs.join(", "), locked && `${locked} on file, locked for now`].filter(Boolean).join(" · ")}</p>
           </div>
         )}
       </div>
