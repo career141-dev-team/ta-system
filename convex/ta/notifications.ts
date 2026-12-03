@@ -7,7 +7,7 @@
 
 import { v } from "convex/values";
 import { internalMutation, internalQuery } from "../_generated/server";
-import { Id } from "../_generated/dataModel";
+import type { Id } from "../_generated/dataModel";
 
 const NOTIFICATION_TYPE = v.union(
   v.literal("candidate_placed_elsewhere"),
@@ -113,6 +113,20 @@ export const listForUser = internalQuery({
         createdAt: n.createdAt,
       })),
     };
+  },
+});
+
+/** Everyone else's newest, each with whose it is: the admin's bell only (ui/day:bell
+ *  decides who may ask; owner, 3 Dec 2026). Reading them changes nothing. */
+export const listOthers = internalQuery({
+  args: { userId: v.string(), limit: v.number() },
+  handler: async (ctx, args) => {
+    // Own rows are dropped after the read, so 100 extra keeps the list full on a busy day for them.
+    const newest = await ctx.db.query("notifications").order("desc").take(args.limit + 100);
+    const rows = newest.filter((n) => n.userId !== (args.userId as Id<"users">)).slice(0, args.limit);
+    const names = new Map<Id<"users">, string>();
+    for (const id of new Set(rows.map((n) => n.userId))) names.set(id, (await ctx.db.get(id))?.fullName ?? "Someone");
+    return rows.map((n) => ({ id: n._id as string, owner: names.get(n.userId)!, type: n.type, title: n.title, body: n.body, jobId: (n.jobId ?? null) as string | null }));
   },
 });
 

@@ -15,12 +15,10 @@ import {
   reply,
   titleOf,
   type Chip,
-  type Panel,
   type Person,
   type Reply,
 } from "./aura";
-import { POOL, filterReply, fitOf, panelOf } from "./aura";
-import FilterBar, { PILL } from "./FilterBar";
+import { POOL, fitOf } from "./aura";
 import TickBar from "../openings/[id]/TickBar";
 import { petSay } from "@/lib/pet";
 import { zip } from "@/lib/zip";
@@ -30,6 +28,11 @@ import { useSpeech } from "@/lib/useSpeech";
 import type { MyDay } from "@/lib/askAura";
 import { replyLines } from "./replyLines";
 import { chipsOf, jobIn, parseSavedTurns, pastChats, personOf, readLive, serializeTurns, whoIn, type LiveAnswer, type MoreRow } from "./live";
+
+/** The one small pill for every quiet action on this page: AURA's next steps, the
+ *  examples on a new chat (owner 28 Nov 2026: one height, one hover). */
+const PILL =
+  "flex h-[max(2.4rem,33px)] items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface px-[max(1rem,13px)] text-small text-ink-2 transition-colors hover:border-brand hover:text-brand disabled:opacity-40";
 
 // D1 · Database - search by chatting with AURA (owner's design, 14 Nov 2026).
 // Left: the chats (Today / Earlier) and New search - the history IS the chats, so
@@ -465,7 +468,7 @@ export default function DatabaseView() {
 
   // `fresh` starts a new chat whatever is open; `as` searches in that mode (both for a
   // search arriving in the address, before the screen has caught up).
-  const send = (raw: string, opts: { fresh?: boolean; as?: Mode; panel?: Panel } = {}) => {
+  const send = (raw: string, opts: { fresh?: boolean; as?: Mode } = {}) => {
     const t = raw.trim();
     if (!t || thinking) return;
     const mode_ = opts.as ?? mode;
@@ -489,7 +492,7 @@ export default function DatabaseView() {
     // names is still the people check ("do we have ...").
     const parts = t.split(/\n|,|;/).filter((x) => x.trim());
     const names = /do we have/i.test(t) || (parts.length >= 2 && parts.every((x) => /^\s*[A-Z][a-z]+(?:\s+[A-Z][a-z.]+){1,3}\s*$/.test(x)));
-    if (live && !opts.panel) {
+    if (live) {
       setThreads((all) => all.map((x) => (x.id === id ? { ...x, turns: [...x.turns, { id: nid(), from: "me", text: t }] } : x)));
       // Signed in, Referees mode asks the real Referral Search (2 Dec 2026: it answered from
       // twelve made-up referees, so every search looked like Dialog). Names go to the people check.
@@ -498,9 +501,8 @@ export default function DatabaseView() {
       return;
     }
     const { chips, last } = contextOf(turns);
-    const answer = opts.panel
-      ? filterReply(chips, opts.panel)
-      : mode_ === "referees" && !names
+    const answer =
+      mode_ === "referees" && !names
         ? refereeReply(t, chips)
         : reply(t, {
             chips,
@@ -1088,10 +1090,6 @@ ${t}` : t;
             return left.length ? left : undefined;
           })()}
           onSuggest={send}
-          panel={panelOf(contextOf(thread?.turns ?? []).chips)}
-          cities={contextOf(thread?.turns ?? []).last.map((p) => p.city)}
-          hasPeople={mode === "people"}
-          onPanel={(p, said) => send(said, { panel: p })}
         />
       </section>
 
@@ -2005,16 +2003,7 @@ function Composer({
   box,
   mode,
   onFile,
-  panel,
-  cities,
-  hasPeople,
-  onPanel,
 }: {
-  panel: Panel;
-  /** The places of the people listed now, for the Filters' Place row. */
-  cities?: string[];
-  hasPeople: boolean;
-  onPanel: (p: Panel, said: string) => void;
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
@@ -2040,27 +2029,24 @@ function Composer({
   return (
     <div className="relative isolate px-[max(1.5rem,12px)] pb-[max(2.4rem,14px)]">
       <AuraBarGlow className="bottom-[max(1.2rem,8px)]" />
-      {/* One row above the typing bar: the filters at the left, AURA's next steps at the right. */}
-      {(hasPeople || (suggestions && suggestions.length > 0)) && (
-        <div className="mx-auto mb-3 flex w-full max-w-[56rem] items-center gap-4">
-          {hasPeople && <FilterBar panel={panel} cities={cities} busy={busy} className="shrink-0" onApply={onPanel} />}
+      {/* AURA's next steps, above the typing bar. */}
+      {suggestions && suggestions.length > 0 && (
+        <div className="mx-auto mb-3 flex w-full max-w-[56rem]">
           {/* One row at every width (28 Nov 2026: on a laptop the next steps fell to a second line
               and pushed the talk up): they slide sideways when there is no room. */}
-          {suggestions && suggestions.length > 0 && (
-            <div ref={next} className="ml-auto flex min-w-0 gap-2 overflow-x-auto [scrollbar-width:none]">
-              {suggestions.map((a) => (
-                <button
-                  key={a.label}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onSuggest(a.prompt)}
-                  className={PILL}
-                >
-                  {a.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div ref={next} className="ml-auto flex min-w-0 gap-2 overflow-x-auto [scrollbar-width:none]">
+            {suggestions.map((a) => (
+              <button
+                key={a.label}
+                type="button"
+                disabled={busy}
+                onClick={() => onSuggest(a.prompt)}
+                className={PILL}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <div className="mx-auto flex w-full max-w-[56rem] items-end gap-[max(0.9rem,8px)] rounded-xl bg-surface p-2.5 shadow-float ring-1 ring-border/60 transition-shadow focus-within:ring-2 focus-within:ring-brand/30">

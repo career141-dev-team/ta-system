@@ -13,6 +13,7 @@ export default function FindCvButton({
   live,
   up = false,
   className = "",
+  buttonClass = "text-small font-medium text-brand hover:underline disabled:opacity-60",
 }: {
   name: string;
   /** People in our database who may be this person; sample until the backend. */
@@ -28,6 +29,7 @@ export default function FindCvButton({
   /** Open the panel above the button (cards low on the screen). */
   up?: boolean;
   className?: string;
+  buttonClass?: string;
 }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
   const [looking, setLooking] = useState(false);
@@ -66,7 +68,7 @@ export default function FindCvButton({
           }, 700);
         }}
         title="Search our database for this person before adding them again"
-        className="text-small font-medium text-brand hover:underline disabled:opacity-60"
+        className={buttonClass}
       >
         {looking ? "Looking…" : "Find CV"}
       </button>

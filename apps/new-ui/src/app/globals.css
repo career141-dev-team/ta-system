@@ -54,6 +54,9 @@ html {
   --color-surface-3: #eceef1;
   --color-border: #e7e9ed;
   --color-border-strong: #d3d7dd;
+  /* Today's One-day planner (Figma T3): what is pending, and the day's box. */
+  --color-pending: #fff9ee;
+  --color-planner: #f8f9fd;
   /* Ink: text, strongest to quietest; marker is the "pen" colour. */
   --color-ink: #16191d;
   --color-ink-2: #4e5862;
@@ -104,6 +107,7 @@ html {
   /* Faces: Poppins for the product; Caveat is the marker pen (greetings, sticky
      notes, AURA hints - never data); JetBrains Mono for ids and times. */
   --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --font-ui: "Urbanist", "Poppins", ui-sans-serif, sans-serif;
   --font-hand: "Caveat", "Poppins", cursive;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
@@ -181,6 +185,8 @@ html {
   --color-black: #ffffff;
   --color-canvas: #12161a;
   --color-surface: #171b20;
+  --color-pending: #2a2314;
+  --color-planner: #1a1f27;
   --color-surface-2: #1f252b;
   --color-surface-3: #283037;
   --color-border: #262d34;

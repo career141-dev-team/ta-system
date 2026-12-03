@@ -188,8 +188,13 @@ export const bell = query({
   handler: async (ctx, a): Promise<Refused | { ok: true; rows: unknown }> => {
     const w = await who(ctx, a.as);
     if (!w.ok) return w;
-    const rows: unknown = await ctx.runQuery(internal.ta.notifications.listForUser, { userId: w.user._id, unreadOnly: a.unreadOnly, limit: Math.min(a.limit ?? 30, 100) });
-    return { ok: true as const, rows };
+    const limit = Math.min(a.limit ?? 30, 100);
+    const own: object = await ctx.runQuery(internal.ta.notifications.listForUser, { userId: w.user._id, unreadOnly: a.unreadOnly, limit });
+    // Everyone sees their own; only an admin also sees the others' (owner, 3 Dec 2026).
+    // Not while viewing as someone: that is that person's bell, as they see it.
+    if (a.as || w.user.role !== "admin") return { ok: true as const, rows: own };
+    const team: unknown = await ctx.runQuery(internal.ta.notifications.listOthers, { userId: w.user._id, limit });
+    return { ok: true as const, rows: { ...own, team } };
   },
 });
 

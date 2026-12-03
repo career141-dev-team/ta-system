@@ -11,7 +11,7 @@ import PillMenu, { type MenuOption } from "./PillMenu";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import WorkdayBlocked from "./WorkdayBlocked";
-import { FIELD_PILL, GENDERS, NOTICES, educationChoices, factsMatch, inBand, locationChoices } from "./filters";
+import { GENDERS, NOTICES, educationChoices, factsMatch, inBand, locationChoices } from "./filters";
 import { useFilters } from "@/lib/filters";
 import { cvUrl, jobFromAddress, LIVE, useLive } from "@/lib/backend";
 import { actionFor, addedBucket, askLink, CHANNELS, downloadExport, OUTCOMES, sendLink, sheetDate, sheetsOf, uploadHeadhunted, useLiveLinks, VIA_FROM, type LiveLinks, type LiveRow, type RefCall } from "./excelLive";
@@ -140,6 +140,7 @@ const START: Row[] = [
   r("a1", 3, "Ruwan Gunawardena", "Head of SAP", "Lanka Tiles", {
     phone: "077 551 2093",
     via: "mutual",
+    email: "ruwan.g@lankatiles.lk",
     interest: "yes",
     eye: true,
     matches: [
@@ -152,12 +153,15 @@ const START: Row[] = [
   r("a2", 3, "Shalini Perera", "ERP Programme Manager", "Rocell", {
     phone: "071 903 4410",
     via: "reception",
+    email: "shalini.p@rocell.lk",
+    notes: ["Call back on Thursday after 3 PM"],
     interest: "yes",
   }),
-  r("a3", 3, "Dilan Fonseka", "SAP Delivery Manager", "Dipped Products"),
+  r("a3", 3, "Dilan Fonseka", "SAP Delivery Manager", "Dipped Products", { email: "dilan.f@dippedproducts.lk" }),
   r("a4", 3, "Hasini Wickrama", "Transformation Lead", "Royal Ceramics", {
     phone: "076 220 1187",
     via: "profile",
+    email: "hasini.w@royalceramics.lk",
     interest: "no",
     why: "happy where he is",
   }),
@@ -271,10 +275,12 @@ const digits = (s: string) => s.replace(/[\s\-().+]/g, "");
 // Redesigned 17 Nov 2026 on DESIGN.md (owner: "this section feels like it has a
 // completely different design style"): one row of sheets, one toolbar, a quiet table.
 const BTN =
-  "flex h-[max(2.6rem,34px)] items-center whitespace-nowrap rounded-full px-[max(0.9rem,11px)] text-small font-medium transition-colors";
-/** The small buttons inside a row: Yes, No, Add to pipeline. */
+  "flex h-[34px] items-center whitespace-nowrap rounded-full px-[18px] text-[12.5px] font-medium transition-colors max-md:px-4";
+/** The small pills at the foot of a person's card. */
 const ROW_BTN =
-  "flex h-[max(2rem,28px)] shrink-0 items-center whitespace-nowrap rounded-full px-[max(0.8rem,10px)] text-small font-medium transition-colors disabled:opacity-40";
+  "flex h-[27px] shrink-0 items-center whitespace-nowrap rounded-full px-[9px] text-[11.5px] font-medium transition-colors disabled:opacity-40";
+const OUTLINE = ROW_BTN + " border border-border bg-surface text-ink-2 hover:bg-surface-2 hover:text-ink aria-expanded:bg-surface-2";
+const YES = ROW_BTN + " border border-success/30 bg-surface text-success hover:bg-success-soft";
 /** A sheet or interest tab inside its grey track. */
 const TAB =
   "relative flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-[max(0.9rem,10px)] text-small transition-colors";
@@ -284,9 +290,8 @@ const LIFT =
 const place = (up?: boolean) => (up ? " bottom-full mb-2" : " top-full mt-2");
 const tabTone = (on: boolean) =>
   on ? "bg-surface text-ink shadow-card" : "text-ink-2 hover:text-ink";
-const TH =
-  "sticky top-0 z-10 border-b border-border bg-surface py-[max(0.65rem,8px)] pr-4 text-caption font-medium text-ink-3";
-const TD = "border-b border-border py-[max(0.7rem,8px)] pr-4 align-middle";
+const FILTER_PILL =
+  "flex h-[30px] w-full items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface px-[12px] text-[12px] text-ink-2";
 const INPUT =
   "w-full rounded-sm border border-border-strong bg-surface px-2.5 py-1.5 text-small outline-none focus:border-brand";
 
@@ -736,73 +741,71 @@ export default function ExcelTablesView() {
   useTabGlide(tabsRow, interest);
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col px-[max(1.5rem,14px)] pb-[max(1.4rem,12px)] pt-[max(1.4rem,14px)] max-md:pt-11 md:max-[1400px]:pt-[max(3.4rem,34px)]">
-      {/* Sheets, capture, export: one row that never wraps on a laptop; the sheets
-          slide sideways inside their track when there are many. */}
-      <div className="flex items-center gap-[max(0.75rem,8px)] max-md:flex-wrap">
+    <div className="relative flex min-h-0 flex-1 flex-col font-ui px-[max(2.5rem,14px)] pb-[max(1.4rem,12px)] pt-[max(1.4rem,14px)] max-md:pt-11 md:max-[1400px]:pt-[max(3.4rem,34px)]">
+      {/* How many are here, which sheet, then capture and export (Figma 1705:5275). */}
+      <div className="flex flex-wrap items-center gap-x-[max(1.5rem,12px)] gap-y-2">
         <BackButton />
-        <div
-          role="tablist"
-          aria-label="L-sheets"
-          className="flex h-[max(2.6rem,34px)] min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-surface-2 p-1 [scrollbar-width:none]"
+        <p className="flex items-baseline gap-[9px] whitespace-nowrap">
+          <b className="text-[22px] font-medium leading-none text-ink">{inSheet}</b>
+          <span className="text-[12.5px] text-ink-2">
+            {sheet === "all" ? "people in all sheets" : sheet === null ? "people not in a sheet" : "people in this sheet"}
+          </span>
+        </p>
+        <SheetMenu
+          label={sheetName ? `L${sheetName.n} · ${sheetName.name ?? sheetName.date}` : sheet === null ? "Not in a sheet" : "Choose a sheet"}
         >
           {sheets.map((s) => (
-            <SheetChip
-              key={s.n}
-              s={s}
-              count={sheetCount(s.n)}
-              on={sheet === s.n}
-              onPick={() => {
-                setSheet(s.n);
-                setTicked([]);
-                // A sheet is already a day: an older one shows all of its rows.
-                setAdded(s.date === "Today" ? "today" : "any");
-              }}
-              onRename={s.own === false ? undefined : (name) => renameSheet(s.n, name)}
-              onDelete={s.own === false ? undefined : () => deleteSheet(s)}
-            />
+            <div key={s.n} className="flex h-[29px] shrink-0">
+              <SheetChip
+                s={s}
+                count={sheetCount(s.n)}
+                on={sheet === s.n}
+                onPick={() => {
+                  setSheet(s.n);
+                  setTicked([]);
+                  // A sheet is already a day: an older one shows all of its rows.
+                  setAdded(s.date === "Today" ? "today" : "any");
+                }}
+                onRename={s.own === false ? undefined : (name) => renameSheet(s.n, name)}
+                onDelete={s.own === false ? undefined : () => deleteSheet(s)}
+              />
+            </div>
           ))}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={sheet === "all"}
-            onClick={() => {
-              setSheet("all");
-              setTicked([]);
-              setAdded("any");
-            }}
-            className={TAB + " " + tabTone(sheet === "all")}
-          >
-            All sheets
-            <span className="text-ink-3">{rows.filter(byWho).length}</span>
-          </button>
           {loose > 0 && (
             <button
               type="button"
               role="tab"
               aria-selected={sheet === null}
               onClick={() => setSheet(null)}
-              className={TAB + " " + tabTone(sheet === null)}
+              className={TAB + " min-h-[29px] " + tabTone(sheet === null)}
             >
               Not in a sheet
               <span className="text-ink-3">{loose}</span>
             </button>
           )}
-        </div>
+        </SheetMenu>
+        <button
+          type="button"
+          aria-pressed={sheet === "all"}
+          onClick={() => {
+            setSheet("all");
+            setTicked([]);
+            setAdded("any");
+          }}
+          className={"whitespace-nowrap text-[12.5px] font-medium transition-colors hover:text-ink " + (sheet === "all" ? "text-ink underline decoration-brand decoration-2 underline-offset-8" : "text-ink-2")}
+        >
+          All sheets {rows.filter(byWho).length}
+        </button>
         <button
           type="button"
           onClick={addSheet}
           disabled={!!gate}
           title="Start a new L-sheet - new people you add go there"
-          className={
-            BTN +
-            " shrink-0 gap-1.5 px-3 font-normal text-ink-2 hover:bg-surface-2 hover:text-brand disabled:opacity-40 disabled:hover:bg-transparent"
-          }
+          className="whitespace-nowrap text-[12.5px] font-medium text-success transition-colors hover:text-brand disabled:opacity-40"
         >
-          <PlusIcon />
-          L-sheet
+          + L-sheet
         </button>
-        <div className="ml-auto flex shrink-0 items-center gap-2 max-md:ml-0">
+        <div className="ml-auto flex shrink-0 items-center gap-[max(1.5rem,10px)] max-md:ml-0 max-md:flex-wrap">
           {signedIn && job && <HhUploadButton disabled={!!gate} onPick={async (file) => {
             if (locations.length > 1 && !addLoc) return say("Pick a work location above first - the CV belongs to one.", undefined, true);
             say("Uploading the CV…");
@@ -885,6 +888,9 @@ export default function ExcelTablesView() {
         <WorkdayBlocked what="add or work LinkedIn profiles" className="mt-3" />
       )}
 
+      {/* On a short laptop window the paste bar and tabs scroll away with the cards,
+          so a whole card can be read; the sheet row, footer and bulk bar stay put. */}
+      <div className="flex min-h-0 flex-1 flex-col [@media(max-height:720px)]:overflow-y-auto [@media(max-height:720px)]:[scrollbar-width:thin]">
       <PasteBar
         disabled={!!gate}
         canNote={!!liveData?.canNote}
@@ -906,19 +912,19 @@ export default function ExcelTablesView() {
         }}
       />
 
-      {/* One toolbar: interest tabs, two toggles, then search and the two menus. */}
-      <div className="mt-[max(0.9rem,10px)] flex flex-wrap items-center gap-2">
+      {/* Interest tabs; then search, the filters (tucked in one panel) and add-ons. */}
+      <div className="mt-[max(1rem,8px)] flex flex-wrap items-center gap-2">
         <div
           ref={tabsRow}
           role="tablist"
           aria-label="Interest"
-          className="relative flex h-[max(2.6rem,34px)] max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-full bg-surface-2 p-1 [scrollbar-width:none]"
+          className="relative flex h-[34px] max-w-full shrink-0 items-center gap-[max(1rem,4px)] overflow-x-auto [scrollbar-width:none]"
         >
           <span
             data-tab-glide
             aria-hidden="true"
             style={{ opacity: 0 }}
-            className="pointer-events-none absolute left-0 top-0 rounded-full bg-surface shadow-card"
+            className="pointer-events-none absolute left-0 top-0 rounded-full bg-brand-soft"
           />
           {INTEREST_TABS.map((t) => (
             <button
@@ -927,14 +933,10 @@ export default function ExcelTablesView() {
               role="tab"
               aria-selected={interest === t.key}
               onClick={() => setInterest(t.key)}
-              className={
-                TAB +
-                " " +
-                (interest === t.key ? "text-ink" : "text-ink-2 hover:text-ink")
-              }
+              className={"relative flex h-full shrink-0 items-center gap-[8px] whitespace-nowrap rounded-full px-[15px] text-[12.5px] font-medium transition-colors " + (interest === t.key ? "text-ink" : "text-ink-2 hover:text-ink")}
             >
               {t.label}
-              <span className="text-ink-3">
+              <span className="text-[12px] font-normal">
                 {t.key === "all"
                   ? base.length
                   : base.filter((x) => x.interest === t.key).length}
@@ -942,162 +944,120 @@ export default function ExcelTablesView() {
             </button>
           ))}
         </div>
-        <Toggle
-          on={eyeOnly}
-          onClick={() => setEyeOnly((v) => !v)}
-          icon={<EyeIcon />}
-          label="Eye-marked"
-        />
-        <Toggle
-          on={addOnsOnly}
-          onClick={() => setAddOnsOnly((v) => !v)}
-          icon={<PlusIcon />}
-          label="Add-ons"
-        />
-        <div className="ml-auto flex items-center gap-2 max-md:ml-0 max-md:w-full max-md:flex-wrap">
-          <label
-            className={
-              FIELD_PILL +
-              " w-[max(14rem,150px)] min-w-0 text-ink-3 focus-within:ring-2 focus-within:ring-brand/20 max-md:flex-1"
-            }
-          >
+        <div className="ml-auto flex items-center gap-[9px] max-md:ml-0 max-md:w-full max-md:flex-wrap">
+          <label className="flex h-[34px] w-[max(18rem,180px)] min-w-0 items-center gap-[10px] rounded-full border border-border bg-surface px-[14px] text-ink-3 focus-within:ring-2 focus-within:ring-brand/20 max-md:w-full">
             <SearchIcon />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={sheet === "all" ? "Search every sheet" : "Search this sheet"}
               aria-label={sheet === "all" ? "Search every sheet" : "Search this sheet"}
-              className="min-w-0 flex-1 bg-transparent text-small text-ink outline-none placeholder:text-ink-3"
+              className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-3"
             />
           </label>
-          <PillMenu
-            key={`by-${by}`}
-            options={liveData?.seesEveryone ? [...BY, ...(liveData.people ?? []).filter((p) => p.id !== liveData.me).map((p) => ({ value: p.name, label: p.name }))] : BY}
-            initial={by}
-            onChange={setBy}
-            prefix="Added by:"
-            mark="tick"
-            pillClass={FIELD_PILL + " text-ink-2"}
-          />
-          <PillMenu
-            key={`added-${added}`}
-            options={ADDED}
-            initial={added}
-            onChange={setAdded}
-            prefix="Added:"
-            mark="tick"
-            pillClass={FIELD_PILL + " text-ink-2"}
-          />
-          {added === "day" && (
-            <input
-              type="date"
-              value={day}
-              max={todayKey}
-              onChange={(e) => setDay(e.target.value)}
-              aria-label="Added on this day"
-              className={FIELD_PILL + " text-ink-2"}
+          <FilterMenu count={[eyeOnly, by !== "all", added !== "any", gender, education, home, noticeBand].filter(Boolean).length}>
+            <Toggle
+              on={eyeOnly}
+              onClick={() => setEyeOnly((v) => !v)}
+              icon={<EyeIcon />}
+              label="Eye-marked"
             />
-          )}
-          <PillMenu key={`g-${gender}`} options={GENDERS} initial={gender} onChange={(v) => setKept({ gender: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-          <PillMenu key={`e-${education}`} options={educationChoices(rows)} initial={education} onChange={(v) => setKept({ education: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-          <PillMenu key={`h-${home}`} options={locationChoices(rows.map((x) => x.home))} initial={home} onChange={(v) => setKept({ home: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-          <PillMenu key={`n-${noticeBand}`} options={NOTICES} initial={noticeBand} onChange={(v) => setKept({ notice: v })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-          {nFilters > 0 && (
-            <button type="button" onClick={resetFilters} className="h-[max(2.4rem,33px)] shrink-0 rounded-full px-3 text-small font-medium text-brand-strong hover:bg-surface-2">
-              Reset{nFilters > 1 ? ` (${nFilters})` : ""}
-            </button>
-          )}
+            <PillMenu
+              key={`by-${by}`}
+              options={liveData?.seesEveryone ? [...BY, ...(liveData.people ?? []).filter((p) => p.id !== liveData.me).map((p) => ({ value: p.name, label: p.name }))] : BY}
+              initial={by}
+              onChange={setBy}
+              prefix="Added by:"
+              mark="tick"
+              pillClass={FILTER_PILL + " justify-between"} side
+            />
+            <PillMenu
+              key={`added-${added}`}
+              options={ADDED}
+              initial={added}
+              onChange={setAdded}
+              prefix="Added:"
+              mark="tick"
+              pillClass={FILTER_PILL + " justify-between"} side
+            />
+            {added === "day" && (
+              <input
+                type="date"
+                value={day}
+                max={todayKey}
+                onChange={(e) => setDay(e.target.value)}
+                aria-label="Added on this day"
+                className={FILTER_PILL}
+              />
+            )}
+            <PillMenu key={`g-${gender}`} options={GENDERS} initial={gender} onChange={(v) => setKept({ gender: v })} mark="tick" pillClass={FILTER_PILL + " justify-between"} side />
+            <PillMenu key={`e-${education}`} options={educationChoices(rows)} initial={education} onChange={(v) => setKept({ education: v })} mark="tick" pillClass={FILTER_PILL + " justify-between"} side />
+            <PillMenu key={`h-${home}`} options={locationChoices(rows.map((x) => x.home))} initial={home} onChange={(v) => setKept({ home: v })} mark="tick" pillClass={FILTER_PILL + " justify-between"} side />
+            <PillMenu key={`n-${noticeBand}`} options={NOTICES} initial={noticeBand} onChange={(v) => setKept({ notice: v })} mark="tick" pillClass={FILTER_PILL + " justify-between"} side />
+            {nFilters > 0 && (
+              <button type="button" onClick={resetFilters} className="h-[28px] shrink-0 self-start rounded-full px-3 text-[12px] font-medium text-brand-strong hover:bg-surface-2">
+                Reset all
+              </button>
+            )}
+          </FilterMenu>
+          <button
+            type="button"
+            aria-pressed={addOnsOnly}
+            onClick={() => setAddOnsOnly((v) => !v)}
+            className={BTN + " h-[34px] border " + (addOnsOnly ? "border-brand/30 bg-brand-soft text-brand" : "border-border bg-surface text-ink hover:bg-surface-2")}
+          >
+            Add-ons
+          </button>
         </div>
       </div>
 
-      {/* The table: a quiet sticky header, scrolls inside itself. */}
+      {/* The people as cards (Figma 1705:5331); they scroll inside the board. */}
       <div
         className={
-          "mt-[max(0.9rem,10px)] min-h-0 flex-1 overflow-auto rounded-md border border-border bg-surface [&::-webkit-scrollbar]:size-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border-strong [&::-webkit-scrollbar-track]:my-4 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-corner]:bg-transparent " +
+          "mt-[max(1rem,8px)] min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin] max-md:min-h-[60dvh] [@media(max-height:720px)]:flex-none [@media(max-height:720px)]:overflow-visible " +
           (ticked.length ? "pb-20" : "")
         }
       >
-        {/* What is on screen, as the old table's "You're viewing" line. */}
-        <p className="sticky left-0 px-4 pt-[max(0.6rem,7px)] text-caption text-ink-3">
-          Viewing {[loc && locName(loc), by === "all" ? "everyone" : by === ME ? "your rows" : by, sheet === "all" ? "all sheets" : sheet === null ? "not in a sheet" : `L${sheet}`, interest === "all" ? "" : INTEREST_TABS.find((t) => t.key === interest)?.label].filter(Boolean).join(" › ")} — {shown.length}
-        </p>
-        <table className="w-full min-w-[max(80rem,1180px)] table-fixed border-separate border-spacing-0 text-left">
-          <colgroup>
-            <col className="w-[max(3rem,38px)]" />
-            <col className="w-[28%]" />
-            <col className="w-[max(10.5rem,128px)]" />
-            <col className="w-[max(13rem,150px)]" />
-            <col className="w-[max(17rem,200px)]" />
-            <col className="w-[max(5.5rem,68px)]" />
-            <col />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className={TH + " pl-4"}>
-                <span className="sr-only">Pick</span>
-              </th>
-              <th className={TH}>Person</th>
-              <th className={TH}>Phone</th>
-              <th className={TH}>Interest</th>
-              <th className={TH} title="No number for this person? Call a referee who knows them. Each call goes into today's End of day as Profile Feedback.">Referee calls</th>
-              <th className={TH}>
-                <span className="sr-only">Eye-mark and notes</span>
-              </th>
-              <th className={TH + " pr-4 text-right"}>
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.slice(0, page * PAGE).map((x, i) => (
-              <TableRow
-                key={x.id}
-                x={x}
-                live={rowLive(x)}
-                mine={mine(x)}
-                blocked={!!gate}
-                up={shown.length > 4 && i >= shown.length - 3}
-                ticked={ticked.includes(x.id)}
-                onTick={() =>
-                  setTicked((t) =>
-                    t.includes(x.id)
-                      ? t.filter((i) => i !== x.id)
-                      : [...t, x.id],
-                  )
-                }
-                edit={(patch) => edit(x.id, patch)}
-                say={say}
-                onPipeline={() => toPipeline(x)}
-                onYes={() => toPipeline(x, false, true)}
-                onNo={(why) => {
-                  const was = x.pipeline;
-                  edit(x.id, { interest: "no", why, pipeline: undefined });
-                  say(
-                    was
-                      ? " marked not interested - moved to Rejected on the pipeline"
-                      : " marked not interested",
-                    x.name,
-                  );
-                }}
-                onRemove={() => {
-                  if (signedIn && job) void send({ do: "remove", openingId: job, entryId: x.id });
-                  setRows((all) => all.filter((y) => y.id !== x.id));
-                  setTicked((t) => t.filter((i) => i !== x.id));
-                  say(" removed from the table", x.name);
-                }}
-              />
-            ))}
-          </tbody>
-        </table>
-        {shown.length > page * PAGE && (
-          <button
-            type="button"
-            onClick={() => setPage((p) => p + 1)}
-            className="mx-auto my-3 flex rounded-full border border-border px-4 py-2 text-small text-ink-2 hover:bg-surface-2 hover:text-ink"
-          >
-            Show {Math.min(PAGE, shown.length - page * PAGE)} more · {shown.length - page * PAGE} left
-          </button>
-        )}
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(22rem,290px)),1fr))] gap-[max(1rem,10px)]">
+          {shown.slice(0, page * PAGE).map((x, i) => (
+            <PersonCard
+              key={x.id}
+              n={i + 1}
+              x={x}
+              live={rowLive(x)}
+              mine={mine(x)}
+              blocked={!!gate}
+              ticked={ticked.includes(x.id)}
+              onTick={() =>
+                setTicked((t) =>
+                  t.includes(x.id)
+                    ? t.filter((i) => i !== x.id)
+                    : [...t, x.id],
+                )
+              }
+              edit={(patch) => edit(x.id, patch)}
+              say={say}
+              onPipeline={() => toPipeline(x)}
+              onYes={() => toPipeline(x, false, true)}
+              onNo={(why) => {
+                const was = x.pipeline;
+                edit(x.id, { interest: "no", why, pipeline: undefined });
+                say(
+                  was
+                    ? " marked not interested - moved to Rejected on the pipeline"
+                    : " marked not interested",
+                  x.name,
+                );
+              }}
+              onRemove={() => {
+                if (signedIn && job) void send({ do: "remove", openingId: job, entryId: x.id });
+                setRows((all) => all.filter((y) => y.id !== x.id));
+                setTicked((t) => t.filter((i) => i !== x.id));
+                say(" removed from the table", x.name);
+              }}
+            />
+          ))}
+        </ul>
         {shown.length === 0 && (
           <div className="flex flex-col items-center gap-3 py-14 text-center text-small text-ink-3">
             {inSheet > 0 && base.length === 0 && added !== "any" ? (
@@ -1118,6 +1078,20 @@ export default function ExcelTablesView() {
               "Nobody here matches."
             )}
           </div>
+        )}
+      </div>
+
+      </div>
+
+      <div className="flex items-center justify-between gap-3 pt-[max(0.9rem,8px)]">
+        <p className="text-[12.5px] text-ink-3">
+          Showing {Math.min(shown.length, page * PAGE)} of {shown.length} {shown.length === 1 ? "person" : "people"}
+          {[loc && locName(loc), by === "all" ? "" : by === ME ? "your rows" : by].filter(Boolean).map((w) => ` · ${w}`)}
+        </p>
+        {shown.length > page * PAGE && (
+          <button type="button" onClick={() => setPage(Math.ceil(shown.length / PAGE))} className={BTN + " h-[34px] border border-border bg-surface text-ink hover:bg-surface-2"}>
+            View all {shown.length}
+          </button>
         )}
       </div>
 
@@ -1252,6 +1226,60 @@ export default function ExcelTablesView() {
   );
 }
 
+/** The sheet pill: the sheet shown, and under it every L-sheet. */
+function SheetMenu({ label, children }: { label: string; children: ReactNode }) {
+  const { open, setOpen, root, panel, shown } = useLiftMenu();
+  return (
+    <div ref={root} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex h-[34px] min-w-[136px] max-w-[240px] items-center justify-between gap-2 rounded-full border border-border bg-surface px-[13px] text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-2"
+      >
+        <span className="truncate">{label}</span>
+        <ChevronDown />
+      </button>
+      {shown && (
+        <div ref={panel} role="tablist" aria-label="L-sheets" aria-orientation="vertical" className={LIFT.replace("p-[max(0.9rem,10px)]", "p-1") + " left-0 top-full mt-1.5 flex max-h-[min(22rem,60dvh)] w-max min-w-full flex-col items-stretch overflow-y-auto [&>div>*]:flex-1 [&_[role=tab]]:text-[12px]"}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Filters": everything that narrows the sheet, in one panel. */
+function FilterMenu({ count, children }: { count: number; children: ReactNode }) {
+  const { open, setOpen, root, panel, shown } = useLiftMenu();
+  return (
+    <div ref={root} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={BTN + " h-[34px] gap-2 border border-border bg-surface text-ink hover:bg-surface-2 aria-expanded:bg-surface-2"}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-[14px]" aria-hidden="true">
+          <path d="M4 7h16M7 12h10M10 17h4" />
+        </svg>
+        Filters{count > 0 && <span className="text-brand">{count}</span>}
+      </button>
+      {shown && (
+        <div ref={panel} role="dialog" aria-label="Filters" className={LIFT + " right-[110px] top-full mt-1.5 flex w-[220px] flex-col items-stretch gap-1.5 max-md:left-0 max-md:right-auto"}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const ChevronDown = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-[14px] shrink-0" aria-hidden="true">
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+);
+
 /** One L-sheet: pick it; double-click (or F2) renames, blank brings the date back;
  *  the ✕ on the open sheet deletes it. */
 function SheetChip({
@@ -1367,8 +1395,8 @@ function PasteBar({
     setBusy(false);
   };
   return (
-    <div className="mt-[max(0.9rem,10px)] flex items-center gap-3 rounded-lg bg-surface-2 py-1 pl-[max(1.1rem,12px)] pr-1 transition-shadow focus-within:ring-2 focus-within:ring-brand/20">
-      <LinkedInIcon className="size-[max(1.3rem,17px)]" />
+    <div className="mt-[max(1rem,8px)] flex min-h-[44px] shrink-0 items-center gap-[12px] rounded-[22px] bg-surface-2 py-1 pl-[16px] pr-[5px] transition-shadow focus-within:ring-2 focus-within:ring-brand/20">
+      <LinkedInIcon className="size-[18px] shrink-0" />
       <textarea
         ref={box}
         value={text}
@@ -1381,9 +1409,9 @@ function PasteBar({
         }}
         disabled={disabled}
         rows={text.includes("\n") ? 3 : 1}
-        placeholder="Paste a LinkedIn profile link — or paste many rows straight from Excel"
+        placeholder="Paste a LinkedIn profile link – or paste many rows straight from Excel"
         aria-label="Paste a LinkedIn profile link or Excel rows"
-        className="min-w-0 flex-1 resize-none bg-transparent py-1.5 text-small text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
+        className="min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[12.5px] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50 max-md:overflow-hidden"
       />
       {canNote && (
         <input
@@ -1403,7 +1431,7 @@ function PasteBar({
         title="Read the profile from LinkedIn: name, title, company, skills, experience (about $0.004)"
         className={
           BTN +
-          " shrink-0 border border-border bg-surface text-brand hover:bg-brand-tint disabled:opacity-40"
+          " shrink-0 border border-border bg-surface text-ink hover:bg-brand-tint disabled:opacity-40"
         }
       >
         {busy ? "Extracting…" : "Extract with AI"}
@@ -1440,7 +1468,7 @@ function Toggle({
       aria-pressed={on}
       onClick={onClick}
       className={
-        "flex h-[max(2.6rem,34px)] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-[max(1rem,11px)] text-small transition-colors " +
+        "flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-[12px] text-[12px] transition-colors " +
         (on
           ? "border-brand/30 bg-brand-tint text-brand"
           : "border-border bg-surface text-ink-2 hover:bg-surface-2 hover:text-ink")
@@ -1452,13 +1480,13 @@ function Toggle({
   );
 }
 
-/** One person. */
-function TableRow({
+/** One person, as a card (Figma 1705:5332). */
+function PersonCard({
+  n,
   x,
   live: rl,
   mine,
   blocked,
-  up,
   ticked,
   onTick,
   edit,
@@ -1468,12 +1496,11 @@ function TableRow({
   onNo,
   onRemove,
 }: {
+  n: number;
   x: Row;
   live: RowLive;
   mine: boolean;
   blocked: boolean;
-  /** Near the bottom of the list: panels open upwards. */
-  up: boolean;
   ticked: boolean;
   onTick: () => void;
   edit: (patch: Partial<Row>) => void;
@@ -1498,264 +1525,197 @@ function TableRow({
   const sub = [x.title || "Title to check", x.company, x.location]
     .filter(Boolean)
     .join(" · ");
-  // Find CV and ⋯ stay quiet until the row is pointed at, focused or picked -
-  // except Find CV on an eye-marked person with no CV: the pipeline waits on it.
-  const needsCv = x.eye && !x.hasCv;
-  const quiet =
-    ticked || needsCv
-      ? ""
-      : " opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100";
+  // An interested person's row of buttons is full: their note is added from the Note line (as drawn).
+  const noteBelow = !!x.pipeline || x.interest === "yes";
+  const line = "flex min-h-[19px] items-center gap-[8px]";
+  const label = "w-[52px] shrink-0 text-[11.5px] text-ink-3";
+  // Panels open downwards: the list scrolls to reach them, while above the first
+  // cards there is nothing to scroll to.
   return (
-    <>
-    <tr
+    <li
       className={
-        "group text-small transition-colors " +
-        (ticked ? "bg-brand-tint" : "hover:bg-canvas")
+        "group flex min-w-0 flex-col gap-[12px] rounded-lg p-[16px] text-[12.5px] transition-shadow " +
+        (ticked ? "bg-brand-tint ring-2 ring-inset ring-brand/40" : "bg-canvas")
       }
     >
-      <td className={TD + " pl-4"}>
-        <input
-          type="checkbox"
-          checked={ticked}
-          disabled={!mine}
-          onChange={onTick}
-          aria-label={`Pick ${x.name}`}
-          className="size-[max(1.05rem,15px)] accent-[var(--color-brand)] disabled:opacity-40"
-        />
-      </td>
-      <td className={TD}>
-        <div className="flex min-w-0 items-center gap-3">
-          <a
-            href={x.url}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={`${x.name} on LinkedIn`}
-            className="shrink-0 hover:opacity-80"
-          >
-            <LinkedInIcon className="size-[max(1.3rem,17px)]" />
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-[8px]">
+          {/* The number is also the pick box for the bulk bar. */}
+          <label title={mine ? `Pick ${x.name}` : undefined} className={"relative flex size-[27px] shrink-0 items-center justify-center rounded-full text-[12px] font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand " + (ticked ? "bg-brand text-white" : "bg-surface text-ink")}>
+            <input type="checkbox" checked={ticked} disabled={!mine} onChange={onTick} aria-label={`Pick ${x.name}`} className="absolute inset-0 cursor-pointer appearance-none rounded-full disabled:cursor-default" />
+            <span aria-hidden="true" className={"pointer-events-none " + (ticked ? "hidden" : mine ? "group-hover:hidden" : "")}>{n}</span>
+            <span aria-hidden="true" className={"pointer-events-none " + (ticked ? "" : mine ? "hidden text-ink-3 group-hover:inline" : "hidden")}>✓</span>
+          </label>
+          <a href={x.url} target="_blank" rel="noreferrer" aria-label={`${x.name} on LinkedIn`} className="shrink-0 hover:opacity-80">
+            <LinkedInIcon className="size-[17px]" />
           </a>
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center gap-1.5">
-              {x.hasCv && viewCv ? (
-                <button
-                  type="button"
-                  onClick={() => setCvOpen(true)}
-                  title={`Read ${x.name}'s CV`}
-                  className="truncate rounded-xs text-left font-medium text-brand hover:underline"
-                >
-                  {x.name}
-                </button>
-              ) : (
-                <span className="truncate font-medium text-ink" title={x.name}>
-                  {x.name}
-                </span>
-              )}
-              {x.addOn && (
-                <span className="shrink-0 rounded-full bg-violet-soft px-2 text-caption font-medium text-violet">
-                  Add-on
-                </span>
-              )}
-            </div>
-            <p className="truncate text-caption text-ink-3" title={sub}>
-              {sub}
-            </p>
-          </div>
         </div>
-      </td>
-      <td className={TD}>
-        <Phone
-          x={x}
-          can={mine}
-          up={up}
-          onSave={(phone, via) => edit({ phone, via })}
-          onBlocked={blocked ? whyBlocked : undefined}
-        />
-      </td>
-      <td className={TD}>
-        <InterestChip x={x} />
-      </td>
-      <td className={TD}>
-        <RefereeCallCell x={x} can={mine} up={up} live={rl} onBlocked={blocked ? whyBlocked : undefined} />
-      </td>
-      <td className={TD}>
-        <div className="flex items-center gap-0.5">
+        <div className="flex min-w-0 items-center justify-end gap-[6px]">
           <button
             type="button"
             disabled={!can}
             aria-pressed={x.eye}
-            aria-label={
-              x.eye ? `Remove the eye-mark on ${x.name}` : `Eye-mark ${x.name}`
-            }
+            aria-label={x.eye ? `Remove the eye-mark on ${x.name}` : `Eye-mark ${x.name}`}
             title="Eye-mark: one of the few that strictly match the brief"
             onClick={() => {
               edit({ eye: !x.eye });
-              say(
-                x.eye ? " - eye-mark removed" : " eye-marked - aim for 3 a day",
-                x.name,
-              );
+              say(x.eye ? " - eye-mark removed" : " eye-marked - aim for 3 a day", x.name);
             }}
             className={
-              "flex size-[max(2rem,28px)] items-center justify-center rounded-full transition-colors disabled:cursor-default " +
+              "flex size-[24px] shrink-0 items-center justify-center rounded-full transition disabled:cursor-default " +
               (x.eye
                 ? "bg-warn-soft text-warn"
-                : "text-border-strong hover:bg-surface-2 hover:text-ink-3 disabled:hover:bg-transparent disabled:hover:text-border-strong")
+                : "text-ink-3 opacity-0 hover:bg-surface focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 disabled:invisible")
             }
           >
             <EyeIcon />
           </button>
+          {x.addOn && (
+            <span className="shrink-0 rounded-full bg-violet-soft px-[10px] py-[3px] text-[11.5px] font-medium text-violet">Add-on</span>
+          )}
+          <InterestChip x={x} />
+          {mine && <RowMenu x={x} live={rl} blocked={blocked} edit={edit} say={say} onRemove={onRemove} />}
+        </div>
+      </div>
+
+      {/* Who they are and how to reach them are in Poppins; the controls around them in Urbanist. */}
+      <div className="min-w-0 font-sans">
+        {x.hasCv && viewCv ? (
+          <button type="button" onClick={() => setCvOpen(true)} title={`Read ${x.name}'s CV`} className="block max-w-full truncate rounded-xs text-left text-[16.5px] font-semibold text-ink hover:text-brand hover:underline">
+            {x.name}
+          </button>
+        ) : (
+          <p className="truncate text-[16.5px] font-semibold text-ink" title={x.name}>{x.name}</p>
+        )}
+        <p className="mt-[2px] truncate text-[12.5px] text-ink-2" title={sub}>{sub}</p>
+      </div>
+
+      <div className="h-px shrink-0 bg-border" />
+
+      <div className="flex flex-col gap-[6px] font-sans">
+        <div className={line}>
+          <span className={label}>Phone</span>
+          <Phone x={x} can={mine} up={false} onSave={(phone, via) => edit({ phone, via })} onBlocked={blocked ? whyBlocked : undefined} />
+        </div>
+        <div className={line}>
+          <span className={label}>Email</span>
+          {x.email ? (
+            <a href={`mailto:${x.email}`} className="min-w-0 truncate font-medium text-ink hover:underline">{x.email}</a>
+          ) : (
+            <span className="text-ink-3">not on file</span>
+          )}
+        </div>
+        <div className={line} title="No number for this person? Call a referee who knows them. Each call goes into today's End of day as Profile Feedback.">
+          <span className={label}>Referee</span>
+          <div className="min-w-0 flex-1">
+            <RefereeCallCell x={x} can={mine} up={false} live={rl} onBlocked={blocked ? whyBlocked : undefined} />
+          </div>
+        </div>
+        <div className={line + " relative [&_div:has(>button)]:static"}>
+          <span className={label}>Note</span>
+          {x.notes.length === 0 && can ? (
+            <div className="min-w-0 flex-1">
+              <NoteButton x={x} edit={edit} say={say} label="+ add note" className="text-ink-3 transition-colors hover:text-brand" />
+            </div>
+          ) : (
+            <span className={"min-w-0 flex-1 truncate " + (x.notes.length ? "font-medium text-ink" : "text-ink-3")} title={x.notes.at(-1)}>
+              {x.notes.at(-1) ?? "no note yet"}
+            </span>
+          )}
           {(x.leadNotes?.length ?? 0) > 0 && (
-            <span title={x.leadNotes!.map((n) => `${n.byRole}${n.by ? ` (${n.by})` : ""}: ${n.note}`).join("\n")} className="rounded-full bg-info-soft px-2 text-caption font-medium text-info">
+            <span title={x.leadNotes!.map((l) => `${l.byRole}${l.by ? ` (${l.by})` : ""}: ${l.note}`).join("\n")} className="shrink-0 rounded-full bg-info-soft px-2 text-caption font-medium text-info">
               Lead note{x.leadNotes!.length > 1 ? `s ${x.leadNotes!.length}` : ""}
             </span>
           )}
           {x.notes.length > 0 && (
-            <NotesList
-              x={x}
-              can={can}
-              up={up}
-              onRemove={(i) => edit({ notes: x.notes.filter((_, j) => j !== i) })}
-            />
+            <NotesList x={x} can={can} onRemove={(i) => edit({ notes: x.notes.filter((_, j) => j !== i) })} />
+          )}
+          {x.notes.length > 0 && can && noteBelow && (
+            <NoteButton x={x} edit={edit} say={say} label="+" className="px-1 text-ink-3 hover:text-brand" />
           )}
         </div>
-      </td>
-      <td className={TD + " pr-4"}>
-        <div className="flex items-center justify-end gap-2">
-          {!mine ? (
-            <span className="flex items-center gap-1.5 whitespace-nowrap text-caption text-ink-3">
-              <LockIcon />
-              {x.addedBy}&apos;s row
-            </span>
-          ) : x.shortlistedBy ? (
-            <span className="flex items-center gap-1.5 whitespace-nowrap text-caption text-ink-3">
-              <LockIcon />
-              Shortlisted first by {x.shortlistedBy}
-            </span>
-          ) : x.pipeline ? (
-            <>
-              <button
-                type="button"
-                onClick={() => go("pipeline")}
-                title="Open the Pipeline"
-                className="flex h-[max(2rem,28px)] min-w-0 items-center gap-1 rounded-full bg-brand-soft px-3 text-caption font-medium text-brand transition-colors hover:bg-brand-tint"
-              >
-                <span className="truncate">In pipeline · {x.pipeline}</span>
-                <span aria-hidden="true">→</span>
-              </button>
-              <NoButton
-                name={x.name}
-                blocked={blocked}
-                up={up}
-                label="Not interested"
-                onSave={onNo}
-              />
-            </>
-          ) : x.interest === "no" ? (
-            <button
-              type="button"
-              disabled={blocked}
-              // Way back: the same rules as Yes - into the pipeline, eye-marked needs a CV.
-              onClick={onYes}
-              className={
-                ROW_BTN +
-                " border border-border font-normal text-success hover:bg-success-soft"
-              }
-            >
-              Interested after all
+      </div>
+
+      {/* Panels hang from this whole row, not from their button, so none leaves its card. */}
+      <div className="relative mt-auto flex flex-wrap items-center gap-[4px] [&_div:has(>button)]:static">
+        {!mine ? (
+          <span className="flex h-[27px] items-center gap-1.5 whitespace-nowrap text-[11.5px] text-ink-3">
+            <LockIcon />
+            {x.addedBy}&apos;s row
+          </span>
+        ) : x.shortlistedBy ? (
+          <span className="flex h-[27px] items-center gap-1.5 whitespace-nowrap text-[11.5px] text-ink-3">
+            <LockIcon />
+            Shortlisted first by {x.shortlistedBy}
+          </span>
+        ) : x.pipeline ? (
+          <>
+            <button type="button" onClick={() => go("pipeline")} title="Open the Pipeline" className={ROW_BTN + " min-w-0 max-w-full gap-1 bg-brand-soft text-brand hover:bg-brand-tint"}>
+              <span className="truncate">In pipeline · {x.pipeline}</span>
+              <span aria-hidden="true">→</span>
             </button>
-          ) : x.interest === "yes" ? (
-            <>
-              <button
-                type="button"
-                disabled={blocked}
-                onClick={onPipeline}
-                className={ROW_BTN + " bg-brand text-white hover:bg-brand-strong"}
-              >
-                Add to pipeline
-              </button>
-              <NoButton
+            <NoButton name={x.name} blocked={blocked} label="Not interested" onSave={onNo} />
+          </>
+        ) : x.interest === "no" ? (
+          // Way back: the same rules as Yes - into the pipeline, eye-marked needs a CV.
+          <button type="button" disabled={blocked} onClick={onYes} className={YES}>
+            Interested after all
+          </button>
+        ) : x.interest === "yes" ? (
+          <>
+            <button type="button" disabled={blocked} onClick={onPipeline} className={ROW_BTN + " bg-brand text-white hover:bg-brand-strong"}>
+              Add to pipeline
+            </button>
+            <NoButton name={x.name} blocked={blocked} label="Not interested" onSave={onNo} />
+          </>
+        ) : (
+          <>
+            <span className="whitespace-nowrap text-[11.5px] text-ink-3">Interested?</span>
+            {/* Interested puts them in the pipeline at once, as the old system does
+                (owner, 13 Nov 2026); refused like Add to pipeline. */}
+            <button type="button" disabled={blocked} onClick={onYes} aria-label={`${x.name} is interested`} className={YES}>
+              Yes
+            </button>
+            <NoButton
+              name={x.name}
+              blocked={blocked}
+              onSave={(why) => {
+                edit({ interest: "no", why });
+                say(" marked not interested", x.name);
+              }}
+            />
+          </>
+        )}
+        {can && !noteBelow && <NoteButton x={x} edit={edit} say={say} />}
+        {x.profile && <DetailsButton x={x} p={x.profile} edit={edit} />}
+        {mine && (
+          <>
+            {x.hasCv ? (
+              viewCv ? (
+                <button type="button" onClick={() => setCvOpen(true)} className={OUTLINE}>
+                  View CV
+                </button>
+              ) : (
+                <span className="whitespace-nowrap text-[11.5px] text-brand">CV linked</span>
+              )
+            ) : (
+              <FindCvButton
                 name={x.name}
-                blocked={blocked}
-                up={up}
-                label="Not interested"
-                onSave={onNo}
-              />
-            </>
-          ) : x.interest === "approach" ? (
-            <>
-              <span className="whitespace-nowrap text-caption text-ink-3">
-                Interested?
-              </span>
-              <button
-                type="button"
-                disabled={blocked}
-                // Interested puts them in the pipeline at once, as the old
-                // system does (owner, 13 Nov 2026); refused like Add to pipeline.
-                onClick={onYes}
-                aria-label={`${x.name} is interested`}
-                className={
-                  ROW_BTN +
-                  " border border-border font-normal text-success hover:bg-success-soft"
-                }
-              >
-                Yes
-              </button>
-              <NoButton
-                name={x.name}
-                blocked={blocked}
-                up={up}
-                onSave={(why) => {
-                  edit({ interest: "no", why });
-                  say(" marked not interested", x.name);
+                matches={x.matches}
+                live={rl.find}
+                onView={live ? undefined : () => setCvOpen(true)}
+                buttonClass={OUTLINE}
+                onLinked={() => {
+                  edit({ hasCv: true });
+                  say(" - their CV is linked from the database", x.name);
                 }}
               />
-            </>
-          ) : null}
-          {x.profile && <DetailsButton x={x} p={x.profile} edit={edit} />}
-          {can && <NoteButton x={x} up={up} edit={edit} say={say} />}
-          {mine && (
-            <div className={"flex shrink-0 items-center gap-1.5 transition-opacity" + quiet}>
-              {x.hasCv ? (
-                viewCv ? (
-                  <button
-                    type="button"
-                    onClick={() => setCvOpen(true)}
-                    className="whitespace-nowrap text-caption font-medium text-brand hover:underline"
-                  >
-                    View CV
-                  </button>
-                ) : (
-                  <span className="whitespace-nowrap text-caption text-brand">CV linked</span>
-                )
-              ) : (
-                <FindCvButton
-                  name={x.name}
-                  matches={x.matches}
-                  live={rl.find}
-                  onView={live ? undefined : () => setCvOpen(true)}
-                  up={up}
-                  className="whitespace-nowrap"
-                  onLinked={() => {
-                    edit({ hasCv: true });
-                    say(" - their CV is linked from the database", x.name);
-                  }}
-                />
-              )}
-              <RowMenu
-                x={x}
-                live={rl}
-                blocked={blocked}
-                up={up}
-                edit={edit}
-                say={say}
-                onRemove={onRemove}
-              />
-            </div>
-          )}
-        </div>
-      </td>
-    </tr>
-    {cvShown && <CvPreview ref={cvBox} name={x.name} title={x.title} src={x.cv} onClose={() => setCvOpen(false)} />}
-    </>
+            )}
+          </>
+        )}
+      </div>
+      {cvShown && <CvPreview ref={cvBox} name={x.name} title={x.title} src={x.cv} onClose={() => setCvOpen(false)} />}
+    </li>
   );
 }
 
@@ -1796,7 +1756,7 @@ function DetailsButton({ x, p, edit }: { x: Row; p: Profile; edit: (patch: Parti
           setFrom({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
           setOpen(true);
         }}
-        className={ROW_BTN + " border border-border font-normal text-ink-2 hover:bg-surface-2 hover:text-ink"}
+        className={OUTLINE}
       >
         See details
       </button>
@@ -2073,7 +2033,7 @@ function DetailsDialog({ x, p, edit, from, onClose }: { x: Row; p: Profile; edit
 
 /** "Add note": a button on the row that opens an Add note section under it - a large
  *  field, Save note and Cancel. The note joins the row's notes. */
-function NoteButton({ x, up, edit, say }: { x: Row; up?: boolean; edit: (patch: Partial<Row>) => void; say: (rest: string, bold?: string) => void }) {
+function NoteButton({ x, up, edit, say, label = "Add note", className = OUTLINE }: { x: Row; up?: boolean; edit: (patch: Partial<Row>) => void; say: (rest: string, bold?: string) => void; label?: string; className?: string }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
   const [text, setText] = useState("");
   const close = () => {
@@ -2087,9 +2047,10 @@ function NoteButton({ x, up, edit, say }: { x: Row; up?: boolean; edit: (patch: 
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => (open ? close() : setOpen(true))}
-        className={ROW_BTN + " border border-border font-normal text-ink-2 hover:bg-surface-2 hover:text-ink aria-expanded:bg-surface-2 aria-expanded:text-ink"}
+        aria-label={`Add note for ${x.name}`}
+        className={className}
       >
-        Add note
+        {label}
       </button>
       {shown && (
         <div
@@ -2097,7 +2058,7 @@ function NoteButton({ x, up, edit, say }: { x: Row; up?: boolean; edit: (patch: 
           role="dialog"
           aria-label={`Add note for ${x.name}`}
           onKeyDown={(e) => e.key === "Escape" && close()}
-          className={LIFT + place(up) + " right-0 w-[max(26rem,300px)] p-4"}
+          className={LIFT + place(up) + " right-0 w-[max(26rem,300px)] max-w-full p-4"}
         >
           <p className="text-small font-medium text-ink">Add note</p>
           <textarea
@@ -2142,11 +2103,11 @@ function InterestChip({ x }: { x: Row }) {
             "bg-danger-soft text-danger",
             `Not interested${x.why ? ` · ${x.why}` : ""}`,
           ]
-        : ["bg-surface-2 text-ink-2", "To approach"];
+        : ["bg-surface-3 text-ink-2", "To approach"];
   return (
     <span
       title={text}
-      className={`inline-block max-w-full truncate whitespace-nowrap rounded-full px-2.5 py-0.5 align-middle text-caption font-medium ${tone}`}
+      className={`inline-block max-w-[190px] truncate whitespace-nowrap rounded-full px-[10px] py-[3px] text-[11.5px] font-medium ${tone}`}
     >
       {text}
     </span>
@@ -2186,7 +2147,7 @@ function Phone({
     setOpen(false);
   };
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="relative min-w-0">
       {x.phone ? (
         <button
           type="button"
@@ -2194,14 +2155,10 @@ function Phone({
           aria-expanded={open}
           onClick={start}
           title={can ? "Change the number" : x.phone}
-          className="block max-w-full rounded-xs text-left"
+          className="flex max-w-full items-baseline gap-[8px] rounded-xs text-left"
         >
-          <span className="block truncate font-mono text-mono text-ink">
-            {x.phone}
-          </span>
-          <span className="block truncate text-caption text-ink-3">
-            via {x.via}
-          </span>
+          <span className="whitespace-nowrap font-medium text-ink">{x.phone}</span>
+          <span className="truncate text-[11.5px] text-ink-3">· via {x.via}</span>
         </button>
       ) : (
         <button
@@ -2299,7 +2256,7 @@ function NoButton({
         onClick={() => setOpen((o) => !o)}
         className={
           ROW_BTN +
-          " border border-border font-normal text-danger hover:bg-danger-soft"
+          " border border-danger/30 bg-surface text-danger hover:bg-danger-soft"
         }
       >
         {label}
@@ -2845,24 +2802,9 @@ function CaptureChip({ token, live }: { token: string | null; live: boolean }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className={
-          BTN +
-          " gap-2 bg-success-soft font-normal text-success hover:bg-brand-soft"
-        }
+        className="flex items-center gap-[7px] whitespace-nowrap text-[12.5px] text-ink-2 transition-colors hover:text-ink"
       >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="size-[max(1rem,13px)]"
-          aria-hidden="true"
-        >
-          <rect x="4" y="4" width="16" height="13" rx="3" />
-          <path d="m9 10.5 2 2 4-4" />
-        </svg>
+        <span aria-hidden="true" className="size-[8px] rounded-full bg-success" />
         Chrome capture connected
       </button>
       {shown && (
@@ -2935,34 +2877,9 @@ function ExportMenu({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className={
-          BTN + " gap-2 border border-border text-ink hover:bg-surface-2"
-        }
+        className={BTN + " border border-border bg-surface text-ink hover:bg-surface-2"}
       >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="size-[max(1rem,13px)]"
-          aria-hidden="true"
-        >
-          <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
-        </svg>
         Export
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          className="size-3"
-          aria-hidden="true"
-        >
-          <path d="m6 9 6 6 6-6" />
-        </svg>
       </button>
       {shown && (
         <div
@@ -3033,19 +2950,6 @@ const EyeIcon = () => (
   >
     <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
     <circle cx="12" cy="12" r="3" />
-  </svg>
-);
-const PlusIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    className="size-[max(1rem,13px)] shrink-0"
-    aria-hidden="true"
-  >
-    <path d="M12 5v14M5 12h14" />
   </svg>
 );
 const CloseIcon = () => (
@@ -3244,8 +3148,8 @@ function RefereeCallCell({
   return (
     <div ref={root} className="relative min-w-0">
       {last ? (
-        <button type="button" onClick={start} aria-expanded={open} title={`${last.referral}: ${last.feedback}`} className="flex w-full min-w-0 flex-col items-start gap-0.5 text-left">
-          <span className="w-full truncate text-small text-ink">
+        <button type="button" onClick={start} aria-expanded={open} title={`${last.referral}: ${last.feedback}`} className="flex w-full min-w-0 items-center gap-2 text-left">
+          <span className="min-w-0 truncate font-medium text-ink">
             {last.referral}
             {calls.length > 1 && <span className="text-ink-3"> +{calls.length - 1}</span>}
           </span>
@@ -3263,7 +3167,7 @@ function RefereeCallCell({
         </button>
       )}
       {shown && (
-        <div ref={panel} role="dialog" aria-label={`Referee calls for ${x.name}`} className={LIFT + place(up) + " right-0 flex max-h-[max(34rem,380px)] w-[max(26rem,280px)] flex-col gap-2 overflow-auto"}>
+        <div ref={panel} role="dialog" aria-label={`Referee calls for ${x.name}`} className={LIFT + place(up) + " -left-[70px] flex max-h-[max(34rem,380px)] w-[290px] flex-col gap-2 overflow-auto"}>
           <p className="text-small font-medium text-ink">
             Referee calls for {x.name}
             {x.company && <span className="block text-caption font-normal text-ink-3">To get their number: call someone who knows them at {x.company}.</span>}

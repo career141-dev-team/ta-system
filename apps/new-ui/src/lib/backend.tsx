@@ -461,7 +461,9 @@ function LiveWorkday() {
   return null;
 }
 
-type DoorBell = Answer<{ rows: { unreadCount: number; notifications: { id: string; type: string; title: string; body: string; jobId: string | null; read: boolean }[] } }>;
+type DoorNote = { id: string; type: string; title: string; body: string; jobId: string | null };
+/** `team` is everyone else's, sent to an admin only. */
+type DoorBell = Answer<{ rows: { unreadCount: number; notifications: (DoorNote & { read: boolean })[]; team?: (DoorNote & { owner: string })[] } }>;
 // Notifications that ask for something to be done sit under "Needs you"; the rest are updates.
 const NEEDS = new Set(["strategy_assigned", "workday_exception", "opening_access_requested", "eod_stuck", "eod_reminder", "workday_expired", "eod_lead_digest"]);
 const ICON: Record<string, Alert["icon"]> = { strategy_assigned: "task", workday_exception: "task", eod_reminder: "task", opening_changed: "person", candidate_placed: "person" };
@@ -486,12 +488,13 @@ function LiveBell() {
   const all = useMutation(door.markAllRead);
   useEffect(() => {
     if (!got?.ok) return;
+    const alert = (n: DoorNote) => ({ id: n.id, title: n.title, body: n.body, icon: ICON[n.type] ?? "bell", href: bellHref(n.type, n.jobId, n.title) });
     setLiveAlerts(
-      got.rows.notifications.map((n) => ({
-        id: n.id, title: n.title, body: n.body, unread: !n.read, needs: NEEDS.has(n.type), icon: ICON[n.type] ?? "bell",
-        href: bellHref(n.type, n.jobId, n.title),
-        scoop: n.type === "scoop_received",
-      })),
+      [
+        ...got.rows.notifications.map((n) => ({ ...alert(n), unread: !n.read, needs: NEEDS.has(n.type), scoop: n.type === "scoop_received" })),
+        // Someone else's: to look at, never unread or asking anything of the admin.
+        ...(got.rows.team ?? []).map((n) => ({ ...alert(n), body: `${n.owner} · ${n.body}`, unread: false, needs: false, team: true })),
+      ],
       (id) => void (id ? one({ notificationId: id }) : all({})).catch(() => {}),
     );
   }, [got, one, all]);

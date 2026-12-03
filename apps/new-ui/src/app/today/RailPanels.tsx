@@ -11,38 +11,41 @@ import { hm, useDayPlan } from "./PlanApproval";
 
 const SHOWN = 3;
 
-function Group({ title, count, red, children }: { title: string; count?: number; red?: boolean; children: ReactNode }) {
+function Group({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
-    <section>
-      <h2 className="flex items-center gap-2 text-[max(0.75rem,11px)] font-medium uppercase tracking-[0.06em] text-ink-3">
-        {red && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-danger" />}
+    <section className="px-[max(0.75rem,8px)]">
+      <h2 className="flex items-center gap-2 border-b border-border pb-[max(0.375rem,5px)] pt-[max(0.875rem,6px)] text-[13.5px] font-medium uppercase tracking-[0.06em] text-ink-3">
         {title}
-        {count ? <span className="rounded-full bg-surface-2 px-1.5 text-ink-2">{count}</span> : null}
+        {count ? <span className="ml-auto text-[12px] tracking-normal text-brand">{count}</span> : null}
       </h2>
-      <div className="mt-2 flex flex-col gap-1.5">{children}</div>
+      <div className="mt-[max(0.5rem,5px)] flex flex-col gap-1">{children}</div>
     </section>
   );
 }
 
+/** One notification: the spark box, the title, "new". A Scoop's box is red. */
 function Row({ a }: { a: Alert }) {
   const words = (
     <>
-      <span className="block truncate text-[max(0.875rem,12px)] text-ink">{a.title}</span>
-      <span className="block truncate text-[max(0.8125rem,11px)] text-ink-3">{a.body}</span>
+      <span aria-hidden="true" className={"flex size-[max(1.25rem,16px)] shrink-0 items-center justify-center rounded-full " + (a.scoop ? "bg-danger-soft text-danger" : "bg-violet-soft text-violet")}>
+        <svg viewBox="0 0 24 24" fill="currentColor" className="size-1/2"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z" /></svg>
+      </span>
+      <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{a.title}</span>
+      <span className="shrink-0 text-[12px] text-violet">new</span>
     </>
   );
-  const look = "block rounded-sm px-2 py-1 text-left transition-colors hover:bg-surface-2";
+  const look = "-mx-[max(0.75rem,8px)] flex items-center gap-[max(0.75rem,8px)] rounded-[max(0.875rem,10px)] px-[max(0.75rem,8px)] py-[max(0.6875rem,7px)] text-left transition-colors hover:bg-surface-2";
   return a.href ? (
-    <Link href={a.href} onClick={() => markRead(a.id)} className={look}>{words}</Link>
+    <Link href={a.href} title={a.body} onClick={() => markRead(a.id)} className={look}>{words}</Link>
   ) : (
-    <button type="button" onClick={() => markRead(a.id)} className={look}>{words}</button>
+    <button type="button" title={a.body} onClick={() => markRead(a.id)} className={look}>{words}</button>
   );
 }
 
 export default function RailPanels() {
   const unread = useAlerts().filter((a) => a.unread);
-  const scoops = unread.filter((a) => a.scoop);
-  const others = unread.filter((a) => !a.scoop);
+  // One list, Scoops first.
+  const shown = [...unread].sort((a, b) => Number(!!b.scoop) - Number(!!a.scoop)).slice(0, SHOWN);
   const { plan, decide } = useDayPlan();
   const [busy, setBusy] = useState(false);
   const running = plan && plan.state === "approved" ? plan : null;
@@ -54,7 +57,7 @@ export default function RailPanels() {
     setBusy(false);
     petSay(r.ok ? "done" : "failed", r.message);
   };
-  if (!scoops.length && !others.length && !running) return null;
+  if (!unread.length && !running) return null;
   return (
     <div className="flex flex-col gap-[max(1.25rem,12px)] max-md:gap-3">
       {update.length > 0 && (
@@ -62,35 +65,30 @@ export default function RailPanels() {
           <Group title="Suggested update" count={update.length}>
             <ul className="space-y-1">
               {update.map((line, i) => (
-                <li key={i} className="text-[max(0.8125rem,11.5px)] text-ink">{line}</li>
+                <li key={i} className="text-[12.5px] text-ink">{line}</li>
               ))}
             </ul>
-            <p className="text-[max(0.75rem,11px)] text-ink-2">Your approved plan stays until you approve this.</p>
+            <p className="text-[12px] text-ink-2">Your approved plan stays until you approve this.</p>
             <div className="mt-1 flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={() => void answer(true)} className="rounded-full bg-brand px-3.5 py-1.5 text-[max(0.8125rem,11.5px)] font-medium text-white hover:bg-brand-strong disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => void answer(true)} className="rounded-full bg-brand px-3.5 py-1.5 text-[12.5px] font-medium text-white hover:bg-brand-strong disabled:opacity-50">
                 Approve
               </button>
-              <button type="button" disabled={busy} onClick={() => void answer(false)} className="rounded-full px-3 py-1.5 text-[max(0.8125rem,11.5px)] text-ink-2 hover:text-ink disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => void answer(false)} className="rounded-full px-3 py-1.5 text-[12.5px] text-ink-2 hover:text-ink disabled:opacity-50">
                 Keep my plan
               </button>
             </div>
           </Group>
         </div>
       )}
-      {scoops.length > 0 && (
-        <Group title="New Scoops" count={scoops.length} red>
-          {scoops.slice(0, SHOWN).map((a) => <Row key={a.id} a={a} />)}
-        </Group>
-      )}
-      {others.length > 0 && (
-        <Group title="Notifications" count={others.length}>
-          {others.slice(0, SHOWN).map((a) => <Row key={a.id} a={a} />)}
+      {unread.length > 0 && (
+        <Group title="Notification" count={unread.length}>
+          {shown.map((a) => <Row key={a.id} a={a} />)}
         </Group>
       )}
       {running && (
         <Group title="Current plan">
-          <p className="px-2 text-[max(0.875rem,12px)] text-ink">{running.tally.done} of {running.tally.of} done</p>
-          {next && <p className="truncate px-2 text-[max(0.8125rem,11px)] text-ink-3">Next {hm(next.startMin)} · {next.title}</p>}
+          <p className="px-2 text-[13.5px] text-ink">{running.tally.done} of {running.tally.of} done</p>
+          {next && <p className="truncate px-2 text-[12.5px] text-ink-3">Next {hm(next.startMin)} · {next.title}</p>}
         </Group>
       )}
     </div>

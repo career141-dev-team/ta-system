@@ -62,7 +62,7 @@ Run `node tests/run.mjs linkedinSearch` (fake Crustdata, no spend), `npx tsc --n
 
 ## Wiring (26 Nov 2026)
 
-- Page `apps/new-ui/src/app/linkedin-search/`: `SearchSwitch.tsx` shows `RecruiterSearch.tsx` only when `ui/linkedinSearch:status` says the key is set; otherwise the older web search (`LinkedInSearch.tsx`). Opening picker; "Add to Excel Table" posts the old table's `add` through `/api/ui/links`.
+- Page `apps/new-ui/src/app/linkedin-search/`: admin accounts only on screen (owner, 3 Dec 2026): `NavLinks.tsx` shows the link to Admin alone and `SearchSwitch.tsx` refuses everyone else; the backend and `/api/linkedin-search` still accept other signed-in users. For an admin, `SearchSwitch.tsx` shows `RecruiterSearch.tsx` only when `ui/linkedinSearch:status` says the key is set; otherwise the older web search (`LinkedInSearch.tsx`). Opening picker; "Add to Excel Table" posts the old table's `add` through `/api/ui/links`.
 - Door `convex/ui/linkedinSearch.ts`: `start` (signed in, not client / viewer, one run each, 4 for the desk, daily limit) inserts a `liRuns` row and schedules `convex/ui/linkedinRun.ts:run`; the page watches `run`; `cancel` flags the row. TAs get no `usd` / `credits` (`linkedinRules.ts:forViewer`).
 - Tables `liProfiles, liSearches, liSeen, liSpend, liPools, liCache, liGate, liRuns`, all private to the partner API; functions in `convex/linkedinSearch/db.ts`. Engine objects are stored as JSON text.
 - TA feedback reaches searches from the Excel Tables: rows of the opening are hidden, a person held elsewhere shows "held by", a row marked declined shows as declined. Director / client rejections are not read yet; marks are not stored.

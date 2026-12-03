@@ -179,6 +179,8 @@ function strategyAnswer(positions: DoorDeskPosition[], picked: Record<string, Wo
   };
 }
 
+// Text on this screen is fixed at 90% of the Figma frame's px plus 1 (3 Dec 2026);
+// only spacing scales with the window.
 export default function Workday({ startedAt }: { startedAt: number | null }) {
   const root = useRef<HTMLDivElement>(null);
   const { first } = useMe();
@@ -489,16 +491,16 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
       {/* The day's rail. On a phone it sits on top, the positions in a row. */}
       <aside
         data-rail
-        className="flex w-[max(21.25rem,230px)] shrink-0 flex-col gap-[max(1.75rem,16px)] overflow-y-auto border-r border-border pb-[max(2.25rem,16px)] pl-[max(2.25rem,18px)] pr-[max(1.75rem,14px)] pt-[max(2.5rem,18px)] [scrollbar-width:thin] max-md:max-h-[42dvh] max-md:w-full max-md:gap-3 max-md:border-b max-md:border-r-0 max-md:p-4"
+        className="flex w-[364px] max-lg:w-[280px] shrink-0 flex-col gap-[max(1.5rem,14px)] overflow-y-auto border-r border-border pb-[max(2.25rem,16px)] pl-[max(2.3125rem,16px)] pr-[max(1.6875rem,12px)] pt-[max(2.3125rem,16px)] [scrollbar-width:thin] max-md:max-h-[42dvh] max-md:w-full max-md:gap-3 max-md:border-b max-md:border-r-0 max-md:p-4"
       >
         <div>
-          <h1 className="text-[max(1.75rem,20px)] leading-tight text-ink">Today</h1>
-          <p className="mt-1 text-[max(0.875rem,12px)] text-ink-3">
+          <h1 className="text-[24.5px] leading-[32px] tracking-[-0.4px] text-ink">Today</h1>
+          <p className="mt-[max(0.25rem,3px)] text-[13.5px] leading-[1.5] text-ink-3">
             {startedAt ? <>Started {startedLabel} &middot; {worked}</> : "Pick your first position below to start the day"}
           </p>
         </div>
 
-        <div className="flex flex-col gap-[max(0.5rem,4px)] max-md:flex-row max-md:overflow-x-auto max-md:[scrollbar-width:none]">
+        <div className="flex flex-col gap-[max(0.375rem,4px)] max-md:flex-row max-md:overflow-x-auto max-md:[scrollbar-width:none]">
           {today.map((p) => (
             <div
               key={p.id}
@@ -508,21 +510,21 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), setActive(p.id))}
               aria-pressed={active === p.id}
               className={
-                "flex shrink-0 items-center gap-[max(0.875rem,10px)] rounded-md px-[max(0.75rem,8px)] py-[max(0.75rem,8px)] text-left transition-colors " +
+                "flex shrink-0 items-center gap-[max(0.875rem,10px)] rounded-[max(1.125rem,12px)] p-[max(0.75rem,8px)] text-left transition-colors " +
                 (active === p.id ? "bg-surface-2" : "hover:bg-surface-2/60")
               }
             >
               <Ring value={progress(checksOf(p.id))} color={RING[picked[p.id]]} />
               <span className="min-w-0">
                 {/* ponytail: every position opens the one built opening until the backend sends ids. */}
-                <Link href={desk ? `/openings/demo?job=${p.id}` : "/openings/demo"} onClick={(e) => e.stopPropagation()} className="block truncate text-[max(1rem,13.5px)] font-medium text-ink hover:underline">
+                <Link href={desk ? `/openings/demo?job=${p.id}` : "/openings/demo"} onClick={(e) => e.stopPropagation()} className="block truncate text-[15.5px] font-medium leading-[1.625] text-ink hover:underline">
                   {p.title}
                 </Link>
-                <span className="block truncate text-[max(0.875rem,12px)] text-ink-3">
+                <span className="block truncate text-[13.5px] leading-[1.5] text-ink-3">
                   {p.client} &middot; {picked[p.id]}
                 </span>
                 {eodSent(p.id) && (
-                  <span className="block truncate text-[max(0.8125rem,11px)] text-success">
+                  <span className="block truncate text-[12.5px] text-success">
                     EOD sent{dayEnd && p.id === "sap" ? ` ${endLabel}` : ""}
                   </span>
                 )}
@@ -533,9 +535,9 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
           {!desk && <button
             type="button"
             onClick={() => setNewOpening(true)}
-            className="flex shrink-0 items-center gap-2 px-[max(0.75rem,8px)] py-2 text-left text-[max(0.875rem,12px)] text-ink-2 transition-colors hover:text-ink"
+            className="flex shrink-0 items-center gap-[max(0.625rem,7px)] pl-[max(0.875rem,9px)] text-left text-[13.5px] leading-[1.5] text-ink-3 transition-colors hover:text-ink"
           >
-            <span aria-hidden="true" className="text-[1.2em] leading-none">+</span>
+            <svg {...svg} className="size-[max(1rem,13px)]"><path d="M12 5v14M5 12h14" /></svg>
             Add a position
           </button>}
           {/* The same sheet as Openings. A TA's new opening is theirs (old system:
@@ -580,7 +582,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
 
         {others.length > 0 && (
           <div className="max-md:hidden">
-            <p className="text-[max(0.75rem,11px)] font-medium tracking-[0.06em] text-ink-3">ALSO YOURS</p>
+            <p className="text-[12px] font-medium tracking-[0.06em] text-ink-3">ALSO YOURS</p>
             <ul className="mt-3 space-y-3">
               {others.map((p) => (
                 <li key={p.id}>
@@ -588,7 +590,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
                     type="button"
                     onClick={() => toggle(p)}
                     title="Add to today"
-                    className="text-left text-[max(0.875rem,12px)] text-ink transition-colors hover:text-brand"
+                    className="text-left text-[13.5px] text-ink transition-colors hover:text-brand"
                   >
                     {p.title}
                   </button>
@@ -600,13 +602,13 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
 
         {dayEnd ? (
           <div className="mt-auto rounded-md bg-brand-soft px-4 py-3.5 max-md:mt-0">
-            <p className="text-[max(0.875rem,12px)] font-medium text-brand">Today&rsquo;s workday is finished &middot; {endLabel}</p>
-            <p className="mt-0.5 text-[max(0.8125rem,11.5px)] text-ink-2">Follow-up and Add-on emails can still go</p>
+            <p className="text-[13.5px] font-medium text-brand">Today&rsquo;s workday is finished &middot; {endLabel}</p>
+            <p className="mt-0.5 text-[12.5px] text-ink-2">Follow-up and Add-on emails can still go</p>
           </div>
         ) : (
-          <div className="mt-auto rounded-md bg-warn-soft px-4 py-3.5 max-md:mt-0">
-            <p className="text-[max(0.875rem,12px)] font-medium text-warn">EOD due at 6:00</p>
-            <p className="mt-0.5 text-[max(0.8125rem,11.5px)] text-ink-2">The day ends with your first 100% EOD</p>
+          <div className="mt-auto rounded-[max(1.125rem,12px)] bg-warn-soft px-[max(1rem,12px)] py-[max(0.75rem,9px)] max-md:mt-0">
+            <p className="text-[13.5px] font-medium leading-[1.5] text-warn">EOD due at 6:00</p>
+            <p className="text-[12px] font-medium leading-[1.333] tracking-[0.025em] text-ink-2">The day ends with your first 100% EOD</p>
           </div>
         )}
       </aside>
@@ -614,7 +616,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
       {/* AURA. The talk grows upward from the box, like a chat. */}
       <section className="flex min-h-0 flex-1 flex-col">
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex min-h-full w-full max-w-[max(53.75rem,300px)] flex-col justify-end gap-[max(2rem,18px)] px-[max(1.5rem,14px)] pb-[max(1.5rem,14px)] pt-8">
+          <div className="mx-auto flex min-h-full w-full max-w-[884px] flex-col justify-end gap-[max(2rem,18px)] px-[max(1.5rem,14px)] pb-[max(1.5rem,14px)] pt-8">
             <Say>
               {things.length
                 ? <>{part}, {first}. {WORDS[things.length] ?? things.length} {things.length === 1 ? "thing needs" : "things need"} you before we plan.</>
@@ -642,7 +644,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
                       onClick={() => toggle(p)}
                       aria-pressed="true"
                       title="Take off today"
-                      className="flex items-center gap-[max(0.625rem,6px)] text-[max(0.9375rem,13px)] font-medium text-brand"
+                      className="flex items-center gap-[max(0.625rem,6px)] text-[14.5px] font-medium text-brand"
                     >
                       <span className="flex size-[max(1.625rem,20px)] items-center justify-center rounded-full bg-brand text-white">
                         <CheckIcon />
@@ -654,7 +656,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
                       initial={picked[p.id]}
                       onChange={(v) => setType(p.id, v as WorkType)}
                       title="Work type"
-                      pillClass="flex h-[max(1.625rem,22px)] items-center gap-1 rounded-full bg-white px-2.5 text-[max(0.75rem,11px)] text-ink"
+                      pillClass="flex h-[max(1.625rem,22px)] items-center gap-1 rounded-full bg-white px-2.5 text-[12px] text-ink"
                     />
                   </span>
                 ) : (
@@ -665,7 +667,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
                     onClick={() => toggle(p)}
                     aria-pressed="false"
                     title={suggested ? "AURA suggests this one today" : "Add to today"}
-                    className="flex h-[max(2.625rem,36px)] items-center gap-2 rounded-full border border-border bg-white px-[max(1.125rem,12px)] text-[max(0.9375rem,13px)] text-ink transition-colors hover:border-brand/40"
+                    className="flex h-[max(2.625rem,36px)] items-center gap-2 rounded-full border border-border bg-white px-[max(1.125rem,12px)] text-[14.5px] text-ink transition-colors hover:border-brand/40"
                   >
                     {p.title}
                     {suggested && <span aria-label="suggested" className="size-1.5 rounded-full bg-violet" />}
@@ -674,21 +676,21 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
               )}
             </div>
             {ranked.some((r) => r.suggested && !picked[r.d.id]) && (
-              <p className="-mt-[max(1.25rem,10px)] flex items-center gap-2 pl-[max(3.375rem,0px)] text-[max(0.8125rem,11.5px)] text-ink-3 max-md:pl-0">
+              <p className="-mt-[max(1.25rem,10px)] flex items-center gap-2 pl-[max(3.375rem,0px)] text-[12.5px] text-ink-3 max-md:pl-0">
                 <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-violet" />
                 AURA suggests it today: P1 or P2, past its target, or a strategy due
               </p>
             )}
-            <p data-say className="-mt-[max(1rem,8px)] pl-[max(3.375rem,0px)] text-[max(0.875rem,12px)] text-ink-3 max-md:pl-0">
+            <p data-say className="-mt-[max(1rem,8px)] pl-[max(3.375rem,0px)] text-[13.5px] text-ink-3 max-md:pl-0">
               {startLine(ranked.filter((r) => picked[r.d.id]))}
             </p>
-            {refusal && <p className="-mt-[max(1rem,8px)] pl-[max(3.375rem,0px)] text-[max(0.8125rem,11.5px)] text-warn max-md:pl-0">{refusal}</p>}
+            {refusal && <p className="-mt-[max(1rem,8px)] pl-[max(3.375rem,0px)] text-[12.5px] text-warn max-md:pl-0">{refusal}</p>}
 
             {desk && latestPlan === undefined && <TodaysPlan />}
 
             {chat.map((m) => (
               <Fragment key={m.id}>
-                <p className="max-w-[80%] self-end rounded-lg rounded-br-xs bg-surface-2 px-[max(1.25rem,14px)] py-[max(0.875rem,9px)] text-[max(1rem,13.5px)] text-ink">{m.text}</p>
+                <p className="max-w-[80%] self-end rounded-lg rounded-br-xs bg-surface-2 px-[max(1.25rem,14px)] py-[max(0.875rem,9px)] text-[15.5px] text-ink">{m.text}</p>
                 {!m.reply ? (
                   <Thinking />
                 ) : m.reply === "na" ? (
@@ -703,9 +705,9 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
           </div>
         </div>
 
-        <div className="mx-auto w-full max-w-[max(53.75rem,300px)] px-[max(1.5rem,14px)] pb-[max(2.25rem,14px)]">
+        <div className="mx-auto w-full max-w-[884px] px-[max(1.5rem,14px)] pb-[max(2.25rem,14px)]">
           {/* Suggestions: the same clear gap above (the chips) and below (the box), 17 Nov 2026. */}
-          <div className="mb-[max(1.5rem,14px)] flex flex-wrap gap-[max(0.75rem,6px)]">
+          <div className="mb-[max(1.25rem,12px)] flex flex-wrap gap-[max(0.5rem,6px)]">
             {SUGGESTIONS.map((s) => (
               <button key={s} type="button" data-ask onClick={() => send(s)} className={ASK}>
                 {s}
@@ -718,9 +720,9 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
               e.preventDefault();
               send(draft);
             }}
-            className="flex items-center gap-[max(0.75rem,8px)] rounded-full border border-border bg-white py-[max(0.375rem,4px)] pl-[max(0.375rem,4px)] pr-[max(0.375rem,4px)] shadow-float has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-brand/30"
+            className="flex h-[max(3.5rem,44px)] items-center gap-[max(0.875rem,8px)] rounded-full border-[0.5px] border-border-strong bg-white px-[max(0.625rem,5px)] has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-brand/30"
           >
-            <button type="button" aria-label="Add a file (not connected yet)" className="flex size-[max(2.5rem,32px)] shrink-0 items-center justify-center rounded-full text-ink shadow-card hover:bg-surface-2">
+            <button type="button" aria-label="Add a file (not connected yet)" className="flex size-[max(2.75rem,34px)] shrink-0 items-center justify-center rounded-full bg-surface-2 text-ink hover:bg-surface-3">
               <PlusIcon />
             </button>
             <input
@@ -729,7 +731,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
               onChange={(e) => setDraft(e.target.value)}
               placeholder={hint || "Talk to AURA — plan, ask, or jump to a position"}
               aria-label="Talk to AURA"
-              className="min-w-0 flex-1 bg-transparent text-[max(1rem,13.5px)] text-ink outline-none placeholder:text-ink-2"
+              className="min-w-0 flex-1 bg-transparent text-[15.5px] text-ink outline-none placeholder:text-ink-3"
             />
             <button type="button" disabled={!mic.ok} onClick={mic.toggle} aria-pressed={mic.on} title={mic.ok ? (mic.on ? "Stop listening" : "Speak") : "Speaking is not available in this browser"} aria-label={mic.on ? "Stop listening" : "Speak to AURA"} className={"relative hidden shrink-0 disabled:opacity-40 sm:block " + (mic.on ? "text-danger" : "text-ink-2 hover:text-ink")}>
               {mic.on && <ListenPulse />}
@@ -746,7 +748,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
 }
 
 const ASK =
-  "flex h-[max(2.5rem,32px)] items-center rounded-full border border-border bg-white px-[max(1rem,12px)] text-[max(0.875rem,12.5px)] text-ink transition-colors hover:border-border-strong";
+  "flex items-center rounded-full border border-border-strong bg-white px-[max(0.875rem,11px)] py-[max(0.4375rem,6px)] text-[13.5px] font-medium leading-[1.5] text-ink transition-colors hover:bg-surface-2";
 
 /** AURA thinking: its mark breathes (never spins) while it plans. */
 function Thinking() {
@@ -779,64 +781,26 @@ function PlanSteps() {
   return <SearchSteps className="min-w-0 flex-1" at={at} steps={PLAN_STEPS.map((label) => ({ label }))} />;
 }
 
-const DOT = { brand: "bg-brand", warn: "bg-warn", info: "bg-info", none: "border-[1.5px] border-border-strong bg-white" } as const;
-
-/** AURA's plan: the headline, then the day step by step - the time, the position's
- *  colour, the work, and the position to open; Start / Change something on the
- *  latest plan only. Rows arrive one after another (start states set at once). */
+/** AURA's plan: the headline, then the One-day planner (./PlanApproval.tsx). */
 function DayPlan({ plan, latest, onChange, positions }: { plan: Plan; latest: boolean; onChange: () => void; positions: DayPosition[] }) {
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = card.current;
     if (!el) return;
-    const rows = el.querySelectorAll("[data-step], [data-plan-act]");
     gsap.set(el, { opacity: 0, y: 14 });
-    gsap.set(rows, { opacity: 0, x: -10 });
     const a = gsap.to(el, { opacity: 1, y: 0, duration: DUR.slow, ease: EASE.out, clearProps: "opacity,transform" });
-    const b = gsap.to(rows, { opacity: 1, x: 0, duration: DUR.base, ease: EASE.out, stagger: 0.07, delay: 0.15, clearProps: "opacity,transform" });
-    const done = setTimeout(() => [a, b].forEach((t) => t.progress(1)), 2000);
+    const done = setTimeout(() => a.progress(1), 2000);
     return () => {
       clearTimeout(done);
-      [a, b].forEach((t) => t.progress(1).kill());
+      a.progress(1).kill();
     };
   }, []);
   return (
     <>
       <Say>{plan.headline}</Say>
       {plan.steps.length > 0 && (
-        <div ref={card} className={"rounded-lg border border-border bg-white px-[max(1.5rem,14px)] py-[max(1.25rem,12px)] " + (latest ? "" : "opacity-60")}>
-          <ol className="flex flex-col">
-            {plan.steps.map((s) => (
-              <li key={s.at + s.what} data-step className="flex items-center gap-[max(1.5rem,12px)] py-[max(0.7rem,8px)]">
-                <span className="w-[max(3rem,40px)] shrink-0 font-mono text-[max(0.8125rem,11.5px)] text-ink-3">{s.at}</span>
-                <span aria-hidden="true" className={"size-2.5 shrink-0 rounded-full " + DOT[s.tone]} />
-                <span className="min-w-0 flex-1 text-[max(1rem,13.5px)] text-ink">{s.what}</span>
-                {s.where && s.href && (
-                  <Link href={s.href} className="flex shrink-0 items-center gap-1.5 text-[max(0.875rem,12px)] text-ink-3 hover:text-ink" title={`Open ${s.where}`}>
-                    {s.where}
-                    <svg {...svg} className="size-4" data-nudge>
-                      <path d="M5 12h14M13 6l6 6-6 6" />
-                    </svg>
-                  </Link>
-                )}
-              </li>
-            ))}
-          </ol>
-          {latest && (
-            <div className="mt-[max(0.9rem,10px)] flex flex-wrap gap-[max(0.75rem,8px)]">
-              {plan.first && (
-                <Link data-plan-act href="/openings/demo" className="flex h-[max(2.75rem,36px)] items-center gap-2 rounded-full bg-ink px-[max(1.25rem,14px)] text-[max(0.9375rem,13px)] font-medium text-white hover:bg-black">
-                  Start with {plan.first}
-                  <span aria-hidden="true">→</span>
-                </Link>
-              )}
-              <button type="button" data-plan-act onClick={onChange} className="flex h-[max(2.75rem,36px)] items-center rounded-full border border-border-strong px-[max(1.25rem,14px)] text-[max(0.9375rem,13px)] font-medium text-ink hover:bg-surface-2">
-                Change something
-              </button>
-            </div>
-          )}
-          {/* Phase 1 of the day agent (19 Nov): approve it, then tick it off. */}
-          {latest && <div className="mt-[max(0.9rem,10px)]"><PlanApproval plan={plan} positions={positions} /></div>}
+        <div ref={card} className="-mt-[max(1rem,8px)]">
+          <PlanApproval plan={plan} positions={positions} latest={latest} onChange={onChange} />
         </div>
       )}
     </>
@@ -849,7 +813,7 @@ const TONE: Record<Tone, string> = {
   danger: "bg-danger-soft text-danger",
   muted: "bg-surface-2 text-ink-3",
 };
-const PILL = "shrink-0 rounded-full px-[max(0.625rem,7px)] py-0.5 text-[max(0.8125rem,11.5px)] font-medium";
+const PILL = "shrink-0 rounded-full px-[max(0.625rem,7px)] py-0.5 text-[12.5px] font-medium";
 
 /** AURA's answer about the desk, in the plan card's style: the sentence, then any
  *  numbers, skill chips, what is missing, and rows - a strategy still to accept gets
@@ -880,8 +844,8 @@ function Told({ a, live, onAccept }: { a: Answer; live: Row[]; onAccept: (r: Row
             <div data-part className="flex flex-wrap gap-x-[max(2.5rem,18px)] gap-y-2 pb-[max(0.75rem,8px)]">
               {a.stats.map(([v, l]) => (
                 <p key={l} className="flex items-baseline gap-1.5">
-                  <span className="text-[max(1.5rem,18px)] font-semibold text-ink">{v}</span>
-                  <span className="text-[max(0.875rem,12px)] text-ink-3">{l}</span>
+                  <span className="text-[22.5px] font-semibold text-ink">{v}</span>
+                  <span className="text-[13.5px] text-ink-3">{l}</span>
                 </p>
               ))}
             </div>
@@ -907,17 +871,17 @@ function Told({ a, live, onAccept }: { a: Answer; live: Row[]; onAccept: (r: Row
                 const row = (
                   <>
                     {l.n !== undefined && (
-                      <span className="flex size-[max(1.75rem,22px)] shrink-0 items-center justify-center rounded-full bg-surface-2 font-mono text-[max(0.8125rem,11px)] text-ink-2">{l.n}</span>
+                      <span className="flex size-[max(1.75rem,22px)] shrink-0 items-center justify-center rounded-full bg-surface-2 text-[12.5px] tabular-nums text-ink-2">{l.n}</span>
                     )}
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[max(1rem,13.5px)] font-medium text-ink">{l.main}</span>
-                      {l.meta && <span className="block truncate text-[max(0.8125rem,11.5px)] text-ink-3">{l.meta}</span>}
+                      <span className="block truncate text-[15.5px] font-medium text-ink">{l.main}</span>
+                      {l.meta && <span className="block truncate text-[12.5px] text-ink-3">{l.meta}</span>}
                     </span>
                     {now && now.state === "waiting" ? (
                       <button
                         type="button"
                         onClick={() => onAccept(now)}
-                        className="shrink-0 rounded-full bg-ink px-[max(1rem,11px)] py-[max(0.375rem,4px)] text-[max(0.8125rem,11.5px)] font-medium text-white hover:bg-black"
+                        className="shrink-0 rounded-full bg-ink px-[max(1rem,11px)] py-[max(0.375rem,4px)] text-[12.5px] font-medium text-white hover:bg-black"
                       >
                         Accept
                       </button>
@@ -961,7 +925,7 @@ function Say({ children }: { children: ReactNode }) {
       <span className="flex size-[max(2.5rem,30px)] shrink-0 items-center justify-center overflow-hidden rounded-full bg-black">
         <Image src="/aura-mark.png" alt="" width={56} height={56} className="size-full" />
       </span>
-      <p className="text-[max(1.125rem,14px)] font-medium text-ink">{children}</p>
+      <p className="text-[17px] font-medium leading-[1.444] tracking-[-0.006em] text-ink">{children}</p>
     </div>
   );
 }
@@ -976,7 +940,7 @@ function ThingRow({ thing: t, onFlip }: { thing: Thing; onFlip: () => void }) {
     onFlip();
   };
   const button =
-    "shrink-0 rounded-full bg-ink px-[max(1.125rem,12px)] py-[max(0.625rem,7px)] text-[max(0.875rem,12px)] font-medium text-white transition-colors hover:bg-black";
+    "shrink-0 rounded-full bg-ink px-[max(1.125rem,12px)] py-[max(0.625rem,7px)] text-[13.5px] font-medium text-white transition-colors hover:bg-black";
   return (
     <div
       ref={row}
@@ -995,14 +959,14 @@ function ThingRow({ thing: t, onFlip }: { thing: Thing; onFlip: () => void }) {
         {t.done ? <CheckIcon /> : t.icon === "doc" ? <DocIcon /> : t.icon === "target" ? <TargetIcon /> : <CheckIcon />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={"block text-[max(1rem,13px)] " + (t.done ? "text-ink-3" : "font-medium text-ink")}>
+        <span className={"block text-[15.5px] " + (t.done ? "text-ink-3" : "font-medium text-ink")}>
           {t.done ? (t.doneTitle ?? t.title) : t.title}
         </span>
-        <span className="block text-[max(0.875rem,12px)] text-ink-3">{t.sub}</span>
+        <span className="block text-[13.5px] text-ink-3">{t.sub}</span>
       </span>
       {t.done ? (
         t.doneTitle && !t.noUndo && (
-          <button type="button" onClick={flip} className="shrink-0 text-[max(0.875rem,12px)] text-ink-3 hover:text-ink">
+          <button type="button" onClick={flip} className="shrink-0 text-[13.5px] text-ink-3 hover:text-ink">
             Undo
           </button>
         )
@@ -1021,12 +985,12 @@ function ThingRow({ thing: t, onFlip }: { thing: Thing; onFlip: () => void }) {
 
 /** How far a position is along today, as a ring in its work type's colour. */
 function Ring({ value, color }: { value: number; color: string }) {
-  const r = 15;
+  const r = 16.5;
   const c = 2 * Math.PI * r;
   return (
-    <svg viewBox="0 0 36 36" className="size-[max(2.25rem,28px)] shrink-0 -rotate-90" aria-hidden="true">
-      <circle cx="18" cy="18" r={r} fill="none" stroke="var(--color-border)" strokeWidth="3" />
-      <circle cx="18" cy="18" r={r} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeDasharray={`${c * Math.max(value, 0.04)} ${c}`} />
+    <svg viewBox="0 0 36 36" className="size-[36px] shrink-0 -rotate-90" aria-hidden="true">
+      <circle cx="18" cy="18" r={r} fill="none" stroke="var(--color-surface-3)" strokeWidth="3" />
+      <circle cx="18" cy="18" r={r} fill="none" stroke={color} strokeWidth="3" strokeDasharray={`${c * Math.max(value, 0.04)} ${c}`} />
     </svg>
   );
 }
