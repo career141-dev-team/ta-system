@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { internalQuery, internalMutation } from "../_generated/server";
-import { isPlausibleReferee } from "../lib/refereeCheck";
+import { cleanRefereeName, isPlausibleReferee } from "../lib/refereeCheck";
 
 export const getRefereesByCandidate = internalQuery({
   args: { candidateId: v.string() },
@@ -40,7 +40,8 @@ export const saveExtractedReferees = internalMutation({
   handler: async (ctx, args) => {
     // Only people (convex/lib/refereeCheck, 30 Sep): the CV reading returned the
     // candidate's duty bullets as referees, and the Reference tab listed them.
-    const referees = args.referees.filter((r) => isPlausibleReferee(r));
+    // Saved without a list number or a "(Retd)" after the name (cleanRefereeName, 2 Dec 2026).
+    const referees = args.referees.map((r) => ({ ...r, name: cleanRefereeName(r.name) })).filter((r) => isPlausibleReferee(r));
     // A re-read that found nobody leaves what is on file alone. It used to
     // delete the real referees and put nothing (or sample ones) back.
     if (!referees.length) return [];

@@ -256,18 +256,26 @@ export const matches = query({
     if (!found) return { ok: true as const, status: null, matchedAt: null, results: [] };
     // Who to show (18 Nov, the new UI's Database CVs): the person's details
     // beside each score, and nobody a TA took off with "Not for this job".
-    const out = [];
-    for (const r of found.results) {
-      if (out.length >= 100) break;
+    // One person's three reads, all at once for a batch of 25 (2 Dec 2026, new AURA speed:
+    // they ran one after another, 300 waits in a row for a full list). Same rows, same order.
+    const readOne = async (r: (typeof found.results)[number]) => {
       const id = ctx.db.normalizeId("candidates", r.cvId);
-      if (!id) continue;
-      const gone = await ctx.db.query("matchExclusions").withIndex("by_opening_candidate", (q) => q.eq("openingId", o.jobId).eq("candidateId", id)).first();
-      if (gone) continue;
-      const c = await ctx.db.get(id);
-      if (!c) continue;
-      // Extraction writes the dated job history to candidateResumes, not to the candidate (the old system merges the
-      // two the same way, ta/candidates.ts withCareer). Reading only the candidate left every row without years.
-      const resume = await ctx.db.query("candidateResumes").withIndex("by_candidateId", (q) => q.eq("candidateId", id)).first();
+      if (!id) return null;
+      const [gone, c, resume] = await Promise.all([
+        ctx.db.query("matchExclusions").withIndex("by_opening_candidate", (q) => q.eq("openingId", o.jobId).eq("candidateId", id)).first(),
+        ctx.db.get(id),
+        // Extraction writes the dated job history to candidateResumes, not to the candidate (the old system merges the
+        // two the same way, ta/candidates.ts withCareer). Reading only the candidate left every row without years.
+        ctx.db.query("candidateResumes").withIndex("by_candidateId", (q) => q.eq("candidateId", id)).first(),
+      ]);
+      return gone || !c ? null : { r, c, resume };
+    };
+    const people = [];
+    for (let i = 0; i < found.results.length && people.length < 100; i += 25) {
+      for (const p of await Promise.all(found.results.slice(i, i + 25).map(readOne))) if (p && people.length < 100) people.push(p);
+    }
+    const out = [];
+    for (const { r, c, resume } of people) {
       const career = (resume?.jobHistory?.length ? resume.jobHistory : c.jobHistory) ?? [];
       const recent = recentJobs(career);
       out.push({

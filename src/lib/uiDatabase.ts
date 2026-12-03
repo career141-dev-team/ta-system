@@ -11,7 +11,7 @@ export const MAX_CHARS = 2000;
 /** People sent back per answer; the chat shows four and "see all". */
 export const ROWS = 60;
 
-export type SearchBody = { q: string; mode: "natural" | "boolean"; full: boolean; currentIds?: string[]; guide?: string };
+export type SearchBody = { q: string; mode: "natural" | "boolean"; full: boolean; currentIds?: string[]; guide?: string; chatId?: string };
 /** A project's guidelines (28 Nov 2026): what every search in that project keeps in mind. */
 export const MAX_GUIDE = 2000;
 
@@ -30,7 +30,38 @@ export function readSearchBody(body: unknown): { ok: true; body: SearchBody } | 
   if (currentIds.length) parsed.currentIds = currentIds;
   const guide = typeof b.guide === "string" ? b.guide.trim().slice(0, MAX_GUIDE) : "";
   if (guide) parsed.guide = guide;
+  if (typeof b.chatId === "string" && b.chatId.trim()) parsed.chatId = b.chatId.trim().slice(0, 80);
   return { ok: true, body: parsed };
+}
+
+/**
+ * Everyone a search found, past the first page (2 Dec 2026, owner: "it found 800 but showed 66 - show
+ * everything, most relevant on top"): the chat gets them as [id, score, unsure 1/0, why], best first,
+ * and asks for them a page at a time.
+ */
+export type MoreRow = [string, number, number, string];
+export const PAGE = 60;
+export const moreOf = (list: { id: string; fit: number; tier?: string; reason?: string }[]): MoreRow[] =>
+  list.map((c) => [c.id, c.fit, c.tier === "unconfirmed" ? 1 : 0, (c.reason ?? "").slice(0, 180)]);
+export function readPage(body: unknown): MoreRow[] | null {
+  const page = (body as { page?: unknown } | null)?.page;
+  if (!Array.isArray(page)) return null;
+  return page
+    .slice(0, PAGE)
+    .filter((r): r is unknown[] => Array.isArray(r) && typeof r[0] === "string" && r[0].length > 0 && r[0].length < 80)
+    .map((r): MoreRow => [String(r[0]), Number.isFinite(Number(r[1])) ? Math.max(1, Math.min(99, Math.round(Number(r[1])))) : 30, r[2] ? 1 : 0, String(r[3] ?? "").slice(0, 180)]);
+}
+
+/** One row per person (2 Dec 2026: the same person showed three times from three records): same name at the same company. */
+export function oneEach<T extends { name: string; company: string }>(rows: T[], seen = new Set<string>()): T[] {
+  return rows.filter((r) => {
+    const name = r.name.trim().toLowerCase();
+    if (!name || name === "unnamed candidate") return true;
+    const key = `${name}|${r.company.trim().toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export type UiCareerRole = { period: string; title: string; company: string };

@@ -563,6 +563,8 @@ export default defineSchema({
       // Straight-line km to the nearest job place, and its name (30 Nov 2026).
       distanceKm: v.optional(v.number()),
       nearPlace: v.optional(v.string()),
+      // The desk's warning on a chip-search match: offer out / rejected by this client / placed lately (2 Dec 2026).
+      deskFlag: v.optional(v.string()),
       skillsGate: v.optional(v.string()),
       skillsPenalty: v.optional(v.number()),
     }))),
@@ -885,6 +887,10 @@ export default defineSchema({
     storageId: v.optional(v.id("_storage")),
     s3Key: v.optional(v.string()), // Added for Cloudflare R2
     storageProvider: v.optional(v.string()), // 'convex' | 'r2'
+    // A Word CV as a PDF in R2, made once on its first view (2 Dec 2026, new AURA speed),
+    // and the file it was made from (s3Key or storageId) - a different file means it is old.
+    pdfKey: v.optional(v.string()),
+    pdfFrom: v.optional(v.string()),
     fileName: v.string(),
     fileSize: v.float64(),
     fileType: v.string(),
@@ -3090,6 +3096,16 @@ export default defineSchema({
     linkKey: v.optional(v.string()), url: v.optional(v.string()), name: v.optional(v.string()),
     title: v.optional(v.string()), company: v.optional(v.string()), phone: v.optional(v.string()),
     comment: v.optional(v.string()), sheet: v.number(), row: v.number(),
+    // Every tab the person is on, and every other filled cell (2 Dec). Optional: lists saved before.
+    tabs: v.optional(v.array(v.string())),
+    extra: v.optional(v.array(v.object({ tab: v.string(), k: v.string(), v: v.string() }))),
+  }).index("by_assignment", ["assignmentId"]),
+
+  /** A tab of an old list ("L1"), with what is written above its table. Its own table
+   *  so that reading the lists stays small. */
+  pastTabs: defineTable({
+    assignmentId: v.id("pastAssignments"),
+    sheet: v.number(), name: v.string(), top: v.array(v.string()),
   }).index("by_assignment", ["assignmentId"]),
 
   /** Calls made to find a contact number for somebody being headhunted. */

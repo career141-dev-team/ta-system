@@ -32,6 +32,8 @@ export type Person = {
   career?: { period: string; title: string; company: string }[];
   /** The search could not confirm everything asked for this person (something is not on file). */
   unsure?: boolean;
+  /** The desk's warning on a database match: offer out / rejected by this client / placed lately (2 Dec 2026). */
+  flag?: string;
   /** How far from the job's place, from reverse match: "6 km from Kandy" (30 Nov 2026). */
   away?: string;
   /** For the shared filters (26 Nov): gender, degree + school + certificates as one text,
@@ -335,6 +337,8 @@ export type Reply = {
   warn?: boolean;
   /** Referees named on our CVs (Referees mode, ./referees.ts). */
   referees?: import("./referees").Referee[];
+  /** Everyone else the search found, not loaded yet (live only, 2 Dec 2026). */
+  more?: import("./live").MoreRow[];
 };
 
 /** Plain-word filters. `test` is kept as text so a chip can be rebuilt later. */

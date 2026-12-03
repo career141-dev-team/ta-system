@@ -1,4 +1,5 @@
 import { internalMutation, internalQuery } from "../_generated/server";
+import { startMatch } from "../matching/startMatch";
 import { paginationOptsValidator } from "convex/server";
 import type { Id } from "../_generated/dataModel";
 import { v } from "convex/values";
@@ -678,11 +679,7 @@ export const publishJob = internalMutation({
 
     // Always generate the embedding for AI semantic search
     await ctx.scheduler.runAfter(0, internal.matching.agent2.generateJobEmbedding, { jobId });
-    if (job.reverseMatchOnPublish) {
-       await ctx.db.patch(jobId, { reverseMatchStatus: "running" });
-       await ctx.scheduler.runAfter(0, internal.matching.agent2.runReverseMatch, { jobId });
-       await scheduleReverseMatchWatchdog(ctx, jobId);
-    }
+    if (job.reverseMatchOnPublish) await startMatch(ctx, jobId);
     
     await adjustGlobalStat(ctx, "new_job");
 
@@ -975,6 +972,7 @@ export const saveReverseMatchResults = internalMutation({
         locationStatus: v.optional(v.string()),
         distanceKm: v.optional(v.number()),
         nearPlace: v.optional(v.string()),
+        deskFlag: v.optional(v.string()),
       })
     ),
     status: v.union(v.literal("done"), v.literal("error"), v.literal("running")),
@@ -1012,6 +1010,7 @@ export const saveReverseMatchResults = internalMutation({
         locationStatus: r.locationStatus,
         distanceKm: r.distanceKm,
         nearPlace: r.nearPlace,
+        deskFlag: r.deskFlag,
       })),
     };
 
@@ -1087,15 +1086,8 @@ export const triggerReverseMatch = internalMutation({
       });
     }
 
-    await ctx.db.patch(args.jobId, {
-      reverseMatchStatus: "running",
-    });
-
-    await ctx.scheduler.runAfter(0, internal.matching.agent2.runReverseMatch, {
-      jobId: args.jobId,
-      customPreferences: args.customPreferences,
-    });
-    await scheduleReverseMatchWatchdog(ctx, args.jobId);
+    // The chip search or the old engine, one run at a time (matching/startMatch, 2 Dec 2026).
+    await startMatch(ctx, args.jobId, args.customPreferences);
   },
 });
 

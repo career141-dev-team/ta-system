@@ -15,7 +15,7 @@ import { CLAIMED, POOL, fitOf, reasonOf, type Person } from "../../database/aura
 import AuraBarGlow from "@/app/AuraBarGlow";
 import Count from "@/app/Count";
 import { BackButton } from "./PipelineBoard";
-import CvPages, { warmPdf } from "./CvPages";
+import CvPages, { warmCancel, warmOnHover } from "./CvPages";
 import WorkdayBlocked from "./WorkdayBlocked";
 import TickBar from "./TickBar";
 import Toast from "./Toast";
@@ -293,7 +293,9 @@ export function CareerColumns({ career, fit, note }: { career: NonNullable<Perso
 }
 
 type DoorMatches = Answer<{
-  results: { cvId: string; overallScore: number; name: string; title: string | null; company: string | null; location: string | null; distanceKm?: number | null; nearPlace?: string | null; years: number | null; noticeDays: number | null; gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
+  /** The last run: "running", "done" or "error" (null before the first). */
+  status: string | null;
+  results: { cvId: string; overallScore: number; reason?: string; deskFlag?: string; name: string; title: string | null; company: string | null; location: string | null; distanceKm?: number | null; nearPlace?: string | null; years: number | null; noticeDays: number | null; gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
 
 /** "2020 – Now", "2016 – 2020", or one year. The CV's own dates are free text, so only the year is read. */
@@ -354,6 +356,9 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
           gender: m.gender ?? undefined, education: educationText(m) || undefined,
           quals: [m.qualification, ...(m.certifications ?? [])].filter((v): v is string => !!v), industries: m.industries, school: m.school ?? undefined, nationality: m.nationality ?? undefined, tags: [], score: Math.round(m.overallScore),
           away: m.distanceKm != null && m.nearPlace ? `${m.distanceKm} km from ${m.nearPlace}` : undefined,
+          // The match's own reason and the desk's warning (chip search, 2 Dec 2026).
+          why: m.reason?.trim() || undefined,
+          flag: m.deskFlag || undefined,
           // No history on the CV: leave it out and the row shows the current job as "Now".
           career: m.jobs?.length ? m.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
         })),
@@ -655,7 +660,15 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
         <ul aria-label="Matches" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
           {shown.length === 0 && (
             <li className="flex flex-col items-start gap-2 rounded-md bg-surface-2 p-4 text-small text-ink-2">
-              {rows.length ? "Nobody here with these filters." : search ? "Nobody left in this search." : "No matches waiting. Run matching again for new ones."}
+              {rows.length
+                ? "Nobody here with these filters."
+                : search
+                  ? "Nobody left in this search."
+                  : real?.ok && real.status === "running"
+                    ? "Matching is running - the list fills in about a minute."
+                    : real?.ok && real.status === "error"
+                      ? "The last matching run failed. Run matching again."
+                      : "No matches waiting. Run matching again for new ones."}
               {chips.length > 0 && (
                 <button type="button" onClick={() => chips.forEach((c) => c.clear())} className="font-medium text-brand hover:underline">
                   Clear the filters
@@ -666,11 +679,12 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
           {shown.map((p) => {
             const on = p.id === picked?.id;
             const career = p.career ?? [{ period: "Now", title: p.title, company: p.company }];
-            const bits = reasonOf(p).split(" · ");
-            // A search says why in its own words (first), then the same experience and notice ticks.
+            const bits = reasonOf({ ...p, why: undefined }).split(" · ");
+            // A search says why in its own words (first), then the same experience and notice ticks;
+            // a real match leads with its own reason, the sample keeps its tags.
             const fit = search
               ? [...(p.why ? [{ ok: !p.unsure, t: p.why.split(" · ")[0] }] : []), ...factTicks(p)]
-              : [...bits.slice(0, -2).map((t) => ({ ok: true, t })), { ok: true, t: `${p.years} years of experience` }, { ok: p.notice <= 1, t: bits[bits.length - 1] }].slice(0, 3);
+              : [...(p.why ? [{ ok: true, t: p.why }] : bits.slice(0, -2).map((t) => ({ ok: true, t }))), { ok: true, t: `${p.years} years of experience` }, { ok: p.notice <= 1, t: bits[bits.length - 1] }].slice(0, 3);
             return (
               <li key={p.id} className="group relative border-b border-border last:border-0">
                 <input
@@ -687,8 +701,10 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
                     setPickedId(p.id);
                     setPanel(true);
                   }}
-                  // The CV is read ahead while the pointer is on its way, so it opens at once.
-                  onPointerEnter={() => p.cv && warmPdf(p.cv)}
+                  // The CV is read ahead once the pointer rests on the row (120 ms, two at a
+                  // time - 2 Dec 2026: every row passed over used to download its whole CV).
+                  onPointerEnter={() => p.cv && warmOnHover(p.cv)}
+                  onPointerLeave={warmCancel}
                   aria-current={on ? "true" : undefined}
                   className={rowGrid(fOpen) + "w-full rounded-lg " + ROW_PAD + " pl-11 pr-[max(16.5rem,170px)] text-left transition-colors max-md:pr-[max(11rem,120px)] " + (on ? "bg-canvas" : "hover:bg-canvas/60")}
                 >
@@ -701,6 +717,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
                           <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-caption text-ink-2">{CLAIMED[p.id]}&apos;s</span>
                         )}
                       </span>
+                      {p.flag && <span className="w-fit max-w-full truncate rounded-full bg-warn-soft px-2 py-0.5 text-caption font-medium text-warn">{p.flag}</span>}
                       <span className="truncate text-small text-ink-3">
                         {p.years} years · {p.city}
                         {p.away && p.away !== `0 km from ${p.city}` ? ` · ${p.away}` : ""}
@@ -794,7 +811,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
             </div>
             <p className="flex shrink-0 items-center gap-[0.62rem] rounded-[0.93rem] bg-brand-tint px-[0.83rem] py-[0.62rem] text-[max(0.7875rem,11px)] font-medium text-ink">
               <Image src="/aura-mark.png" alt="" width={24} height={24} className="size-[1.45rem] shrink-0 rounded-full bg-black" />
-              {fitOf(picked.score)} fit. {reasonOf(picked)}.
+              {fitOf(picked.score)} fit. {reasonOf(picked)}.{picked.flag ? ` Warning: ${picked.flag}.` : ""}
             </p>
             <div ref={cv} className="min-h-0 flex-1 overflow-y-auto rounded-[0.725rem] border border-border bg-surface">
               {picked.cv ? (

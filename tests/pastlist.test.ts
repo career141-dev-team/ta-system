@@ -22,7 +22,27 @@ assert.equal(mandate.people.length, 2, "the same profile twice is one person");
 assert.deepEqual(mandate.people[0], {
   linkKey: "linkedin.com/in/nimal-perera-85519495", url: "https://www.linkedin.com/in/nimal-perera-85519495",
   name: "Nimal Perera", title: undefined, company: undefined, phone: "077 123 4567", comment: "Called · Interested", sheet: 1, row: 6,
+  tabs: ["Sheet 1"], extra: [{ tab: "Sheet 1", k: "Linkedin-1", v: "Someone Mutual" }],
 });
+assert.deepEqual(mandate.people[1].extra, [{ tab: "Sheet 1", k: "Contact No", v: "12/03/2024" }], "a cell that is not a number is still kept");
+assert.ok(mandate.tabs[0].top.includes("Client Name | Acme Lanka | Age"), "what is written above the table is kept");
+
+// L1 and L2 of one file: every column kept under its tab; one person on both stays one.
+const sets = readPastList("A - B.xlsx", [
+  { tab: "L1", text: [["NO.", "Link", "Linkedin Mutuals", "", "calls -1", "Comments"], ["1", "linkedin.com/in/a-one", "First Mutual", "Second Mutual", "03/01/2023", "No answer"]] },
+  { tab: "L2", text: [
+    ["NO.", "Link", "fb -1", "Comments"],
+    ["1", "linkedin.com/in/a-one", "sent", "Interested"],
+    ["NO.", "Comments", "Link", "email -1"], // the next set moves its columns
+    ["2", "Will call", "linkedin.com/in/b-two", "done"],
+  ] },
+]);
+assert.deepEqual(sets.people.map((p) => p.tabs), [["L1", "L2"], ["L2"]]);
+assert.deepEqual(sets.people[0].extra.map((c) => `${c.tab} ${c.k}=${c.v}`), [
+  "L1 Linkedin Mutuals=First Mutual", "L1 Linkedin Mutuals=Second Mutual", "L1 calls -1=03/01/2023", "L2 fb -1=sent",
+]);
+assert.equal(sets.people[0].comment, "No answer · Interested");
+assert.deepEqual([sets.people[1].comment, sets.people[1].extra[0].k], ["Will call", "email -1"]);
 assert.deepEqual([mandate.people[1].name, mandate.people[1].phone], ["Kamal Silva", undefined], "a hyperlink formula is a link; a date is not a phone");
 
 // A list with names and no link is kept; client and position come from the file name.

@@ -28,30 +28,75 @@ import { createSimilar } from "./vectors";
 import { agentOpenRouter } from "./openrouter";
 import { r2FromEnv, r2Get, cachePath } from "./r2";
 import { scrub } from "./read";
+import { cleanChipSettings, type ChipSettings } from "../../convex/lib/search/chipSettings";
 
 const FILE = process.env.CHIP_CARDS || "/data/cards.jsonl";
 // Each candidate's CV text for the query agent's word search, written nightly by build.ts beside the cards.
 const CVTEXT_FILE = process.env.CHIP_CVTEXT || path.join(path.dirname(FILE), "cvtext.jsonl");
 const PORT = Number(process.env.CHIP_PORT || 3311);
+// One line per Database chat search, kept beside the cards so a restart does not lose it (2 Dec 2026: the
+// owner's search that showed 4 people could not be read back - the container log starts empty on every
+// restart and the app log holds no question). The question, how it was read and what came back; no names.
+const SEARCH_LOG = process.env.CHIP_SEARCH_LOG || path.join(path.dirname(FILE), "searches.log");
+const SEARCH_LOG_MAX = 20 * 1024 * 1024;
+function searchLogLine(x: { turns: string[]; agent: string; r: any; ms: number }): string {
+  const r = x.r ?? {};
+  return JSON.stringify({
+    at: new Date().toISOString(),
+    q: String(x.turns[x.turns.length - 1] ?? "").slice(0, 600),
+    messages: x.turns.length,
+    agent: x.agent,
+    ms: Math.round(x.ms),
+    rounds: r.steps ?? null,
+    found: Array.isArray(r.candidates) ? r.candidates.length : 0,
+    total: typeof r.total === "number" ? r.total : null,
+    read: typeof r.read === "string" ? r.read.slice(0, 300) : null,
+    unfinished: !!r.unfinished,
+  });
+}
+function keepSearchLine(line: string) {
+  fs.stat(SEARCH_LOG, (_e, st) => {
+    const write = () => fs.appendFile(SEARCH_LOG, `${line}\n`, () => {});
+    if (st && st.size > SEARCH_LOG_MAX) fs.rename(SEARCH_LOG, `${SEARCH_LOG}.1`, write); else write();
+  });
+}
 const KEY = (process.env.ANTHROPIC_API_KEY || "").trim();
 const OPENROUTER_KEY = (process.env.OPENROUTER_API_KEY || "").trim();
 const PREFER_OPENROUTER = (process.env.C141_LLM_PROVIDER || "").trim().toLowerCase() === "openrouter";
 const MODEL = process.env.CHIP_MODEL || "claude-haiku-5-5";
-// Both agents on Haiku 5.5 (1 Dec 2026, owner: the API credit is $100 a month). Haiku 5.5 is $0.10/$0.50 per
-// million tokens against Sonnet 5.5's $2/$10, and keeps adaptive thinking and effort, so the query agent
-// still plans and checks its own queries. CHIP_AGENT_MODEL / CHIP_AGENT2_MODEL in /opt/chip-search/agent.env
-// (start.sh passes it) bring Sonnet back with a restart, no release.
-// Haiku is the only Claude model on the API credit (owner, 1 Dec 2026): a Sonnet or Opus name in the env is read as Haiku.
-const haikuOnly = (m: string) => (/^claude-/i.test(m) && !/haiku/i.test(m) ? "claude-haiku-5-5" : m);
-const AGENT_MODEL = haikuOnly(process.env.CHIP_AGENT_MODEL || "claude-haiku-5-5");
+// Both agents on Sonnet 5.5 again (2 Dec 2026, owner: the Database chat on Haiku was much less accurate;
+// 1 Dec it had been moved to Haiku for the $100 a month API credit). The owner switches between Sonnet and
+// Haiku day to day WITHOUT a release: CHIP_AGENT_MODEL / CHIP_AGENT2_MODEL / CHIP_AGENT2_EFFORT in
+// /opt/chip-search/agent.env (start.sh passes it), then a restart. /health says which model is running.
+// Sonnet 5.5 is $2/$10 per million tokens, Haiku 5.5 $0.10/$0.50; the $10 a day cap (CHIP_DAILY_USD) still holds.
+const AGENT_MODEL = process.env.CHIP_AGENT_MODEL || "claude-sonnet-5-5";
 // The query agent (agent2.ts, 28 Nov 2026), on for everyone since 30 Nov (start.sh):
 // "on" = every /agent call, "test" = only calls that ask for it (body.v2), anything else = the first agent.
 const AGENT2_MODE = (process.env.C141_CHIP_AGENT2 || "").trim().toLowerCase();
-const AGENT2_MODEL = haikuOnly(process.env.CHIP_AGENT2_MODEL || "claude-haiku-5-5");
-// "high" (owner, 1 Dec 2026: "I can't compromise the DB accuracy"). Live, "medium" (#173) was faster
-// (24-43 s) but read a notice-period follow-up wrongly; "high" was right every time at 46-61 s.
-// This is the only AI in the system that thinks hard; everything else runs with thinking off.
-const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "high";
+const AGENT2_MODEL = process.env.CHIP_AGENT2_MODEL || "claude-sonnet-5-5";
+// "medium" with Sonnet (owner, 2 Dec 2026), as it ran before 1 Dec. On Haiku, medium misread a
+// notice-period follow-up (1 Dec) and high took 46-61 s a search; medium on Sonnet is not yet measured.
+// CHIP_AGENT2_EFFORT in /opt/chip-search/agent.env overrides it without a release.
+const AGENT2_EFFORT = process.env.CHIP_AGENT2_EFFORT || "medium";
+// The dashboard switch (2 Dec 2026, owner: switch Sonnet/Haiku from the Convex dashboard, no server):
+// the same three names set in the Convex dashboard's environment variables win over agent.env. Read from
+// the backend's GET /chip-settings at most once a minute; a failed read keeps the last good answer,
+// a name taken out of the dashboard falls back to agent.env, then the defaults above.
+const SETTINGS_URL = process.env.C141_CHIP_SETTINGS_URL || "https://api.career141.com/http/chip-settings";
+let dash: ChipSettings = {};
+let dashAt = 0;
+function refreshSettings() {
+  if (!SETTINGS_URL || SETTINGS_URL === "off" || Date.now() - dashAt < 60_000) return;
+  dashAt = Date.now();
+  fetch(SETTINGS_URL, { signal: AbortSignal.timeout(3000) })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`settings ${r.status}`))))
+    .then((j) => { dash = cleanChipSettings(j); })
+    .catch((e) => console.warn("[chip-search] settings:", (e as Error).message));
+}
+const agentModel = () => (refreshSettings(), dash.agentModel || AGENT_MODEL);
+const agent2Model = () => (refreshSettings(), dash.agent2Model || AGENT2_MODEL);
+const agent2Effort = () => (refreshSettings(), dash.agent2Effort || AGENT2_EFFORT);
+refreshSettings();
 const DEEPSEEK_MODEL = process.env.CHIP_FALLBACK_MODEL || "deepseek/deepseek-v4-flash";
 // A day's AI spend stops at this; the search then runs on the word rules alone.
 const DAILY_USD = Number(process.env.CHIP_DAILY_USD || 10);
@@ -67,8 +112,19 @@ const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
  */
 let claudeOutUntil = 0;
 const claudeOut = () => Date.now() < claudeOutUntil;
+// An outage (overloaded, server errors, no connection; 2 Dec 2026, owner): each part asked Claude, waited for
+// it to fail, then the next part asked it again - a TA waited a minute and more before DeepSeek answered.
+// Now Claude is left alone for 3 minutes and every call goes straight to DeepSeek, then Claude is tried
+// again. A slow answer (our own time limit) is NOT an outage: a hard search can think long.
+const OUTAGE_MS = 3 * 60_000;
+const claudeDown = () => { claudeOutUntil = Math.max(claudeOutUntil, Date.now() + OUTAGE_MS); log("claude looks down, DeepSeek for 3 min"); };
 const noteClaude = (status: number, message: string) => {
   if (status === 401 || status === 403 || (status === 400 && /usage limit|credit|billing/i.test(message))) claudeOutUntil = Date.now() + 15 * 60_000;
+  else if (status >= 500) claudeDown();
+};
+/** A thrown call: no connection (fetch's TypeError) or a 5xx raised as "Error: 5xx" counts as an outage. */
+const noteClaudeError = (e: unknown) => {
+  if (e instanceof TypeError || /^Error: 5\d\d$/.test(String(e))) claudeDown();
 };
 
 let spend = { day: "", usd: 0 };
@@ -114,7 +170,7 @@ async function ask(system: string, user: string): Promise<string | null> {
         if (text) return text;
         break;
       } catch (e) {
-        if (t === 1) { log("ask failed", String(e)); break; }
+        if (t === 1) { log("ask failed", String(e)); noteClaudeError(e); break; }
         await new Promise((s) => setTimeout(s, 1500));
       }
     }
@@ -158,6 +214,7 @@ const callAgentOpenRouter = (system: string, messages: { role: string; content: 
 
 /** One tool-calling turn for the Database chat agent: Anthropic primary, automatic fallback to OpenRouter DeepSeek. */
 const callAgentModel: AgentModelCaller = async ({ system, messages, tools, finish }) => {
+  const m1 = agentModel();
   if (!KEY && !OPENROUTER_KEY) return null;
   if (spend.day === today() && spend.usd >= DAILY_USD) return null;
   if (KEY && !PREFER_OPENROUTER && !claudeOut()) {
@@ -165,16 +222,18 @@ const callAgentModel: AgentModelCaller = async ({ system, messages, tools, finis
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: AGENT_MODEL, max_tokens: 4096, system, messages, tools }),
+        body: JSON.stringify({ model: m1, max_tokens: 4096, system, messages, tools }),
         signal: AbortSignal.timeout(25_000),
       });
+      if (r.status >= 500) throw new Error(String(r.status));
       const j = (await r.json()) as AgentModelResponse & { error?: { message?: string } };
-      addSpend(j.usage, AGENT_MODEL);
+      addSpend(j.usage, m1);
       if (r.ok) return j;
       log("agent refused", r.status, j?.error?.message ?? "");
       noteClaude(r.status, j?.error?.message ?? "");
     } catch (e) {
       log("agent failed", String(e));
+      noteClaudeError(e);
     }
   }
   return callAgentOpenRouter(system, messages, tools, finish);
@@ -187,6 +246,7 @@ const callAgentModel: AgentModelCaller = async ({ system, messages, tools, finis
  * with the tools. A refusal or any failure answers null and the caller falls back.
  */
 const callAgent2Model: AgentModelCaller = async ({ system, messages, tools, finish }) => {
+  const m2 = agent2Model();
   if (!KEY && !OPENROUTER_KEY) return null;
   if (spend.day === today() && spend.usd >= DAILY_USD) return null;
   if (KEY && !PREFER_OPENROUTER && !claudeOut()) {
@@ -195,23 +255,25 @@ const callAgent2Model: AgentModelCaller = async ({ system, messages, tools, fini
         method: "POST",
         headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({
-          model: AGENT2_MODEL,
+          model: m2,
           max_tokens: 16000,
           thinking: { type: "adaptive" },
-          output_config: { effort: AGENT2_EFFORT },
+          output_config: { effort: agent2Effort() },
           system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
           messages,
           tools,
         }),
         signal: AbortSignal.timeout(45_000),
       });
+      if (r.status >= 500) throw new Error(String(r.status));
       const j = (await r.json()) as AgentModelResponse & { error?: { message?: string } };
-      addSpend(j.usage, AGENT2_MODEL);
+      addSpend(j.usage, m2);
       if (r.ok && j.stop_reason !== "refusal") return j;
       log("agent2 refused", r.status, j?.error?.message ?? j.stop_reason ?? "");
       noteClaude(r.status, j?.error?.message ?? "");
     } catch (e) {
       log("agent2 failed", String(e));
+      noteClaudeError(e);
     }
   }
   return callAgentOpenRouter(system, messages, tools, finish);
@@ -318,10 +380,10 @@ async function load(): Promise<void> {
     const scorer = search;
     const similar = createSimilar();
     agent2 = createQueryAgent(list, querier.query, built.tables, callAgent2Model, {
-      rank: async (ids, job) => {
-        const r = await scorer!([job], { inspect: false });
+      rank: async (ids, job, max = 60) => {
+        const r = await scorer!([job], { inspect: false, keepAll: true });
         const hits = (r.all as any[]).filter((h) => ids.has(h.card.id));
-        return { placed: hits.length, hits: hits.slice(0, 60).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
+        return { placed: hits.length, hits: hits.slice(0, max).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
       },
       ...(similar ? { similar } : {}),
       cvFull: async (ids) => cvFull(ids),
@@ -368,7 +430,7 @@ const send = (res: http.ServerResponse, status: number, body: unknown) => {
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
+    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: agentModel(), agent2Model: agent2Model(), agent2Effort: agent2Effort(), settingsFrom: Object.keys(dash).length ? "dashboard" : "agent.env", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
     if (req.method === "POST" && req.url === "/reload") { reload(); return send(res, 202, { ok: true }); }
     if (req.method !== "POST" || (req.url !== "/search" && req.url !== "/check" && req.url !== "/agent")) return send(res, 404, { ok: false, message: "Not found." });
     let raw = "";
@@ -388,19 +450,25 @@ const server = http.createServer(async (req, res) => {
       const limit = Number.isFinite(Number(body.limit)) && Number(body.limit) > 0 ? Math.min(200, Math.round(Number(body.limit))) : null;
       // The query agent when it is switched on; if it cannot answer, the first agent does, so the chat is never worse off.
       const v2 = !!agent2 && (AGENT2_MODE === "on" || (AGENT2_MODE === "test" && body.v2 === true));
-      const cacheKey = JSON.stringify({ turns, currentIds, wantGender, limit, g: Object.keys(genders).length, n: Object.keys(names).length, v2 });
+      // 2 Dec 2026: answers and the last search are kept per chat. A new chat with the same first message got the
+      // last chat's answer back at once, good or bad, for 15 minutes (TAs deleted and retried 3-4 times).
+      const chatId = typeof body.chatId === "string" ? body.chatId.slice(0, 80) : "";
+      const cacheKey = JSON.stringify({ chatId, turns, currentIds, wantGender, limit, g: Object.keys(genders).length, n: Object.keys(names).length, v2 });
       const cached = agentCache.get(cacheKey);
       if (cached && Date.now() - cached.at < AGENT_CACHE_MS) return send(res, 200, cached.r);
-      const before = lastSearch.get(turns.slice(0, -1).join("\n"));
+      const lastKey = chatId ? `chat:${chatId}` : key;
+      const before = lastSearch.get(chatId ? lastKey : turns.slice(0, -1).join("\n"));
+      const tSearch = Date.now();
       const r2 = v2 ? await agent2!({ turns, currentIds, genders, names, wantGender, limit, last: before && Date.now() - before.at < LAST_MS ? before.last : null }) : null;
       if (r2?.last) {
         if (lastSearch.size > 500) lastSearch.clear();
-        lastSearch.set(key, { at: Date.now(), last: r2.last });
+        lastSearch.set(lastKey, { at: Date.now(), last: r2.last });
       }
       const r = r2 ?? (await agent({ turns, currentIds, genders, names, wantGender, limit }));
       // One line per search, so a slow or unfinished one can be read afterwards (1 Dec 2026: no trace of a
       // "ran out of time" run). No words of the search, only its shape.
       if (v2) log(`agent2: ${r2 ? `${r2.steps} rounds, ${r2.ms} ms, ${r2.candidates.length} people${r2.unfinished ? ", unfinished" : ""}` : "no answer"}, ${turns.length} messages, ${claudeOut() ? "DeepSeek" : "Claude first"}`);
+      keepSearchLine(searchLogLine({ turns, agent: r2 ? "query agent" : r ? "first agent" : "none", r, ms: Date.now() - tSearch }));
       if (!r) return send(res, 502, { ok: false, message: "Agent could not answer." });
       // An unfinished answer is not kept: its reply says "ask again", which must search again.
       if (!(r as { unfinished?: boolean }).unfinished) {

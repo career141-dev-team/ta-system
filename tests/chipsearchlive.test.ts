@@ -27,6 +27,16 @@ eq("8 to 12 years of finance experience, 3+ years managing a team", 8, 12);
 eq("over 5 years experience in sales", 5, null);
 eq("accountant 3 yrs colombo", 3, null);
 eq("call center agnet colmbo bpo, freshers ok or max 2 yrs expirence", 0, 2);
+// 2 Dec 2026: "minimum 10-15" is a floor; only a named ceiling cuts.
+eq("operational profiles at Hirdaramani / Epic Group / Kenpark / FGL, WITH MINIMUM 10 - 15 YEARS OF EXPERIENCE (pREFFERABLY CURRENT gENERAL mANAGER CATEGORY)", 10, null);
+eq("at least 10 to 15 years in apparel", 10, null);
+const soft = yearsAsked("garment technologist 10-15 years");
+ok("a plain range keeps seniors (not hard)", !!soft && soft.min === 10 && soft.max === 15 && !soft.hard, JSON.stringify(soft));
+const hard = yearsAsked("Oracle DBA colombo 5+ yrs (client said not more than 8)");
+ok("a named ceiling cuts (hard)", !!hard && hard.hard === true && hard.ceiling === 8, JSON.stringify(hard));
+const above = yearsAsked("MUST: 12-15 years in credit / lending. People above 20 years experience are too senior");
+ok("a ceiling above the range is kept apart", !!above && !above.hard && above.ceiling === 20, JSON.stringify(above));
+ok("max alone is hard", yearsAsked("call center agnet colmbo bpo, freshers ok or max 2 yrs expirence")?.hard === true);
 ok("no years asked", yearsAsked("senior accountant colombo CIMA") === null);
 ok("an age is not years", yearsAsked("female, age 25-30, receptionist") === null, JSON.stringify(yearsAsked("female, age 25-30, receptionist")));
 
@@ -79,6 +89,27 @@ ok("no key: no name reading, nobody dropped", (await genderByName(["Nimali Perer
   ok("only the hospital one matches, the other is near with why",
     r.hits.map((h: any) => h.card.id).join() === "h" && r.near.map((h: any) => h.card.id).join() === "t" && /industry/.test(r.near[0].why.join()),
     JSON.stringify({ hits: r.hits.map((h: any) => h.card.id), near: r.near.map((h: any) => [h.card.id, h.why]) }));
+}
+
+// 2 Dec 2026: more senior than an asked range is kept lower, unless a ceiling is named; the agent's
+// own list is ranked whole (keepAll), nobody dropped for the title or the years.
+{
+  const { createSearch } = await import("../convex/lib/search/chipSearch");
+  const card = (id: string, title: string, years: number) => ({ id, searchable: true, title, roles: [], level: null, years, place: null, gender: null,
+    jobs: [{ title, company: "Hirdaramani Group", companyTypes: [], end: "present" }], quals: [], skills: [], languages: [], companyTypesNow: [], companyTypesEver: [], cvDate: "2026-10-01", text: title.toLowerCase(), personKey: id, titleKey: id });
+  const cards = [card("gm12", "General Manager", 12), card("gm22", "General Manager", 22), card("prod20", "Production Manager", 20), card("jr5", "General Manager", 5)];
+  const fake = async (system: string) => (/industryOnly/.test(system) ? JSON.stringify({ job: "General Manager", names: [] }) : null);
+  const search = createSearch(cards, fake);
+  const ids = (l: any[]) => l.map((h: any) => h.card.id).join();
+  console.log("seniors kept, ranked whole");
+  const soft = await search(["general manager 10-15 years"], { inspect: false });
+  ok("in range first, the senior one kept after it", ids(soft.hits).startsWith("gm12,gm22"), ids(soft.hits));
+  ok("below the floor stays out of the matches", !ids(soft.hits).includes("jr5") && ids(soft.near).includes("jr5"), `${ids(soft.hits)} | ${ids(soft.near)}`);
+  const capped = await search(["general manager 10-15 years, not more than 15"], { inspect: false });
+  ok("a named ceiling still cuts", ids(capped.hits) === "gm12", ids(capped.hits));
+  const all = await search(["general manager, minimum 10-15 years"], { inspect: false, keepAll: true });
+  ok("keepAll ranks everyone it is given", ["gm12", "gm22", "prod20", "jr5"].every((id) => ids(all.all).includes(id)), ids(all.all));
+  ok("keepAll still puts the right job first", ids(all.all).indexOf("prod20") > ids(all.all).indexOf("gm22"), ids(all.all));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -29,7 +29,7 @@ import { useSignedInPerson } from "@/lib/role";
 import { useSpeech } from "@/lib/useSpeech";
 import type { MyDay } from "@/lib/askAura";
 import { replyLines } from "./replyLines";
-import { chipsOf, jobIn, parseSavedTurns, pastChats, personOf, readLive, serializeTurns, whoIn, type LiveAnswer } from "./live";
+import { chipsOf, jobIn, parseSavedTurns, pastChats, personOf, readLive, serializeTurns, whoIn, type LiveAnswer, type MoreRow } from "./live";
 
 // D1 · Database - search by chatting with AURA (owner's design, 14 Nov 2026).
 // Left: the chats (Today / Earlier) and New search - the history IS the chats, so
@@ -55,7 +55,7 @@ type Mode = "people" | "referees";
 
 type Turn =
   | { id: string; from: "me"; text: string }
-  | ({ id: string; from: "aura"; ran?: string } & Reply);
+  | ({ id: string; from: "aura"; ran?: string; dropped?: string[] } & Reply);
 type Thread = {
   id: string;
   title: string;
@@ -77,7 +77,7 @@ type Project = { id: string; name: string; guide: string };
 // (ta-system #42, /api/ui/database): the engine and the desk rules.
 const DB_URL = `${OLD_SERVER}/api/ui/database`;
 const NO_LINE = "Could not reach the TA System. Check your connection and try again.";
-async function searchLive(body: { q: string; mode: "natural" | "boolean"; full?: boolean; currentIds?: string[]; guide?: string }): Promise<LiveAnswer | { ok: false; message: string }> {
+async function searchLive(body: { q: string; mode: "natural" | "boolean"; full?: boolean; currentIds?: string[]; guide?: string; chatId?: string } | { page: MoreRow[] }): Promise<LiveAnswer | { ok: false; message: string }> {
   const res = await fetch(DB_URL, { method: "POST", headers: { "Content-Type": "application/json", ...(await cvHeaders(DB_URL)) }, body: JSON.stringify(body) }).catch(() => null);
   const got = (await res?.json().catch(() => null)) as (LiveAnswer | { ok: false; message: string }) | null;
   return got ?? { ok: false, message: NO_LINE };
@@ -104,7 +104,7 @@ const liveNext = (people: Person[], asked = "") => {
 };
 // The line counts the people listed, never a bigger "matches" figure the list does not hold
 // (owner 28 Nov 2026: "843 match" over 45 rows confused the TAs).
-const foundLine = (a: LiveAnswer, what = "", shown = a.rows.length) =>
+const foundLine = (a: LiveAnswer, what = "", loaded = a.rows.length, shown = a.more?.length ? Math.max(a.total, loaded) : loaded) =>
   a.reply?.trim()
     ? a.reply.trim()
     : shown
@@ -140,6 +140,50 @@ function ReplyPoints({ lines }: { lines: string[] }) {
     </ul>
   );
 }
+
+// Signed in, Referees mode searches the real referees (old AURA's Referral Search, 2 Dec 2026).
+const REF_URL = `${OLD_SERVER}/api/ui/referral`;
+type LiveReferees = {
+  ok: true;
+  q: string;
+  drop: string[];
+  total: number;
+  chips: { label: string; kind: "title" | "company" }[];
+  referees: {
+    id: string;
+    name: string;
+    title?: string;
+    company?: string;
+    phone?: string;
+    email?: string;
+    relationship?: string;
+    namedBy: string[];
+    read: string;
+    cv: { id: string; name: string; title: string; company: string; city: string } | null;
+  }[];
+};
+/** The real search's answer as a chat turn, worded as the samples were. */
+const refereeTurn = (a: LiveReferees): Turn => {
+  const said = a.chips.map((c) => c.label).join(" · ") || "everyone";
+  const n = a.referees.length;
+  const more = a.total > n ? ` Showing ${n} of ${a.total} - add a title or a company to narrow it.` : "";
+  return {
+    id: nid(),
+    from: "aura",
+    ran: a.q,
+    dropped: a.drop,
+    warn: !n,
+    text: n
+      ? `${n} ${n === 1 ? "referee" : "referees"} named on our CVs - ${said}. Titles and companies are what each CV said, so check before you call.${more}`
+      : `No referee on our CVs matches ${said}. Take a filter off, or try another title or company.`,
+    chips: a.chips.map((c) => ({ label: c.label, added: false, test: `${c.kind}:${c.label.toLowerCase()}` })),
+    referees: a.referees.map((r) => ({
+      ...r,
+      industry: "",
+      cv: r.cv ? { ...r.cv, years: 0, notice: 0, tags: [], score: 0, cv: cvUrl({ candidate: r.cv.id }) } : null,
+    })),
+  };
+};
 
 /** A past chat with no saved turns: its words and a button to run it again. */
 const olderChat = (id: string, query: string): Turn[] => [
@@ -361,6 +405,8 @@ export default function DatabaseView() {
   const [mode, setMode] = useState<Mode>("people");
   const [thinking, setThinking] = useState(false);
   const [look, setLook] = useState<Look | null>(null);
+  // The chat the search is running for: only that chat shows it (2 Dec 2026: every chat looked busy).
+  const [lookChat, setLookChat] = useState("");
   const [text, setText] = useState("");
   // "See all" opens one answer's people as a page; its ticks are the same ones as on the tiles.
   const [seeAll, setSeeAll] = useState("");
@@ -437,17 +483,21 @@ export default function DatabaseView() {
       ]);
       setOpenId(id);
     }
+    setLookChat(id);
     const inProject = cur ? cur.projectId : projectId || undefined;
-    if (live && mode_ === "people") {
-      setThreads((all) => all.map((x) => (x.id === id ? { ...x, turns: [...x.turns, { id: nid(), from: "me", text: t }] } : x)));
-      void answerLive(id, t, turns, projects.find((p) => p.id === inProject)?.guide ?? "");
-      return;
-    }
-    const { chips, last } = contextOf(turns);
     // Referees mode reads the sentence into titles and companies; a pasted list of
     // names is still the people check ("do we have ...").
     const parts = t.split(/\n|,|;/).filter((x) => x.trim());
     const names = /do we have/i.test(t) || (parts.length >= 2 && parts.every((x) => /^\s*[A-Z][a-z]+(?:\s+[A-Z][a-z.]+){1,3}\s*$/.test(x)));
+    if (live && !opts.panel) {
+      setThreads((all) => all.map((x) => (x.id === id ? { ...x, turns: [...x.turns, { id: nid(), from: "me", text: t }] } : x)));
+      // Signed in, Referees mode asks the real Referral Search (2 Dec 2026: it answered from
+      // twelve made-up referees, so every search looked like Dialog). Names go to the people check.
+      if (mode_ === "referees" && !names) void answerReferees(id, t, turns);
+      else void answerLive(id, t, turns, projects.find((p) => p.id === inProject)?.guide ?? "");
+      return;
+    }
+    const { chips, last } = contextOf(turns);
     const answer = opts.panel
       ? filterReply(chips, opts.panel)
       : mode_ === "referees" && !names
@@ -483,6 +533,54 @@ export default function DatabaseView() {
       setThinking(false);
       setLook(null);
     }, LOOK_MS);
+  };
+
+  // Referees mode on the real referees: old AURA's Referral Search through /api/ui/referral.
+  // A follow-up narrows the last search (its words are sent with it, newest last); the x on a
+  // chip sends "Remove <chip>", which runs the same search without it.
+  const answerReferees = async (id: string, t: string, turns: Turn[]) => {
+    const lastRan = [...turns].reverse().find((x) => x.from === "aura" && x.ran) as Extract<Turn, { from: "aura" }> | undefined;
+    const rm = t.match(/^remove\s+(.+)$/i);
+    const fresh = /^start over$/i.test(t.trim());
+    const q = rm && lastRan?.ran ? lastRan.ran : lastRan?.ran && !fresh ? `${lastRan.ran}
+${t}` : t;
+    const drop = fresh ? [] : [...(lastRan?.dropped ?? []), ...(rm ? [rm[1].trim()] : [])];
+    setThinking(true);
+    setLook({ id: nid(), kind: "referees", real: 0 });
+    petSay("working", "Looking through referees on our CVs…");
+    const res = await fetch(REF_URL, { method: "POST", headers: { "Content-Type": "application/json", ...(await cvHeaders(REF_URL)) }, body: JSON.stringify({ q, drop }) }).catch(() => null);
+    const got = ((await res?.json().catch(() => null)) as LiveReferees | { ok: false; message: string } | null) ?? { ok: false as const, message: NO_LINE };
+    const turn: Turn = got.ok ? refereeTurn(got) : { id: nid(), from: "aura", text: got.message, warn: true };
+    setThreads((all) => all.map((x) => (x.id === id ? { ...x, turns: [...x.turns, turn] } : x)));
+    setThinking(false);
+    setLook(null);
+  };
+
+  // The next page of everyone a search found (2 Dec 2026, owner: "found 800, showed 66 - show everything").
+  // Best first, as the search ranked them; a person already on the list is not added twice.
+  const loadMore = async (chatId: string, turnId: string) => {
+    const turn = threads.find((x) => x.id === chatId)?.turns.find((x) => x.id === turnId);
+    const more = turn && turn.from === "aura" ? turn.more ?? [] : [];
+    if (!more.length || thinking) return;
+    setThinking(true);
+    const a = await searchLive({ page: more.slice(0, 60) });
+    setThinking(false);
+    if (!a.ok) return petSay("failed", a.message);
+    const key = (p: Person) => `${p.name.trim().toLowerCase()}|${p.company.trim().toLowerCase()}`;
+    setThreads((all) =>
+      all.map((x) => {
+        if (x.id !== chatId) return x;
+        const turns = x.turns.map((y) => {
+          if (y.id !== turnId || y.from !== "aura") return y;
+          const had = y.people ?? [];
+          const seen = new Set([...had.map((p) => p.id), ...had.map(key)]);
+          const added = cardsOf(a).filter((p) => !seen.has(p.id) && !seen.has(key(p)));
+          return { ...y, people: [...had, ...added], more: more.slice(60) };
+        });
+        if (live) void record({ chatId, title: x.title, query: x.q ?? x.title, count: contextOf(turns).last.length, turnsJson: serializeTurns(turns) });
+        return { ...x, turns };
+      }),
+    );
   };
 
   // One message on the real database. Searches go to old AURA's own search; adding to
@@ -523,13 +621,13 @@ export default function DatabaseView() {
       // The person open beside the chat goes first: "where is he based" is about them, and only the first 40 are sent.
       const onScreen = [...new Set([...(picked ? [picked.id] : []), ...last.map((p) => p.id)])];
       const currentIds = onScreen.length ? onScreen : undefined;
-      const a = await searchLive({ q, mode, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) });
+      const a = await searchLive({ q, mode, chatId: id, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) });
       if (!a.ok) return put({ text: a.message, warn: true, ran: keep });
       const ran = mode === "natural" ? q : undefined;
       const show = (x: LiveAnswer) => {
         const people = cardsOf(x, skip);
         put(
-          { text: foundLine(x, what, people.length), chips: chipsOf(x.chips), people, actions: liveNext(people, q), warn: !people.length && !x.reply, ran, ...(x.reply && x.read ? { searched: x.read } : {}), ...(x.trail?.length ? { trail: x.trail } : {}), ...(mode === "boolean" ? { boolean: q } : {}) },
+          { text: foundLine(x, what, people.length), chips: chipsOf(x.chips), people, actions: liveNext(people, q), warn: !people.length && !x.reply, ran, ...(x.more?.length ? { more: x.more } : {}), ...(x.reply && x.read ? { searched: x.read } : {}), ...(x.trail?.length ? { trail: x.trail } : {}), ...(mode === "boolean" ? { boolean: q } : {}) },
           { query: q, count: people.length },
         );
       };
@@ -539,7 +637,7 @@ export default function DatabaseView() {
       // and the steps (one line now, under the quick list) say so.
       setThinking(false);
       setLook((l) => l && { ...l, real: 3 });
-      const full = await searchLive({ q, mode, full: true, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) });
+      const full = await searchLive({ q, mode, full: true, chatId: id, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) });
       if (full.ok) show(full);
     };
     try {
@@ -937,6 +1035,7 @@ export default function DatabaseView() {
                     onAll={() => setSeeAll(t.id)}
                     onPick={pick}
                     onSend={send}
+                    onMore={() => void loadMore(thread.id, t.id)}
                     busy={thinking}
                     basket={basket}
                     onDownload={(f) => void downloadCvs(f)}
@@ -944,7 +1043,7 @@ export default function DatabaseView() {
                 ),
               )
             )}
-            {look && (
+            {look && (!lookChat || lookChat === openId) && (
               <div ref={orb} className="flex items-start gap-[max(0.9rem,10px)]">
                 <Orb breathing={thinking} />
                 <Looking key={look.id} look={look} compact={!thinking} />
@@ -1394,11 +1493,13 @@ function Answer({
   onAll,
   onPick,
   onSend,
+  onMore,
   busy,
   basket,
   onDownload,
 }: {
   t: Extract<Turn, { from: "aura" }>;
+  onMore: () => void;
   latest: boolean;
   ticked: string[];
   setTicked: (ids: string[]) => void;
@@ -1519,6 +1620,8 @@ function Answer({
             people={t.people}
             ticked={ticked}
             setTicked={setTicked}
+            more={t.more?.length ?? 0}
+            onMore={onMore}
             picked={picked}
             busy={busy}
             onAll={onAll}
@@ -1598,11 +1701,16 @@ function Results({
   onPick,
   onShortlist,
   onDownload,
+  more = 0,
+  onMore,
 }: {
   onDownload: (people: Person[]) => void;
   people: Person[];
   ticked: string[];
   setTicked: (ids: string[]) => void;
+  /** How many more the search found, not loaded yet, and the press that loads the next page. */
+  more?: number;
+  onMore?: () => void;
   picked?: string;
   busy: boolean;
   onAll: () => void;
@@ -1706,6 +1814,16 @@ function Results({
         )}
       </ul>
       </div>
+      {more > 0 && onMore && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onMore}
+          className="self-start rounded-full border border-border px-4 py-1.5 text-small font-medium text-ink hover:bg-surface-2 disabled:opacity-40"
+        >
+          Show {Math.min(60, more)} more · {more} not shown yet
+        </button>
+      )}
     </div>
   );
 }
@@ -2204,7 +2322,7 @@ function RefereeList({ list, onPick, basket }: { list: Referee[]; onPick: (p: Pe
         {list.map((r) => {
           const on = ticked.includes(r.id);
           // A CV we hold under the same name - maybe them (never claimed to be).
-          const cv = POOL.find((p) => p.name.toLowerCase() === r.name.toLowerCase());
+          const cv = r.cv !== undefined ? r.cv : POOL.find((p) => p.name.toLowerCase() === r.name.toLowerCase());
           return (
             <li key={r.id} className={"rounded-md border px-4 py-3 transition-colors " + (on ? "border-brand bg-brand-tint" : "border-border bg-surface")}>
               <div className="flex flex-wrap items-start gap-x-5 gap-y-2">

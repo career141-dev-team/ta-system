@@ -269,6 +269,7 @@ Pre-merge checklist:
 Repo hard rules that apply here: no `convex deploy/run/import/env set` against live; work on a `<person>/<topic>` branch and merge by PR; no secrets; real candidates are real (outbound via `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`; never set `OUTREACH_LIVE`); live changes only through `.github/workflows/deploy-production.yml`.
 
 ## History
+- 2026-12-02 `sanjeev200009/chip-match-live`: schema only - optional `deskFlag` on jobs.reverseMatchResults rows (Database matches warning). Nothing in this feature changed.
 - 2 Dec 2026 (profile-feedback-merge PR): the referee calls block is called "Profile Feedback" and comes at the end of the email, after the research line and just before the sign-off (owner: "at the end of the email, a separate table"); the attached workbook gets a "Profile Feedback" sheet with the same calls. The new UI's End of day shows today's real calls (read from `/api/ui/referees`) with Include in email and moves between groups, sent as `includeRefereeCalls` / `refereeCallResults`. Test: `tests/refereecalls.test.ts`.
 - 23 Nov 2026 (eod-draft PR): Draft my EOD for the new UI - `ui/eodDraft:notes` (Claude Haiku, aiRuns "eod", $5/day desk limit, 25 s) drafts at most 2 NOTES lines per person from their own CV for the email `ta/dailyEmails:compose` would build (first 10 people, read through `ui/eodDraftRead:people` as the signed-in person, so compose's access check applies). Lines about salary, notice or age are dropped (other columns). Saves nothing: the screen adds the lines, the TA edits them, and the existing send saves notes back as before.
 - 23 Nov 2026 (load-reduction): after a send, `sendDailyEmail`/`sendEod` call `afterBackendWrite(openingId)` -> `staleOpening(openingId)` (re-read that opening and the small tables) instead of `resetStore()`; sent emails in the workday drawer load when that section is opened (`/api/workday?sent=only`), not on every poll. Sending itself is unchanged.
@@ -304,10 +305,11 @@ Short hashes from `git log`; dates are commit dates.
 
 - 2026-11-19 - the new UI sends a Midday WITHOUT CV attachments through `convex/ui/emailSend.ts` `sendMidday`: `prepareMidday` builds the email on the server (compose + the TA's table-1 cell edits via `withEdits`, `recipients` = eodRecipients with the TA's removed/added addresses, `checkResearchSubmission` with scoopsOnly from the records, `eodEmailHtml`), `middayDraft` reuses today's open draft or creates one, then the same `begin` and `eodMail:send` as the old app. The browser never gives HTML, sender, To/Cc lists or rows. Not yet: a Midday with CVs, the EOD, saving cell edits back to the candidate.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
+- 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: a68fa265
-verified-hash: 735a5a41833b90050e42ab1a04edc90757e12efc
+verified-commit: 9faa9ffe
+verified-hash: a2c28da56db866741fcaccb18f82574a8310d2a5
 verified-date: 2026-12-02
 sources:
   src/app/openings/[id]/eod/page.tsx

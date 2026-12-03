@@ -27,7 +27,9 @@ export type LivePerson = {
   school?: string;
   nationality?: string;
 };
-export type LiveAnswer = { ok: true; total: number; rows: LivePerson[]; read: string | null; reply?: string | null; trail?: string[]; chips: string[]; refining: boolean; problem: string | null };
+export type LiveAnswer = { ok: true; total: number; rows: LivePerson[]; read: string | null; reply?: string | null; trail?: string[]; chips: string[]; refining: boolean; problem: string | null; more?: MoreRow[] };
+/** Everyone else the search found, best first, as [id, score, unsure, why] - read a page at a time (2 Dec 2026). */
+export type MoreRow = [string, number, number, string];
 
 /** What a live message asks for. */
 export type LiveAsk =
@@ -165,6 +167,11 @@ export function parseSavedTurns<T>(raw?: string | null): T[] {
 
 /** Serialize conversation turns within Convex document limits (~200 KB cap). */
 export function serializeTurns(turns: unknown[], maxBytes = 200_000): string {
+  // A search can hand over thousands still to show (2 Dec 2026); the saved chat keeps the next 1,000.
+  turns = turns.map((t) => {
+    const more = (t as { more?: unknown[] } | null)?.more;
+    return Array.isArray(more) && more.length > 1000 ? { ...(t as object), more: more.slice(0, 1000) } : t;
+  });
   const json = JSON.stringify(turns);
   if (json.length <= maxBytes) return json;
   // Keep the most recent turns if a very long chat exceeds the cap.

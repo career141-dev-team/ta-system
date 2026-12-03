@@ -4,7 +4,7 @@
  * overwritten. Plus the job file's own promises (dry runs print counts only).
  */
 import fs from "node:fs";
-import { unreachable, emailFrom, phoneFrom, readDetails, fillPatch } from "../convex/lib/cvBackfillRules";
+import { unreachable, emailFrom, phoneFrom, readDetails, fillPatch, neverFullyRead } from "../convex/lib/cvBackfillRules";
 
 let pass = 0, fail = 0;
 const ok = (l: string, c: boolean, d = "") => { if (c) { pass++; console.log(`  ok   ${l}`); } else { fail++; console.log(`  FAIL ${l} ${d}`); } };
@@ -34,6 +34,16 @@ ok("every job has a dry run", ["vectors", "details", "retry"].every((n) => new R
 ok("the scanned 'needs review' CVs are not retried here (job 3)", !/"needs_review"/.test(job));
 ok("lost files are not retried", /File URL not found/.test(job));
 ok("an email or phone another record holds is left out", /by_email/.test(job) && /by_phoneClean/.test(job));
+
+// Never fully read (2 Dec 2026): CV text on file, no job history on any CV row.
+const long = "x".repeat(300);
+ok("text but no job history = never fully read", neverFullyRead([{ rawText: long, jobHistory: [] }]) && neverFullyRead([{ rawTextKey: "cv-rawtext/a/a.txt" }]));
+ok("any CV row with jobs = read", !neverFullyRead([{ rawText: long }, { rawTextKey: "k", jobHistory: [{}] }]));
+ok("no text at all (a scan) = not this job", !neverFullyRead([{ rawText: "short" }]) && !neverFullyRead([]));
+const reread = fs.readFileSync("convex/admin/cvRereadRun.ts", "utf8") + fs.readFileSync("convex/admin/cvReread.ts", "utf8");
+ok("the re-read adds referees only to people with none", /onlyIfNone: true/.test(reread) && !/ctx\.db\.(insert|delete)\(/.test(reread));
+ok("job history is written only where none is on file", /resumes\.some\(\(x\) => \(x\.jobHistory\?\.length \?\? 0\) > 0\)\) return false/.test(reread));
+ok("the dry run stops before the model", /if \(a\.dryRun\) return;\s*\n\s*try \{\s*\n\s*const got = await callOpenRouterLLM/.test(reread));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

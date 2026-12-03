@@ -54,7 +54,11 @@ ${tables}
 
 How to work:
 - Read the whole conversation. Each message adds to or changes the ones before it; where two conflict, the newest wins. A message that names a different job or kind of person ("doctors" after a finance search) starts a new search: the earlier job, industry, gender and place no longer apply unless it says so. Words like "only female", "in Kandy", "top 10", "with an email" change the last search. The people on screen, when listed, are what "these", "them" or "#3" refer to.
-- Work out what the recruiter requires from what they mean, however they phrase it. A place, a gender, an industry, a qualification, an age, "with an email": if they asked for it, it is a condition in your query, not a preference. Place names mean Sri Lanka unless they say otherwise.
+- Work out what the recruiter requires from what they mean, however they phrase it. A place, a gender, an industry, a qualification, an age, "with an email", a named employer: if they asked for it, it is a condition in your query. Place names mean Sri Lanka unless they say otherwise.
+- Not everything said is a condition. "Preferably", "ideally", "an advantage", "nice to have", "would be good", or a wish in brackets is a preference: it orders the list (put it in the job text you rank with), it never goes in final_sql. A loose word for a kind of work ("operational profiles", "finance people", "senior people") beside named employers or a job title is a preference too, not a word the job title must hold.
+- Years: "minimum 10-15", "at least 10", "10+", "10 years and above" mean 10 or more, with no upper limit. A range with no ceiling word ("10-15 years") keeps the more senior people too: they come after the ones in range, never left out. Only a ceiling the recruiter names ("max 8", "not more than 8", "below 8", "over 20 is too senior") cuts people off.
+- An employer is written many ways. Before you filter by one, look at how the CVs write it: select distinct company from jobs where company like a short, distinctive part of the name. Match every spelling and every unit of the group the cards show (e.g. "Kenpark Bangladesh (Hirdaramani Group)" is Hirdaramani; "Fashion Garments" is FGL), and leave out look-alikes in another business (a software company that shares a word with a garment group). A named employer counts in any job, now or before, unless they say "currently" only.
+- Check your own conditions before you finish: count how many people each condition keeps on its own next to how many all the others keep. A condition that keeps under a quarter of what the others find, or that leaves fewer than 20 people, is too tight for what was meant: drop it from final_sql, use it to order the list instead, and say so in one reply line with both numbers (e.g. "- 10-15 years: 490 of 1,943; the more senior ones follow"). Never do this to a gender, a place said with "only", a "not" condition, a ceiling the recruiter named, or a qualification they said must be held.
 - Use the query tool. Count first, then fetch. Job titles are written many ways, so match titles with several LIKE patterns or the role column, and check the count looks sane.
 - A null means the fact is not on file. It is neither yes nor no. When a condition leaves people out only because the fact is missing, count them and say so in your reply.
 - Fewer than the number asked for, or fewer than 20, meet everything: say so plainly, then find the nearest others by loosening one condition at a time (a town to its district, a district to its province, a related title or industry) and hand them in near until the number is reached, each with a low fit and a reason saying what they miss. Never put them in candidates, never loosen a gender, and never loosen a place the recruiter named - a list for Colombo holds only Colombo people.
@@ -131,7 +135,7 @@ const clip = (v: unknown) => (typeof v === "string" && v.length > 300 ? `${v.sli
  *  - similar: the nearest people by meaning, from the CV vectors (vectors.ts).
  */
 export type Extras = {
-  rank?: (ids: Set<string>, job: string) => Promise<{ placed: number; hits: { id: string; score: number; why: string[] }[] }>;
+  rank?: (ids: Set<string>, job: string, max?: number) => Promise<{ placed: number; hits: { id: string; score: number; why: string[] }[] }>;
   similar?: Similar;
   /** The whole CV of a few people, read live from Cloudflare (the bridge, 1 Dec 2026). Missing people are left out. */
   cvFull?: (ids: string[]) => Promise<Map<string, string>>;
@@ -312,6 +316,7 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
           const fit = Number.isFinite(Number(r.fit)) ? Math.max(1, Math.min(99, Math.round(Number(r.fit)))) : 70;
           picked.push({ id, tier: r.confirmed === false ? "unconfirmed" : "confirmed", fit, reason: String(r.reason ?? "").trim().slice(0, 180), gender: gWord(genders[id] ?? byId.get(id)?.gender) });
         }
+        const judged = new Set(picked.map((c) => c.id));
         // 28 Nov 2026, the first live run: the agent filtered right but listed the people in its reply and
         // gave no candidates, so the screen was empty under "I found 52 accountants". When the final query
         // found people and none were handed over, the final query's own people are shown, in its order.
@@ -322,7 +327,9 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
         // (all of them, up to 60, when nobody was handed over).
         // Everyone the final query found shows, up to 60, when no number was asked (1 Dec 2026, live: 55 civil
         // engineers found, 28 shown - the list stopped at the model's own pick).
-        const fillTo = input.limit ? Math.min(ALL_MAX, Math.max(input.limit, NEAR_FILL)) : SHOWN_MAX;
+        // 2 Dec 2026 (owner): "it found 800 but showed 66 - show everything, most relevant on top". With no
+        // number asked, everyone the final query found is handed over (the chat pages through them).
+        const fillTo = input.limit ? Math.min(ALL_MAX, Math.max(input.limit, NEAR_FILL)) : allowed?.size ? Math.min(FINAL_MAX, Math.max(allowed.size, picked.length)) : SHOWN_MAX;
         if (picked.length < fillTo) {
           const add = (id: string, fit: number) => {
             if (picked.length < fillTo && byId.has(id) && !dedup.has(id) && genderOk(id)) { dedup.add(id); picked.push({ id, tier: "confirmed", fit, reason: "", gender: gWord(genders[id] ?? byId.get(id)?.gender) }); }
@@ -331,7 +338,7 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
             // A list too long to hand over as it came: the tested scoring puts the best first (52 accountants
             // in the Eastern Province came out in the query's order, an Operation Officer on top, all "70").
             if (allowed.size > 12 && extras.rank) {
-              try { const r = await extras.rank(allowed, input.turns.join(". ")); r.hits.forEach((h, i) => add(h.id, Math.max(60, 90 - i))); } catch { /* the query's own order below */ }
+              try { const r = await extras.rank(allowed, input.turns.join(". "), fillTo); r.hits.forEach((h, i) => add(h.id, Math.max(60, 90 - i))); } catch { /* the query's own order below */ }
             }
             for (const id of allowed) add(id, picked.length ? 55 : 70);
           } else if (!picked.length && reply0 && lastPeople.length) for (const x of lastPeople) add(x.id, x.fit);
@@ -359,30 +366,12 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
           dedup.add(id);
           picked.push({ id, tier: "unconfirmed", fit: Math.max(10, NEAR_FIT - picked.length), reason: "", gender: gWord(genders[id] ?? byId.get(id)?.gender) });
         }
-        // Still short of the number to show: the tested scoring over every card for what was asked gives the
-        // nearest others, at a low score and marked - never the other gender, and with a gender asked only
-        // people known to be it.
-        // Never when the search named a place (1 Dec 2026, owner: "only Colombo must give only Colombo"):
-        // the scoring there treats a place as points, so other towns would fill the list.
-        const placeAsked = /\b(town|district|province|country|country_code)\b/i.test(finalSql);
-        if (picked.length && picked.length < target && extras.rank && !placeAsked) {
-          try {
-            const r0 = await extras.rank(new Set(byId.keys()), input.turns[input.turns.length - 1] ?? "");
-            // Only people still in the table (the unreachable are not: table.ts).
-            const inTable = await query(`select id from people where id in (${r0.hits.map((h) => `'${h.id.replace(/'/g, "''")}'`).join(",") || "''"})`, r0.hits.length || 1);
-            const ok = new Set(inTable.ok ? inTable.rows.map((x) => String(x[0])) : []);
-            for (const h of r0.hits.filter((x) => ok.has(x.id))) {
-              if (picked.length >= target) break;
-              const g = gWord(genders[h.id] ?? byId.get(h.id)?.gender);
-              if (dedup.has(h.id) || (input.wantGender && g !== input.wantGender)) continue;
-              dedup.add(h.id);
-              picked.push({ id: h.id, tier: "unconfirmed", fit: Math.max(10, NEAR_FIT - picked.length), reason: "Close, but does not meet everything asked", gender: g });
-            }
-          } catch { /* the list as it is */ }
-        }
+        // 2 Dec 2026 (owner, screenshots): the list was topped up to 20 from the scoring over EVERY card, so "only 1
+        // fits" came with an army commander, an HR executive and a Barcelona merchandiser. Near people now come
+        // only from what the agent itself found and named above; a short list stays short and says so.
         const shownNames: string[] = [];
         if (picked.length) {
-          const a = await query(`select name from people where name is not null and id in (${picked.map((c) => `'${c.id.replace(/'/g, "''")}'`).join(",")})`, SHOWN_MAX);
+          const a = await query(`select name from people where name is not null and id in (${picked.slice(0, SHOWN_MAX).map((c) => `'${c.id.replace(/'/g, "''")}'`).join(",")})`, SHOWN_MAX);
           if (a.ok) for (const r of a.rows) if (String(r[0] ?? "").trim().length > 3) shownNames.push(String(r[0]).trim().toLowerCase());
         }
         const listsSomeone = (line: string) => {
@@ -393,12 +382,14 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
         replyText = replyText.split("\n").filter((line) => !listsSomeone(line)).join("\n").replace(/\s*\(id: [A-Za-z0-9_-]+\)/g, "").replace(/\n{3,}/g, "\n\n");
         // The score shown is the tested scoring's, never the model's own (live: all 99; 1 Dec 2026: a machine
         // operator at 95 in a civil engineer list, an intern at 95 as the top sales executive).
+        // Someone the scoring cannot place (no title match) scores 30, under everyone it can (2 Dec 2026: a flat 40
+        // for all of them hid which were relevant) - unless the agent read their card and handed them over itself.
         const sure = picked.filter((c) => c.tier === "confirmed");
         if (sure.length && extras.rank) {
           try {
-            const r = await extras.rank(new Set(sure.map((c) => c.id)), input.turns.join(". "));
+            const r = await extras.rank(new Set(sure.map((c) => c.id)), input.turns.join(". "), sure.length);
             const real = new Map(r.hits.map((h) => [h.id, Math.max(40, Math.min(98, Math.round(h.score / 4)))]));
-            for (const c of sure) c.fit = real.get(c.id) ?? 40;
+            for (const c of sure) c.fit = real.get(c.id) ?? (judged.has(c.id) ? 60 : 30);
           } catch { /* keep the model's order */ }
         }
         // A gender asked for (owner 30 Nov 2026: "female only" showed men): someone whose gender is not on
@@ -407,7 +398,7 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
         // Confirmed people first, and inside each group the best score first (29 Nov 2026, live: the agent handed
         // its ten in the order it read them, 75, 75, 78, 82, 68 down the screen). Equal scores keep the agent's order.
         const byFit = (list: AgentCandidate[]) => list.map((c, i) => ({ c, i })).sort((a, b) => b.c.fit - a.c.fit || a.i - b.i).map((x) => x.c);
-        const candidates = [...byFit(picked.filter((c) => c.tier === "confirmed")), ...byFit(picked.filter((c) => c.tier !== "confirmed"))].slice(0, Math.max(input.limit ?? SHOWN_MAX, NEAR_FILL));
+        const candidates = [...byFit(picked.filter((c) => c.tier === "confirmed")), ...byFit(picked.filter((c) => c.tier !== "confirmed"))].slice(0, input.limit ? Math.max(input.limit, NEAR_FILL) : FINAL_MAX);
         const reply = replyText.replace(/\s*(Let me|I will|I'll|I need more time to) (show|list|share|pull up|read|check|verify|confirm|continue|look)[^.]*\.\s*$/i, "").trim();
         return {
           ok: true,

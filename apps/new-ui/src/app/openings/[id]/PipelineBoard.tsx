@@ -9,7 +9,7 @@ import { useRole } from "@/lib/role";
 import { SHOW_TABS } from "./view";
 import PillMenu, { type MenuOption } from "./PillMenu";
 import TickList from "./TickList";
-import { warmCv, warmPdf } from "./CvPages";
+import { warmCancel, warmCv, warmOnHover, warmPdf } from "./CvPages";
 import CardMenu from "./CardMenu";
 import MoveForm from "./MoveForm";
 import AddCandidate from "./AddCandidate";
@@ -1280,11 +1280,15 @@ const CandidateCard = memo(function CandidateCard({
       onPointerDown={(e) => onPickUp(e, p, stage)}
       // A click opens the CV: on the way in, read this candidate's CV and draw its first
       // page ahead, so the opening motion never waits on it (owner, 17 Nov 2026).
-      onPointerEnter={() => p.noCv || warmCv(cvFileOf(p))}
+      // After a short rest on the card, at most two at a time (2 Dec 2026), not on every pass.
+      onPointerEnter={() => p.noCv || warmOnHover(cvFileOf(p), true)}
+      onPointerLeave={warmCancel}
       // A click anywhere on the card (name, initials, details) opens the CV
       // (owner, 12 Nov 2026); a drag does not.
       onClick={(e) => {
         if (e.currentTarget.dataset.dragged) return;
+        // Clicked before the hover wait ran out: start now, so page 1 can still be drawn ahead.
+        if (!p.noCv) warmCv(cvFileOf(p)).catch(() => {});
         onOpenCv(p);
       }}
       className="cursor-grab select-none rounded-md border border-border bg-white p-[max(1rem,12px)]"
