@@ -71,6 +71,9 @@ code.
 
 Poppins for the product. **Caveat is the "marker pen" — only for greetings, sticky
 notes and AURA hints, never for data.** JetBrains Mono for ids, times and codes.
+**Urbanist** (`font-ui`) is used on Excel Tables only, for its controls (top row, paste bar,
+tabs, filters, buttons, chips), as the designer drew that screen (3 Dec 2026); names and a
+person's details there stay in Poppins.
 
 | Class | Figma style | Size / line (px at 1920) | Weight | Example |
 |---|---|---|---|---|

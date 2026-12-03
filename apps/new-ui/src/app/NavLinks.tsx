@@ -23,7 +23,8 @@ export const LINKS: [string, string, Role[]][] = [
   ["Strategy Planner", "/strategy", ROLES.filter((r) => r !== "TA" && r !== "TA Support")],
   ["Database", "/database", ROLES],
   ["Master Sheet", "/master-sheet", ROLES],
-  ["LinkedIn Search", "/linkedin-search", ROLES],
+  // Admin only (owner, 3 Dec 2026); SearchSwitch refuses the address itself too.
+  ["LinkedIn Search", "/linkedin-search", ["Admin"]],
   ["Excel Tables", "/excel-tables", ["TA Support"]],
   ["TA Track", "/ta-track", ROLES],
 ];

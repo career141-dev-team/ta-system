@@ -27,6 +27,7 @@ export default function PillMenu({
   pillClass,
   onChange,
   mark = "now",
+  side = false,
 }: {
   options: MenuOption[];
   initial: string;
@@ -39,6 +40,9 @@ export default function PillMenu({
   onChange?: (value: string) => void;
   /** Beside the current option: "now" (a state) or a tick (a filter). */
   mark?: "now" | "tick";
+  /** The menu opens beside the pill, not under it: for pills stacked in a panel,
+   *  where a menu below would cover the next fields (owner, 3 Dec 2026). */
+  side?: boolean;
 }) {
   const [value, setValue] = useState(initial);
   // A filter that is reset or restored from outside moves the pill with it.
@@ -110,8 +114,21 @@ export default function PillMenu({
   useGSAP(
     () => {
       if (!open || !panel.current) return;
-      // On a narrow screen a menu near the right edge slides left to stay on it.
       const wrap = panel.current.parentElement!;
+      if (side) {
+        // To the right; to the left only where the window has no room. Lifted if it
+        // would run off the bottom.
+        Object.assign(wrap.style, { left: "", right: "", top: "", paddingLeft: "", paddingRight: "" });
+        const flip = wrap.getBoundingClientRect().right > document.documentElement.clientWidth - 4;
+        if (flip) Object.assign(wrap.style, { left: "auto", right: "100%", paddingLeft: "0", paddingRight: "0.75rem" });
+        let box: HTMLElement | null = wrap.parentElement;
+        while (box && !/(auto|scroll|hidden)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+        const low = wrap.getBoundingClientRect().bottom - (Math.min(box ? box.getBoundingClientRect().bottom : innerHeight, innerHeight) - 8);
+        if (low > 0) wrap.style.top = -low + "px";
+        gsap.fromTo(panel.current, { opacity: 0, x: flip ? 6 : -6 }, { opacity: 1, x: 0, duration: DUR.fast });
+        return;
+      }
+      // On a narrow screen a menu near the right edge slides left to stay on it.
       wrap.style.left = "0px";
       const over = wrap.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
       if (over > 0) wrap.style.left = -over + "px";
@@ -136,7 +153,7 @@ export default function PillMenu({
         stagger: 0.03,
       });
     },
-    { dependencies: [open], scope: root },
+    { dependencies: [open, side], scope: root },
   );
 
   return (
@@ -162,7 +179,7 @@ export default function PillMenu({
           strokeWidth="2.4"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={"size-[1em] transition-transform " + (open ? "rotate-180" : "")}
+          className={"size-[1em] transition-transform " + (side ? "-rotate-90" : open ? "rotate-180" : "")}
           aria-hidden="true"
         >
           <path d="m6 9 6 6 6-6" />
@@ -170,11 +187,11 @@ export default function PillMenu({
       </button>
 
       {shown && (
-        <div className="absolute left-0 top-full z-20 pt-2">
+        <div className={"absolute z-20 " + (side ? "left-full top-0 pl-3" : "left-0 top-full pt-2")}>
         <div
           ref={panel}
           role="menu"
-          className="w-[max(15rem,200px)] rounded-md border border-border bg-surface p-1.5 shadow-float"
+          className={(side ? "w-[190px]" : "w-[max(15rem,200px)]") + " rounded-md border border-border bg-surface p-1.5 shadow-float"}
         >
           {title && <p className="px-3 pb-1 pt-1.5 text-pill font-semibold text-ink-2">{title}</p>}
           <div data-glide className="relative max-h-72 overflow-y-auto" onMouseLeave={(e) => glide.out(glowOf(e.currentTarget))}>
@@ -196,12 +213,12 @@ export default function PillMenu({
                   setOpen(false);
                   onChange?.(o.value);
                 }}
-                className="relative flex w-full items-center gap-3 px-3 py-2 text-left"
+                className={"relative flex w-full items-center gap-3 text-left " + (side ? "px-2.5 py-1.5" : "px-3 py-2")}
               >
                 {o.dot && <Dot colour={o.dot} />}
                 <span className="min-w-0 flex-1">
-                  <span className="block text-nav font-semibold">{o.label}</span>
-                  {o.hint && <span className="block text-pill text-ink-2">{o.hint}</span>}
+                  <span className={"block font-semibold " + (side ? "text-[12px]" : "text-nav")}>{o.label}</span>
+                  {o.hint && <span className={"block text-ink-2 " + (side ? "text-[11px]" : "text-pill")}>{o.hint}</span>}
                 </span>
                 {o.value === value &&
                   (mark === "now" ? (

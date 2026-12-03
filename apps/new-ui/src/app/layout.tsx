@@ -5,6 +5,10 @@ import "@fontsource/poppins/300.css";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
 import "@fontsource/poppins/600.css";
+// Urbanist: the controls on Excel Tables, as the designer drew them (3 Dec 2026).
+import "@fontsource/urbanist/400.css";
+import "@fontsource/urbanist/500.css";
+import "@fontsource/urbanist/600.css";
 // The guidelines' other two faces (DESIGN.md): Caveat, the "marker pen" for
 // greetings, sticky notes and AURA hints only; JetBrains Mono for ids and times.
 import "@fontsource/caveat/400.css";

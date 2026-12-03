@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
 
 export type Icon = "task" | "chat" | "person" | "bell";
 /** `href` null = nothing to open (a system problem an admin only needs to read): pressing it just marks it read. */
-export type Alert = { id: string; icon: Icon; title: string; body: string; href: string | null; needs: boolean; unread: boolean; /** A new Scoop: Today shows its red dot. */ scoop?: boolean };
+export type Alert = { id: string; icon: Icon; title: string; body: string; href: string | null; needs: boolean; unread: boolean; /** A new Scoop: Today shows its red dot. */ scoop?: boolean; /** Someone else's: the admin's bell only. */ team?: boolean };
 
 // Signed in, nothing shows until the person's own arrive (1 Dec 2026: everyone saw the
 // same four sample alerts while theirs loaded, or when the read failed).
@@ -17,6 +17,8 @@ const SAMPLE: Alert[] = [
   { id: "a2", icon: "chat", title: "Director replied on the SAP set", body: "2 shortlisted — book interviews", href: "/openings/demo", needs: true, unread: true },
   { id: "a3", icon: "person", title: "You were added to HR Business Partner", body: "Dialog Axiata · by Rashmi", href: "/openings/demo", needs: false, unread: false },
   { id: "a4", icon: "bell", title: "Kasun Perera replied on WhatsApp", body: "Salary and notice read by AI", href: "/openings/demo", needs: false, unread: false },
+  { id: "t1", icon: "task", title: "End-of-day email not sent", body: "Dilini Ranasinghe · Senior Accountant", href: "/openings/demo", needs: false, unread: false, team: true },
+  { id: "t2", icon: "chat", title: "Nimal Silva replied on WhatsApp", body: "Chathura Sampath · Brand Manager", href: "/openings/demo", needs: false, unread: false, team: true },
 ];
 let alerts: Alert[] = SIGNED_IN ? [] : SAMPLE;
 

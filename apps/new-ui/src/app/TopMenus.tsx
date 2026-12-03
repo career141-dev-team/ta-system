@@ -115,7 +115,9 @@ const SHOWN = 5;
 export function Bell() {
   const [open, setOpen] = useState<Place | null>(null);
   const [more, setMore] = useState<Record<string, boolean>>({});
-  const alerts = useAlerts();
+  // Others' alerts are the admin's alone; signed in, the backend sends them to nobody else.
+  const admin = useRole() === "Admin";
+  const alerts = useAlerts().filter((a) => admin || !a.team);
   const unread = alerts.filter((a) => a.unread).length;
   const close = () => setOpen(null);
 
@@ -168,8 +170,9 @@ export function Bell() {
   // A problem asks for someone to look at it, so it sits under "Needs you" too.
   const asks = (a: Alert) => a.needs || splitProblem(a.title).problem;
   const groups: [string, Group[]][] = [
-    ["Needs you", groupAlerts(alerts.filter(asks))],
-    ["Updates", groupAlerts(alerts.filter((a) => !asks(a)))],
+    ["Needs you", groupAlerts(alerts.filter((a) => !a.team && asks(a)))],
+    ["Updates", groupAlerts(alerts.filter((a) => !a.team && !asks(a)))],
+    ["Everyone else", groupAlerts(alerts.filter((a) => a.team))],
   ];
 
   return (
