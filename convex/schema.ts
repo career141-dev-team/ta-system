@@ -3116,6 +3116,11 @@ export default defineSchema({
     profileId: v.id("pastProfiles"), userId: v.id("users"), openingId: v.id("jobs"),
   }).index("by_profile", ["profileId"]).index("by_user", ["userId"]),
 
+  /** Ideas for a kind of position, written by the desk for whoever works it next (Idea Hub, 3 Dec). */
+  pastIdeas: defineTable({
+    userId: v.id("users"), position: v.string(), text: v.string(), helped: v.array(v.id("users")),
+  }),
+
   /** A tab of an old list ("L1"), with what is written above its table. Its own table
    *  so that reading the lists stays small. */
   pastTabs: defineTable({

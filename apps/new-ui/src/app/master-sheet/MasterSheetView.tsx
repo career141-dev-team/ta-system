@@ -3,131 +3,252 @@
 import { useEffect, useRef, useState } from "react";
 import AuraBarGlow from "../AuraBarGlow";
 import MicButton from "../MicButton";
-import { useSwap, useTabGlide } from "@/lib/gsap";
-import { Answer, Examples, Insights, ListRow, Tiles } from "./Answers";
+import { useSwap } from "@/lib/gsap";
+import { Answer, Examples, Insights, Tiles } from "./Answers";
 import ListView from "./ListView";
-import { readAsk, type Ask } from "./ask";
-import { Orb, pill, rows, RowsSkeleton } from "./bits";
-import { useMyOpenings, useOverview, useShelf, type Shelf } from "./data";
+import { readAsk } from "./ask";
+import { Orb, RowsSkeleton } from "./bits";
+import { useChats, useMyOpenings, useOverview, useShelf, type Chat } from "./data";
 import type { MyOpening, PastList } from "./types";
 
-// Master Sheet (3 Dec 2026, owner): the desk's data warehouse, worked by talking to it.
-// One tab with three places - Chat, Saved, Insights. The AURA light sits behind the
-// typing bar only, as on Database. Links and phone numbers stay in the backend.
+// Master Sheet (3 Dec 2026, owner): the desk's data warehouse, worked by talking to it -
+// laid out like the Database chat ("we already follow one UI"): the chats on the left with
+// New search, the saved lists and Insights in the same column, the talk on the right with
+// the typing bar. Links and phone numbers stay in the backend until a person is taken.
 
-const TABS = ["Chat", "Saved", "Insights"] as const;
-type Tab = (typeof TABS)[number];
-type Turn = { id: number; text: string; ask: Ask };
+type Place = { kind: "chat" } | { kind: "insights" } | { kind: "list"; list: PastList };
 
-// One column for the switch, everything shown and the typing bar, so their edges line up.
-// Scroll bars are hidden: a visible one pushed the talk out of line with the rest.
-const SIDE = "px-[max(1.5rem,12px)]";
-const COL = "mx-auto w-full max-w-[56rem]";
-const SCROLL = "min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] " + SIDE;
-// Saved and Insights start a little way under the switch, not against it.
-const UNDER = "pt-7 pb-3 short:pt-5";
-// Insights is a dashboard like TA Track: the whole board, and no typing bar over it.
-const BOARD = "min-h-0 flex-1 overflow-y-auto px-[max(1.25rem,10px)]";
+const titleOf = (text: string) => (text.length > 40 ? text.slice(0, 40).trimEnd() + "…" : text);
+const dayStart = () => new Date().setHours(0, 0, 0, 0);
+/** Times for new chats and turns, read only when something is said (never while drawing). */
+const stamp = () => Date.now();
 
 export default function MasterSheetView() {
-  const [tab, setTab] = useState<Tab>("Chat");
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [list, setList] = useState<PastList>();
-  // The opening I am working on today: its title is asked, and people are taken for it.
-  const [working, setWorking] = useState<MyOpening>();
+  const { chats, put, load, drop } = useChats();
+  const [openId, setOpenId] = useState("");
+  const [place, setPlace] = useState<Place>({ kind: "chat" });
+  const [showSide, setShowSide] = useState(false);
   const shelf = useShelf();
-  const count = useRef(0);
-  const row = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLDivElement>(null);
   const talk = useRef<HTMLDivElement>(null);
-  useTabGlide(row, tab);
-  useSwap(body, list?.id ?? tab);
+  const main = useRef<HTMLDivElement>(null);
+  useSwap(main, place.kind === "list" ? place.list.id : place.kind + openId);
 
-  const say = (text: string) => {
-    if (!text.trim()) return;
+  const chat = chats.find((c) => c.id === openId);
+  const change = (id: string, fn: (c: Chat) => Chat) => {
+    const c = chats.find((x) => x.id === id);
+    if (c) put(fn(c));
+  };
+
+  const say = (raw: string, working?: MyOpening) => {
+    const text = raw.trim();
+    if (!text) return;
     const ask = readAsk(text);
-    setList(undefined);
-    if (ask.kind === "saved") return setTab("Saved");
-    if (ask.kind === "insights") return setTab("Insights");
-    setTab("Chat");
-    const turn = { id: ++count.current, text: text.trim(), ask };
-    setTurns((all) => [...all.slice(-11), turn]);
+    if (ask.kind === "insights") return setPlace({ kind: "insights" });
+    if (ask.kind === "saved") return setShowSide(true);
+    setPlace({ kind: "chat" });
+    const now = stamp();
+    const turn = { id: now, text };
+    if (chat) return change(chat.id, (c) => ({ ...c, at: now, working: working ?? c.working, turns: [...c.turns.slice(-11), turn] }));
+    const id = `m_${now}`;
+    put({ id, title: titleOf(working ? `${working.title} · ${working.client}` : text), at: now, turns: [turn], working });
+    setOpenId(id);
+  };
+  const newSearch = () => {
+    setOpenId("");
+    setPlace({ kind: "chat" });
+    setShowSide(false);
   };
 
   // A new question goes to the top of the talk, so its answer is read from the start.
-  const newest = turns.at(-1)?.id;
+  const newest = chat?.turns.at(-1)?.id;
   useEffect(() => {
     const box = talk.current;
     const el = box?.querySelector<HTMLElement>("[data-turn]:last-of-type");
-    if (box && el) box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 16, behavior: "smooth" });
+    if (box && el) box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 24, behavior: "smooth" });
   }, [newest]);
 
-  const inChat = !list && tab === "Chat";
+  const today = dayStart();
+  const groups = [
+    ["Today", chats.filter((c) => c.at >= today)],
+    ["Earlier", chats.filter((c) => c.at < today)],
+  ] as const;
+  const saved = shelf.shelf?.ok ? shelf.shelf.saved.filter((s) => s.list) : [];
+
   return (
-    <div className="relative isolate flex min-h-0 w-full flex-1 flex-col overflow-clip">
-      <div className={SIDE + " pt-[max(2.75rem,26px)] max-md:pt-14"}>
-        {/* The switch sits clearly under the board's own tab, in the middle. */}
-        <div className={COL + " grid grid-cols-[1fr_auto_1fr] items-center gap-2"}>
-          <p role="alert" className="min-w-0 truncate text-caption text-warn">{shelf.said}</p>
-          <div ref={row} role="tablist" aria-label="Master Sheet" className="relative flex rounded-full bg-surface-2 p-1">
-            <span data-tab-glide aria-hidden="true" className="pointer-events-none absolute left-0 top-0 rounded-full bg-surface opacity-0 shadow-card" />
-            {TABS.map((t) => (
-              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setList(undefined); }} className={"relative rounded-full px-4 py-1.5 text-small max-md:px-3 " + (tab === t ? "font-medium text-ink" : "text-ink-2")}>
-                {t}
-                {t === "Saved" && shelf.shelf?.ok && shelf.shelf.saved.length > 0 && <span className="pl-1.5 text-caption text-brand">{shelf.shelf.saved.length}</span>}
-              </button>
-            ))}
-          </div>
-          {inChat && turns.length > 0 ? (
-            <button type="button" onClick={() => setTurns([])} className={pill + " justify-self-end"}>
-              + New<span className="max-md:hidden"> chat</span>
-            </button>
+    <div className="relative flex min-h-0 w-full flex-1 max-md:flex-col">
+      {/* The left column, as on Database: New search, Insights, saved lists, the chats. */}
+      <aside className="flex w-[23.4%] min-w-[max(15rem,200px)] shrink-0 flex-col gap-[max(0.6rem,6px)] border-r border-border px-[max(1.75rem,14px)] pb-6 pt-[max(2.25rem,20px)] max-md:w-auto max-md:border-b max-md:border-r-0 max-md:pb-3 max-md:pt-4">
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={newSearch} className="flex h-[max(3.1rem,40px)] min-w-0 items-center gap-2 whitespace-nowrap rounded-full bg-brand px-[max(1rem,12px)] text-body font-medium text-white hover:bg-brand-strong">
+            <PlusIcon />
+            New search
+          </button>
+          <button type="button" onClick={() => setShowSide((v) => !v)} aria-expanded={showSide} className="ml-auto text-small text-brand md:hidden">
+            {showSide ? "Hide" : "Chats"}
+          </button>
+        </div>
+        <nav aria-label="Master Sheet" className={"mt-[max(1.2rem,10px)] flex min-h-0 flex-col gap-1 overflow-y-auto [scrollbar-width:none] " + (showSide ? "" : "max-md:hidden")}>
+          <SideItem on={place.kind === "insights"} onClick={() => { setPlace({ kind: "insights" }); setShowSide(false); }} icon={<ChartIcon />}>
+            Insights
+          </SideItem>
+
+          <Heading>Saved lists</Heading>
+          {!shelf.shelf ? (
+            <span className="shimmer mx-[max(0.9rem,10px)] h-4 rounded-sm" />
+          ) : saved.length ? (
+            saved.map((s) => (
+              <SideItem
+                key={s.id}
+                on={place.kind === "list" && place.list.id === s.list!.id}
+                onClick={() => { setPlace({ kind: "list", list: s.list! }); setShowSide(false); }}
+                onRemove={() => void shelf.toggle({ label: s.label, listId: s.list!.id, ask: s.ask })}
+                sub={[s.list!.client, s.list!.year].filter(Boolean).join(" · ")}
+              >
+                {s.list!.position}
+              </SideItem>
+            ))
           ) : (
-            <span />
+            <p className="px-[max(0.9rem,10px)] text-small text-ink-3">Open a list and press ☆ Save.</p>
           )}
-        </div>
-      </div>
+          {shelf.said && <p role="alert" className="px-[max(0.9rem,10px)] text-caption text-warn">{shelf.said}</p>}
 
-      <div ref={body} className="relative flex min-h-0 flex-1 flex-col pt-1">
-        {list && (
-          <div className={SIDE + " flex min-h-0 flex-1 flex-col pt-4"}>
-            <div className="mx-auto flex min-h-0 w-full max-w-[max(78rem,1100px)] flex-1 flex-col">
-              <ListView key={list.id} list={list} shelf={shelf} working={working} onWorking={setWorking} onBack={() => setList(undefined)} />
+          {!chats.length && <p className="mt-3 px-[max(0.9rem,10px)] text-small text-ink-3">No searches yet.</p>}
+          {groups.filter(([, list]) => list.length).map(([name, list]) => (
+            <div key={name} className="flex flex-col gap-1">
+              <Heading>{name}</Heading>
+              {list.map((c) => (
+                <ChatItem
+                  key={c.id}
+                  title={c.title}
+                  on={place.kind === "chat" && c.id === openId}
+                  onOpen={() => { setOpenId(c.id); void load(c.id); setPlace({ kind: "chat" }); setShowSide(false); }}
+                  onRename={(t) => change(c.id, (x) => ({ ...x, title: t }))}
+                  onDelete={() => { drop(c.id); if (c.id === openId) setOpenId(""); }}
+                />
+              ))}
             </div>
-          </div>
-        )}
-        {!list && tab === "Insights" && <div className={BOARD + " " + UNDER}><Insights onAsk={say} /></div>}
-        {!list && tab === "Saved" && <div className={SCROLL + " " + UNDER}><div className={COL}><SavedShelf shelf={shelf} onOpen={setList} /></div></div>}
-        {/* The talk stays mounted while a list or another tab is open, so its pages and filters are kept. */}
-        {inChat && turns.length > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1 z-10 h-4 bg-linear-to-b from-surface to-transparent" />}
-        <div ref={talk} className={SCROLL + " pb-3 pt-4 short:pt-2 " + (inChat ? "" : "hidden")}>
-          <div className={COL + " h-full"}>
-            {turns.length === 0 ? (
-              <Welcome onAsk={say} onPick={(o) => { setWorking(o); say(o.title); }} />
-            ) : (
-              <ol className="flex flex-col gap-5 pb-1">
-                {turns.map((t) => (
-                  <li key={t.id} data-turn className="flex flex-col gap-3">
-                    <p className="max-w-[80%] self-end break-words rounded-lg rounded-br-xs bg-surface-2 px-[max(1.25rem,14px)] py-[max(0.75rem,9px)] text-body text-ink">{t.text}</p>
-                    <Answer ask={t.ask} onOpen={setList} onAsk={say} />
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
-        </div>
-      </div>
+          ))}
+        </nav>
+      </aside>
 
-      {!list && tab === "Chat" && working && (
-        <div className={SIDE}>
-          <p className={COL + " flex items-center gap-2 pb-2 text-small text-ink-2"}>
-            Working on <span className="truncate font-medium text-ink">{working.title}</span>
-            <span className="truncate text-ink-3">{working.client}</span>
-            <button type="button" onClick={() => setWorking(undefined)} aria-label="Stop working on this opening" className="rounded-full px-2 text-ink-3 hover:bg-surface-2 hover:text-ink">✕</button>
-          </p>
-        </div>
+      {/* The right side: the talk, an open list, or Insights. */}
+      <section ref={main} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {place.kind === "list" ? (
+          <div className="flex min-h-0 flex-1 flex-col px-[max(1.5rem,12px)] pt-[max(2.25rem,20px)]">
+            <ListView key={place.list.id} list={place.list} shelf={shelf} working={chat?.working} onWorking={(o) => chat && change(chat.id, (c) => ({ ...c, working: o }))} onBack={() => setPlace({ kind: "chat" })} />
+          </div>
+        ) : place.kind === "insights" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-[max(1.5rem,12px)] pb-6 pt-[max(2.25rem,20px)]">
+            <Insights onAsk={(t) => say(t)} />
+          </div>
+        ) : (
+          <>
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[max(3rem,24px)] bg-linear-to-b from-surface to-transparent" />
+            <div ref={talk} className="min-h-0 flex-1 overflow-y-auto px-[max(1.5rem,12px)] pb-6 pt-[max(2.25rem,20px)] [scrollbar-width:none]">
+              <div className="mx-auto flex h-full w-full max-w-[max(70rem,900px)] flex-col gap-[max(2.1rem,18px)]">
+                {chat && !chat.loaded && !chat.turns.length ? (
+                  <RowsSkeleton />
+                ) : !chat ? (
+                  <Welcome onAsk={(t) => say(t)} onPick={(o) => say(o.title, o)} />
+                ) : (
+                  chat.turns.map((t) => (
+                    <div key={t.id} data-turn className="flex flex-col gap-3">
+                      <p className="max-w-[80%] self-end break-words rounded-lg rounded-br-xs bg-surface-2 px-[max(1.25rem,14px)] py-[max(0.75rem,9px)] text-body text-ink">{t.text}</p>
+                      <Answer ask={readAsk(t.text)} working={chat.working} onOpen={(list) => setPlace({ kind: "list", list })} onAsk={(x) => say(x)} />
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+            {chat?.working && (
+              <p className="mx-auto flex w-full max-w-[56rem] items-center gap-2 px-[max(1.5rem,12px)] pb-2 text-small text-ink-2">
+                Working on <span className="truncate font-medium text-ink">{chat.working.title}</span>
+                <span className="truncate text-ink-3">{chat.working.client}</span>
+                <button type="button" onClick={() => change(chat.id, (c) => ({ ...c, working: undefined }))} aria-label="Stop working on this opening" className="rounded-full px-2 text-ink-3 hover:bg-surface-2 hover:text-ink">✕</button>
+              </p>
+            )}
+            <Composer onSend={(t) => say(t)} />
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Heading({ children }: { children: string }) {
+  return <p className="mb-1 mt-4 px-[max(0.9rem,10px)] text-[max(0.8125rem,11.5px)] font-medium uppercase tracking-wide text-ink-3">{children}</p>;
+}
+
+/** A row in the left column (Insights, a saved list), in the chats' own look. */
+function SideItem({ on, onClick, onRemove, icon, sub, children }: { on: boolean; onClick: () => void; onRemove?: () => void; icon?: React.ReactNode; sub?: string; children: string }) {
+  return (
+    <div className={"group flex items-center rounded-md transition-colors " + (on ? "bg-surface-2" : "hover:bg-surface-2/60")}>
+      <button type="button" onClick={onClick} aria-current={on ? "true" : undefined} title={children} className={"flex min-w-0 flex-1 items-center gap-2 px-[max(0.9rem,10px)] py-[max(0.6rem,7px)] text-left " + (on ? "text-ink" : "text-ink-2 group-hover:text-ink")}>
+        {icon}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body">{children}</span>
+          {sub && <span className="block truncate text-caption text-ink-3">{sub}</span>}
+        </span>
+      </button>
+      {onRemove && (
+        <button type="button" onClick={onRemove} aria-label={`Remove ${children} from saved`} title="Remove from saved" className="mr-1.5 shrink-0 rounded-full p-1.5 text-ink-3 opacity-0 hover:bg-surface hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 max-md:opacity-100">
+          <XIcon />
+        </button>
       )}
-      {!list && tab !== "Insights" && <Composer onSend={say} />}
+    </div>
+  );
+}
+
+/** One chat: a click opens it; double-click or the pencil renames it (Enter keeps,
+ *  Escape undoes); delete asks for a second press. As on Database. */
+function ChatItem({ title, on, onOpen, onRename, onDelete }: { title: string; on: boolean; onOpen: () => void; onRename: (t: string) => void; onDelete: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [sure, setSure] = useState(false);
+  const [draft, setDraft] = useState(title);
+  const keep = () => {
+    setEditing(false);
+    const t = draft.trim();
+    if (t && t !== title) onRename(t.slice(0, 80));
+  };
+  if (editing)
+    return (
+      <input
+        autoFocus
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={keep}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") keep();
+          if (e.key === "Escape") setEditing(false);
+        }}
+        maxLength={80}
+        aria-label="Chat name"
+        className="rounded-md bg-surface px-[max(0.9rem,10px)] py-[max(0.7rem,8px)] text-body text-ink outline-none ring-2 ring-brand/30"
+      />
+    );
+  const rename = () => {
+    setDraft(title);
+    setEditing(true);
+  };
+  return (
+    <div className={"group flex items-center rounded-md transition-colors " + (on ? "bg-surface-2" : "hover:bg-surface-2/60")}>
+      <button type="button" onClick={onOpen} onDoubleClick={rename} aria-current={on ? "true" : undefined} title={title} className={"min-w-0 flex-1 truncate px-[max(0.9rem,10px)] py-[max(0.7rem,8px)] text-left text-body " + (on ? "text-ink" : "text-ink-2 group-hover:text-ink")}>
+        {title}
+      </button>
+      <button type="button" onClick={rename} aria-label={`Rename "${title}"`} title="Rename" className="mr-1 shrink-0 rounded-full p-1.5 text-ink-3 opacity-0 hover:bg-surface hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 max-md:opacity-100">
+        <PencilIcon />
+      </button>
+      <button
+        type="button"
+        onClick={() => (sure ? onDelete() : setSure(true))}
+        onBlur={() => setSure(false)}
+        aria-label={sure ? `Press again to delete "${title}"` : `Delete "${title}"`}
+        title={sure ? "Press again to delete" : "Delete this chat"}
+        className={"mr-1.5 flex shrink-0 items-center rounded-full p-1.5 text-caption hover:bg-surface focus-visible:opacity-100 max-md:opacity-100 " + (sure ? "font-medium text-danger opacity-100" : "text-ink-3 opacity-0 hover:text-ink group-hover:opacity-100")}
+      >
+        {sure ? "Delete?" : <XIcon />}
+      </button>
     </div>
   );
 }
@@ -135,11 +256,11 @@ export default function MasterSheetView() {
 function Composer({ onSend }: { onSend: (text: string) => void }) {
   const [value, setValue] = useState("");
   return (
-    <div className={"relative isolate pb-[max(2.4rem,14px)] " + SIDE}>
+    <div className="relative isolate px-[max(1.5rem,12px)] pb-[max(2.4rem,14px)]">
       <AuraBarGlow className="bottom-[max(1.2rem,8px)]" />
       <form
         onSubmit={(e) => { e.preventDefault(); onSend(value); setValue(""); }}
-        className={COL + " flex items-center gap-2 rounded-xl bg-surface p-2.5 shadow-float ring-1 ring-border/60 focus-within:ring-2 focus-within:ring-brand/30"}
+        className="mx-auto flex w-full max-w-[56rem] items-center gap-2 rounded-xl bg-surface p-2.5 shadow-float ring-1 ring-border/60 focus-within:ring-2 focus-within:ring-brand/30"
       >
         <input
           value={value}
@@ -177,28 +298,32 @@ function Welcome({ onAsk, onPick }: { onAsk: (text: string) => void; onPick: (o:
           ))}
         </p>
       ) : null}
-      <span className="flex items-center gap-2 text-caption text-ink-3">or try <Examples onAsk={onAsk} /></span>
+      <span className="flex flex-wrap items-center justify-center gap-2 text-caption text-ink-3">or try <Examples onAsk={onAsk} /></span>
       <div className="w-full pt-3">
-        {!got ? <span role="status" aria-label="Counting" className="shimmer block h-16 w-full rounded-lg" /> : got.ok ? <Tiles got={got} /> : <p className="text-small text-warn">{got.message}</p>}
+        {!got ? <RowsSkeleton /> : got.ok ? <Tiles got={got} /> : <p className="text-small text-warn">{got.message}</p>}
       </div>
     </div>
   );
 }
 
-function SavedShelf({ shelf, onOpen }: { shelf: Shelf; onOpen: (l: PastList) => void }) {
-  const got = shelf.shelf;
-  if (!got) return <RowsSkeleton />;
-  if (!got.ok) return <p role="alert" className="text-small text-warn">{got.message}</p>;
-  const kept = got.saved.filter((s) => s.list);
-  if (!kept.length) return <p className="pt-6 text-center text-small text-ink-3">Nothing saved yet. Open a list and press ☆ Save.</p>;
-  return (
-    <ul className={rows}>
-      {kept.map((s) => (
-        <li key={s.id} className="flex items-center pr-2">
-          <span className="min-w-0 flex-1"><ListRow list={s.list!} onOpen={onOpen} /></span>
-          <button type="button" aria-label={`Remove ${s.label}`} onClick={() => void shelf.toggle({ label: s.label, listId: s.list!.id, ask: s.ask })} className="rounded-full px-2.5 py-1 text-small text-ink-3 hover:bg-surface-2 hover:text-ink">✕</button>
-        </li>
-      ))}
-    </ul>
-  );
-}
+const ico = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+const PlusIcon = () => (
+  <svg {...ico} className="size-[max(1.25rem,16px)]">
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+);
+const XIcon = () => (
+  <svg {...ico} className="size-[max(1rem,14px)]">
+    <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+);
+const PencilIcon = () => (
+  <svg {...ico} className="size-[max(1rem,14px)]">
+    <path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4" />
+  </svg>
+);
+const ChartIcon = () => (
+  <svg {...ico} className="size-[max(1.15rem,15px)] shrink-0">
+    <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+  </svg>
+);

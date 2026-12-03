@@ -81,6 +81,11 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/masterSheet:unsave",
   // Take an old prospect for my opening: the only way their link and phone leave (3 Dec).
   "ui/masterSheet:use",
+  // People hunted for a position, and the Idea Hub (3 Dec).
+  "ui/masterSheet:hunted",
+  "ui/masterSheet:ideas",
+  "ui/masterSheet:addIdea",
+  "ui/masterSheet:helped",
   "ui/followUp:chat",
   "ui/followUp:act",
   // The opening page rings (21 Nov, R5): the old Overview targets, read only.

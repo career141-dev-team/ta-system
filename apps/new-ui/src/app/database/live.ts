@@ -143,6 +143,8 @@ export function pastChats<T extends { id: string; query: string; at: number; cha
   const out: T[] = [];
   const seenChat = new Set<string>();
   for (const r of rows) {
+    // Master Sheet chats share the table (3 Dec 2026, "m_" ids); they are not Database chats.
+    if (r.chatId?.startsWith("m_")) continue;
     if (r.chatId) {
       if (seenChat.has(r.chatId)) continue;
       seenChat.add(r.chatId);
