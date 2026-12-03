@@ -74,7 +74,11 @@ export function JoinSection({ tell }: { tell: (rest: string, bold?: string) => v
 }
 
 /** "Requests": always there for everyone but a TA and TA Support (lead, admin, Director, Ops), so
- *  it is known where asks arrive; amber with the number while some wait. */
+ *  it is known where asks arrive; amber with the number while some wait. A light circles its
+ *  outline while a request has not been looked at yet; opening the chip stops it, and the next new
+ *  request starts it again (owner, 3 Dec 2026). What was looked at is kept in this browser. */
+const SEEN = "ta-ui:requests-seen";
+
 export function RequestsChip({ tell }: { tell: (rest: string, bold?: string) => void }) {
   const live = useLive();
   const me = useMe();
@@ -87,6 +91,23 @@ export function RequestsChip({ tell }: { tell: (rest: string, bold?: string) => 
   const list = useRef<HTMLUListElement>(null);
   const n = got?.ok ? got.requests.length : 0;
   const last = useRef(n);
+  const ids = got?.ok ? got.requests.map((r) => r.id) : [];
+  const [seen, setSeen] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(SEEN) || "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
+  const unseen = ids.some((id) => !seen.includes(id));
+  const markSeen = () => {
+    setSeen(ids);
+    try {
+      localStorage.setItem(SEEN, JSON.stringify(ids));
+    } catch {
+      /* private window: the ring just comes back on the next visit */
+    }
+  };
   // GSAP: the chip pops when a new request arrives.
   const chip = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -111,11 +132,19 @@ export function RequestsChip({ tell }: { tell: (rest: string, bold?: string) => 
         ref={chip}
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open && unseen) markSeen();
+          setOpen(!open);
+        }}
         className={"flex h-[max(3.25rem,40px)] items-center gap-2 rounded-full px-5 text-body font-medium text-ink transition-colors hover:bg-surface-2 " + (n > 0 ? "bg-warn-soft" : "border border-border bg-surface")}
       >
         Requests {n > 0 && <span className="tabular-nums">{n}</span>}
       </button>
+      {unseen && (
+        <span aria-hidden className="ring-glow">
+          <span className="ring-spin" />
+        </span>
+      )}
       {shown && (
         <div ref={panel} className="absolute right-0 top-full z-30 mt-2 w-[min(24rem,92vw)] max-md:fixed max-md:inset-x-3 max-md:top-[18dvh] max-md:mt-0 max-md:w-auto rounded-md border border-border bg-surface p-3 shadow-float">
           {n === 0 && (

@@ -320,7 +320,21 @@ body {
   background-size: 250% 100%;
   animation: shimmer 1.6s ease-in-out infinite;
 }
+/* A light that circles a button's outline until it is opened (the Requests chip, 3 Dec 2026).
+   The outer span glows; the inner one is the ring, masked to its 2px edge. */
+@property --ring-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes ring-spin { to { --ring-a: 360deg; } }
+.ring-glow { position: absolute; inset: -3px; border-radius: 9999px; pointer-events: none; filter: drop-shadow(0 0 5px var(--color-warn)); }
+.ring-spin {
+  position: absolute; inset: 0; border-radius: inherit; padding: 2px;
+  background: conic-gradient(from var(--ring-a), transparent 0 45%, var(--color-warn) 75%, var(--color-brand) 92%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: ring-spin 2.2s linear infinite;
+}
 @media (prefers-reduced-motion: reduce) {
   .enter-nav, .enter-board { animation-duration: 0.01s; animation-delay: 0s; }
   .shimmer { animation: none; }
+  .ring-spin { animation: none; background: var(--color-warn); }
 }
