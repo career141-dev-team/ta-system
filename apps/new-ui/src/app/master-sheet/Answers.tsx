@@ -259,6 +259,12 @@ export function Examples({ onAsk }: { onAsk: Say }) {
 export function Answer({ ask, onOpen, onAsk, working, folded }: { ask: Ask; onOpen: Open; onAsk: Say; working?: MyOpening; folded?: boolean }) {
   if (ask.kind === "lists") return <Lists ask={ask} onOpen={onOpen} working={working} folded={folded} />;
   if (ask.kind === "people") return <FoundPeople ask={ask} onOpen={onOpen} />;
+  if (ask.kind === "chat")
+    return (
+      <Reply say={ask.say}>
+        <div className="self-start"><Examples onAsk={onAsk} /></div>
+      </Reply>
+    );
   return (
     <Reply say="Ask me for a position, a company, a title or a name.">
       <div className="self-start"><Examples onAsk={onAsk} /></div>

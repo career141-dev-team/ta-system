@@ -169,7 +169,7 @@ export default function MasterSheetView() {
                       {modeOf(chat.id) === "ideas" ? (
                         <IdeasBox q={/^(all|ideas?|all ideas|newest)$/i.test(t.text) ? "" : t.text} />
                       ) : (
-                        <Answer ask={asks[i]} folded={i < all.length - 1} working={chat.working} onOpen={(list) => setPlace({ kind: "list", list })} onAsk={(x) => say(x)} />
+                        <Answer ask={asks[i]} folded={asks.slice(i + 1, all.length).some((a) => a.kind !== "chat")} working={chat.working} onOpen={(list) => setPlace({ kind: "list", list })} onAsk={(x) => say(x)} />
                       )}
                     </div>
                   ))

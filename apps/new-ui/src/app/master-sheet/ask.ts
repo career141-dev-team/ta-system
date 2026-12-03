@@ -18,7 +18,18 @@ export type Ask =
   | { kind: "people"; by: "name" | "title" | "company"; q: string }
   | { kind: "insights" }
   | { kind: "saved" }
-  | { kind: "help" };
+  | { kind: "help" }
+  /** Small talk ("hi", "thanks"): answered like a chat, nothing searched. */
+  | { kind: "chat"; say: string };
+
+// Owner, 3 Dec 2026: "hi" searched the old lists (and found Hilton, Hidramani...). Words
+// that are only talk get a reply, as in any chat.
+const TALK: [RegExp, string][] = [
+  [/^(hi+|hello+|hey+|hiya|yo|helo|hai|good\s+(morning|afternoon|evening|day)|morning|evening)(\s+(there|aura|bro|all))?$/i, "Hi! Which position are you working on? Tell me a title, a company (“people at …”) or a name."],
+  [/^(thanks?|thank\s+you|thx|ty|cheers)(\s+(a\s+lot|so\s+much|aura|bro))?$/i, "You are welcome. Ask me for another position any time."],
+  [/^(ok(ay)?|k|cool|great|nice|good|fine|alright|got\s+it|sure|yes|no|bye|see\s+you)$/i, "Tell me a position, a company or a name to look up in the old lists."],
+  [/^how\s+(are|r)\s+(you|u)\b|^what('?s|\s+is)\s+up\b|^who\s+are\s+you\b/i, "I read the old headhunting lists for you. Tell me the position you are working on and I will show who was hunted for it before."],
+];
 
 const FILLER = /\b(show|me|find|search|get|give|the|a|an|all|any|old|past|previous|lists?|headhunting|headhunted|hunted|for|of|in|from|year|do|we|have|please|positions?|roles?)\b/gi;
 const tidy = (s: string) => s.replace(/[?!.,"“”]+/g, " ").replace(/\s+/g, " ").trim();
@@ -28,6 +39,8 @@ export function readAsk(typed: string): Ask {
   const text = tidy(typed);
   if (!text) return { kind: "help" };
   if (/^(help|what can you do|how does this work)/i.test(text)) return { kind: "help" };
+  const talk = TALK.find(([re]) => re.test(text));
+  if (talk) return { kind: "chat", say: talk[1] };
   if (/\b(saved|bookmarks?)\b/i.test(text)) return { kind: "saved" };
   if (/\b(insights?|analytics|overview|summary|statistics|stats|totals?)\b|^how (much|many)\b/i.test(text)) return { kind: "insights" };
 

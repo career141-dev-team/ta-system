@@ -31,4 +31,10 @@ assert.deepEqual(
   (({ outcome, view }) => ({ outcome, view }))(mk(["Finance Manager", "Only the Master Sheet", "only interested"]) as { outcome?: string; view?: string }),
   { outcome: "interested", view: undefined },
 );
+assert.equal(readAsk("hi").kind, "chat");
+assert.equal(readAsk("Hello there").kind, "chat");
+assert.equal(readAsk("thanks").kind, "chat");
+assert.equal(readAsk("how are you?").kind, "chat");
+assert.equal(readAsk("HR Manager").kind, "lists");
+assert.equal(mk(["Finance Manager", "thanks"]).kind, "chat");
 console.log("master sheet follow-ups: ok");
