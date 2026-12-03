@@ -10,7 +10,7 @@ import type { Ask } from "./ask";
 import { lists, Orb, Pager, people, Row, rows, RowsSkeleton } from "./bits";
 import { chipCls } from "./ListView";
 import { useOverview, usePeople, useSearch } from "./data";
-import { HuntedPeople, IdeasBox } from "./People";
+import { HuntedPeople } from "./People";
 import type { MyOpening, Overview, PastList, Row as Count_ } from "./types";
 
 type Open = (l: PastList) => void;
@@ -73,7 +73,6 @@ function Lists({ ask, onOpen, working }: { ask: Extract<Ask, { kind: "lists" }>;
       {got?.ok && got.total > 0 && (
         <div className="flex flex-col gap-4">
           <HuntedPeople q={ask.q} year={ask.year} working={working} />
-          <IdeasBox q={ask.q} />
           {/* The old sheets themselves, folded: open one to see it as it was kept. */}
           <details className="group">
             <summary className="cursor-pointer list-none text-small font-medium text-brand">

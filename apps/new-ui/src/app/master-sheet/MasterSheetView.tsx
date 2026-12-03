@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import AuraBarGlow from "../AuraBarGlow";
 import MicButton from "../MicButton";
-import { useSwap } from "@/lib/gsap";
+import { gsap, useGSAP, useSwap } from "@/lib/gsap";
 import { Answer, Examples, Insights, Tiles } from "./Answers";
+import { IdeasBox } from "./People";
 import ListView from "./ListView";
 import { readAsk } from "./ask";
 import { Orb, RowsSkeleton } from "./bits";
@@ -17,6 +18,9 @@ import type { MyOpening, PastList } from "./types";
 // the typing bar. Links and phone numbers stay in the backend until a person is taken.
 
 type Place = { kind: "chat" } | { kind: "insights" } | { kind: "list"; list: PastList };
+/** People = past headhunting; Ideas = the Idea Hub. Like Database Candidates | Referees: each keeps its own chats. */
+type Mode = "people" | "ideas";
+const modeOf = (id: string): Mode => (id.startsWith("m_i_") ? "ideas" : "people");
 
 const titleOf = (text: string) => (text.length > 40 ? text.slice(0, 40).trimEnd() + "…" : text);
 const dayStart = () => new Date().setHours(0, 0, 0, 0);
@@ -26,6 +30,7 @@ const stamp = () => Date.now();
 export default function MasterSheetView() {
   const { chats, put, load, drop } = useChats();
   const [openId, setOpenId] = useState("");
+  const [mode, setMode] = useState<Mode>("people");
   const [place, setPlace] = useState<Place>({ kind: "chat" });
   const [showSide, setShowSide] = useState(false);
   const shelf = useShelf();
@@ -43,13 +48,13 @@ export default function MasterSheetView() {
     const text = raw.trim();
     if (!text) return;
     const ask = readAsk(text);
-    if (ask.kind === "insights") return setPlace({ kind: "insights" });
-    if (ask.kind === "saved") return setShowSide(true);
+    if (mode === "people" && ask.kind === "insights") return setPlace({ kind: "insights" });
+    if (mode === "people" && ask.kind === "saved") return setShowSide(true);
     setPlace({ kind: "chat" });
     const now = stamp();
     const turn = { id: now, text };
     if (chat) return change(chat.id, (c) => ({ ...c, at: now, working: working ?? c.working, turns: [...c.turns.slice(-11), turn] }));
-    const id = `m_${now}`;
+    const id = mode === "ideas" ? `m_i_${now}` : `m_${now}`;
     put({ id, title: titleOf(working ? `${working.title} · ${working.client}` : text), at: now, turns: [turn], working });
     setOpenId(id);
   };
@@ -68,9 +73,10 @@ export default function MasterSheetView() {
   }, [newest]);
 
   const today = dayStart();
+  const mine = chats.filter((c) => modeOf(c.id) === mode);
   const groups = [
-    ["Today", chats.filter((c) => c.at >= today)],
-    ["Earlier", chats.filter((c) => c.at < today)],
+    ["Today", mine.filter((c) => c.at >= today)],
+    ["Earlier", mine.filter((c) => c.at < today)],
   ] as const;
   const saved = shelf.shelf?.ok ? shelf.shelf.saved.filter((s) => s.list) : [];
 
@@ -83,11 +89,13 @@ export default function MasterSheetView() {
             <PlusIcon />
             New search
           </button>
+          <ModeSwitch mode={mode} onPick={(m) => { setMode(m); newSearch(); }} />
           <button type="button" onClick={() => setShowSide((v) => !v)} aria-expanded={showSide} className="ml-auto text-small text-brand md:hidden">
             {showSide ? "Hide" : "Chats"}
           </button>
         </div>
         <nav aria-label="Master Sheet" className={"mt-[max(1.2rem,10px)] flex min-h-0 flex-col gap-1 overflow-y-auto [scrollbar-width:none] " + (showSide ? "" : "max-md:hidden")}>
+          {mode === "people" && (<>
           <SideItem on={place.kind === "insights"} onClick={() => { setPlace({ kind: "insights" }); setShowSide(false); }} icon={<ChartIcon />}>
             Insights
           </SideItem>
@@ -112,7 +120,9 @@ export default function MasterSheetView() {
           )}
           {shelf.said && <p role="alert" className="px-[max(0.9rem,10px)] text-caption text-warn">{shelf.said}</p>}
 
-          {!chats.length && <p className="mt-3 px-[max(0.9rem,10px)] text-small text-ink-3">No searches yet.</p>}
+          </>)}
+
+          {!mine.length && <p className="mt-3 px-[max(0.9rem,10px)] text-small text-ink-3">{mode === "ideas" ? "No idea searches yet." : "No searches yet."}</p>}
           {groups.filter(([, list]) => list.length).map(([name, list]) => (
             <div key={name} className="flex flex-col gap-1">
               <Heading>{name}</Heading>
@@ -149,12 +159,16 @@ export default function MasterSheetView() {
                 {chat && !chat.loaded && !chat.turns.length ? (
                   <RowsSkeleton />
                 ) : !chat ? (
-                  <Welcome onAsk={(t) => say(t)} onPick={(o) => say(o.title, o)} />
+                  <Welcome mode={mode} onAsk={(t) => say(t)} onPick={(o) => say(o.title, o)} />
                 ) : (
                   chat.turns.map((t) => (
                     <div key={t.id} data-turn className="flex flex-col gap-3">
                       <p className="max-w-[80%] self-end break-words rounded-lg rounded-br-xs bg-surface-2 px-[max(1.25rem,14px)] py-[max(0.75rem,9px)] text-body text-ink">{t.text}</p>
-                      <Answer ask={readAsk(t.text)} working={chat.working} onOpen={(list) => setPlace({ kind: "list", list })} onAsk={(x) => say(x)} />
+                      {modeOf(chat.id) === "ideas" ? (
+                        <IdeasBox q={/^(all|ideas?|all ideas|newest)$/i.test(t.text) ? "" : t.text} />
+                      ) : (
+                        <Answer ask={readAsk(t.text)} working={chat.working} onOpen={(list) => setPlace({ kind: "list", list })} onAsk={(x) => say(x)} />
+                      )}
                     </div>
                   ))
                 )}
@@ -167,7 +181,7 @@ export default function MasterSheetView() {
                 <button type="button" onClick={() => change(chat.id, (c) => ({ ...c, working: undefined }))} aria-label="Stop working on this opening" className="rounded-full px-2 text-ink-3 hover:bg-surface-2 hover:text-ink">✕</button>
               </p>
             )}
-            <Composer onSend={(t) => say(t)} />
+            <Composer mode={mode} onSend={(t) => say(t)} />
           </>
         )}
       </section>
@@ -253,7 +267,7 @@ function ChatItem({ title, on, onOpen, onRename, onDelete }: { title: string; on
   );
 }
 
-function Composer({ onSend }: { onSend: (text: string) => void }) {
+function Composer({ mode, onSend }: { mode: Mode; onSend: (text: string) => void }) {
   const [value, setValue] = useState("");
   return (
     <div className="relative isolate px-[max(1.5rem,12px)] pb-[max(2.4rem,14px)]">
@@ -267,7 +281,7 @@ function Composer({ onSend }: { onSend: (text: string) => void }) {
           onChange={(e) => setValue(e.target.value)}
           maxLength={200}
           aria-label="Ask the Master Sheet"
-          placeholder="Position, “people at …”, name…"
+          placeholder={mode === "ideas" ? "A position, to read or add ideas for it…" : "Position, “people at …”, name…"}
           className="min-w-0 flex-1 bg-transparent px-3 py-2 text-body text-ink outline-none placeholder:text-ink-3"
         />
         <MicButton value={value} onChange={setValue} max={200} />
@@ -277,15 +291,15 @@ function Composer({ onSend }: { onSend: (text: string) => void }) {
   );
 }
 
-function Welcome({ onAsk, onPick }: { onAsk: (text: string) => void; onPick: (o: MyOpening) => void }) {
+function Welcome({ mode, onAsk, onPick }: { mode: Mode; onAsk: (text: string) => void; onPick: (o: MyOpening) => void }) {
   const got = useOverview();
   const mine = useMyOpenings();
   return (
     <div className="flex min-h-full flex-col items-center justify-center gap-4 text-center">
       <Orb busy={!got} />
       <span className="flex flex-col gap-1">
-        <h1 className="text-h2 text-ink">Which position are you working on?</h1>
-        <p className="text-small text-ink-3">See who was headhunted for it before, and what happened.</p>
+        <h1 className="text-h2 text-ink">{mode === "ideas" ? "Ideas from the desk" : "Which position are you working on?"}</h1>
+        <p className="text-small text-ink-3">{mode === "ideas" ? "What worked when hunting a position before. Pick one, or add your own." : "See who was headhunted for it before, and what happened."}</p>
       </span>
       {!mine ? (
         <span role="status" aria-label="Reading your openings" className="shimmer h-9 w-80 rounded-full" />
@@ -298,10 +312,16 @@ function Welcome({ onAsk, onPick }: { onAsk: (text: string) => void; onPick: (o:
           ))}
         </p>
       ) : null}
-      <span className="flex flex-wrap items-center justify-center gap-2 text-caption text-ink-3">or try <Examples onAsk={onAsk} /></span>
-      <div className="w-full pt-3">
-        {!got ? <RowsSkeleton /> : got.ok ? <Tiles got={got} /> : <p className="text-small text-warn">{got.message}</p>}
-      </div>
+      {mode === "ideas" ? (
+        <button type="button" onClick={() => onAsk("All ideas")} className="rounded-full border border-border bg-surface px-4 py-2 text-small text-ink hover:border-brand/30">All ideas, newest first</button>
+      ) : (
+        <>
+          <span className="flex flex-wrap items-center justify-center gap-2 text-caption text-ink-3">or try <Examples onAsk={onAsk} /></span>
+          <div className="w-full pt-3">
+            {!got ? <RowsSkeleton /> : got.ok ? <Tiles got={got} /> : <p className="text-small text-warn">{got.message}</p>}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -327,3 +347,65 @@ const ChartIcon = () => (
     <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
   </svg>
 );
+
+/** People | Ideas, as Database's Candidates | Referees: the white thumb slides to the picked side. */
+const MODES: [Mode, string, React.ReactNode][] = [
+  ["people", "People - who was headhunted before", <PeopleIcon key="p" />],
+  ["ideas", "Ideas - what worked, from the desk", <IdeaIcon key="i" />],
+];
+function ModeSwitch({ mode, onPick }: { mode: Mode; onPick: (m: Mode) => void }) {
+  const row = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  const placed = useRef(false);
+  useGSAP(
+    () => {
+      const on = row.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+      if (!on || !thumb.current) return;
+      const box = { x: on.offsetLeft, width: on.offsetWidth };
+      if (!placed.current) {
+        placed.current = true;
+        gsap.set(thumb.current, box);
+        return;
+      }
+      const from = Number(gsap.getProperty(thumb.current, "x"));
+      gsap
+        .timeline({ defaults: { overwrite: "auto" } })
+        .to(thumb.current, { x: Math.min(from, box.x), width: box.width + Math.abs(box.x - from), duration: 0.16, ease: "power2.in" })
+        .to(thumb.current, { x: box.x, width: box.width, duration: 0.5, ease: "back.out(2.2)" });
+    },
+    { dependencies: [mode], scope: row, revertOnUpdate: false },
+  );
+  return (
+    <div ref={row} role="radiogroup" aria-label="What to search" className="relative flex h-[max(3.1rem,40px)] shrink-0 items-center gap-1 rounded-full bg-surface-2 p-1">
+      <span ref={thumb} aria-hidden="true" data-still className="absolute bottom-1 left-0 top-1 rounded-full bg-surface shadow-float" />
+      {MODES.map(([k, label, icon]) => (
+        <button
+          key={k}
+          type="button"
+          role="radio"
+          aria-checked={mode === k}
+          aria-label={label}
+          title={label}
+          onClick={() => mode !== k && onPick(k)}
+          className={"relative flex size-[max(2.6rem,34px)] items-center justify-center rounded-full transition-colors duration-200 " + (mode === k ? "text-brand" : "text-ink-3 hover:text-ink")}
+        >
+          {icon}
+        </button>
+      ))}
+    </div>
+  );
+}
+function PeopleIcon() {
+  return (
+    <svg {...ico} className="size-[max(1.2rem,16px)]">
+      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+function IdeaIcon() {
+  return (
+    <svg {...ico} className="size-[max(1.2rem,16px)]">
+      <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z" />
+    </svg>
+  );
+}
