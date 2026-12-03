@@ -4,11 +4,13 @@
 // one sentence, one panel of rows, the pages under it.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Count from "../Count";
+import { CardsSkeleton } from "../Skeleton";
 import { DUR, EASE, gsap, MOTION, useSwap } from "@/lib/gsap";
 import type { Ask } from "./ask";
-import { filterPill, lists, Orb, Pager, panel, people, Row, rows, RowsSkeleton } from "./bits";
+import { lists, Orb, Pager, people, Row, rows, RowsSkeleton } from "./bits";
+import { chipCls } from "./ListView";
 import { useOverview, usePeople, useSearch } from "./data";
-import type { PastList, Row as Count_ } from "./types";
+import type { Overview, PastList, Row as Count_ } from "./types";
 
 type Open = (l: PastList) => void;
 type Say = (text: string) => void;
@@ -23,14 +25,28 @@ function Line({ busy, children }: { busy?: boolean; children: ReactNode }) {
   );
 }
 
+/** What happened on a list, in a few words: the numbers that matter for today's work. */
+export function happened(o: PastList["outcomes"]): string {
+  if (!o) return "";
+  const parts: [number, string][] = [[o.interested, "interested"], [o.cv, "CV"], [o.noAnswer, "no answer"], [o.not, "not interested"]];
+  return parts.filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(" · ") || "Nothing written about the calls";
+}
+
+/** One old list: position, client and year, why it came up, and what happened on it. */
 export function ListRow({ list, onOpen }: { list: PastList; onOpen: Open }) {
   return (
-    <Row
-      onClick={() => onOpen(list)}
-      title={list.position}
-      sub={[list.client, list.year, list.similar && "similar"].filter(Boolean).join(" · ") || "Client not written"}
-      end={people(list.people)}
-    />
+    <button type="button" onClick={() => onOpen(list)} className="flex w-full items-center gap-4 px-4 py-3 text-left hover:bg-canvas">
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-small font-medium text-ink" title={list.position}>{list.position}</span>
+          {list.why && <span className={chipCls + (list.similar ? "bg-info-soft text-info" : "bg-brand-soft text-brand")}>{list.why}</span>}
+          {list.check && <span className={chipCls + "bg-warn-soft text-warn"} title="The import was not sure about this sheet.">Check</span>}
+        </span>
+        <span className="block truncate text-caption text-ink-3">{[list.client, list.year, people(list.people)].filter(Boolean).join(" · ") || "Client not written"}</span>
+        {list.outcomes && <span className="block truncate text-caption text-ink-2">{happened(list.outcomes)}</span>}
+      </span>
+      <span aria-hidden="true" className="shrink-0 text-ink-3">›</span>
+    </button>
   );
 }
 
@@ -49,8 +65,8 @@ function Lists({ ask, onOpen }: { ask: Extract<Ask, { kind: "lists" }>; onOpen: 
   const got = useSearch(ask.q, ask.year, page);
   const body = useRef<HTMLDivElement>(null);
   useSwap(body, `${page}-${got?.ok}`);
-  const about = (ask.q ? ` for “${ask.q}”` : "") + (ask.year ? ` in ${ask.year}` : "");
-  const say = !got ? "Looking through the old lists…" : !got.ok ? got.message : got.total ? `${lists(got.total)}, ${people(got.people)}${about}.` : `Nothing${about}. Try fewer words.`;
+  const about = (ask.q ? ` on “${ask.q}”` : "") + (ask.year ? ` in ${ask.year}` : "");
+  const say = !got ? "Looking through the old lists…" : !got.ok ? got.message : got.total ? `Worked before${about}: ${lists(got.total)}, ${people(got.people)}.${got.similar ? ` ${got.similar} similar.` : ""}` : `Nothing${about}. Try fewer words.`;
   return (
     <Reply busy={!got} say={say}>
       {(!got || (got.ok && got.total > 0)) && (
@@ -107,9 +123,25 @@ function FoundPeople({ ask, onOpen }: { ask: Extract<Ask, { kind: "people" }>; o
   );
 }
 
-/** Bars that draw in from the left; pressing one asks the chat for those lists. */
-function Bars({ rows: shown, unit, onPick }: { rows: Count_[]; unit: "lists" | "people"; onPick: (name: string) => void }) {
-  const el = useRef<HTMLDivElement>(null);
+/** The warehouse in four numbers, drawn as Headhunting Overview draws its numbers. */
+export function Tiles({ got }: { got: Overview }) {
+  const totals: [string, number, string][] = [["people", got.people, "text-ink"], ["old lists", got.lists, "text-info"], ["clients", got.clients, "text-brand"], ["lists to check", got.check, "text-warn"]];
+  return (
+    <dl className="grid w-full grid-cols-4 gap-[max(1.25rem,10px)] max-md:grid-cols-2">
+      {totals.map(([name, n, tone]) => (
+        <div key={name} className="flex flex-col-reverse gap-[max(0.5rem,4px)] rounded-lg bg-surface-2 px-[max(1.5rem,14px)] py-[max(1.1rem,10px)] text-left">
+          <dt className="text-small text-ink-2">{name}</dt>
+          <dd className={"text-h1 font-light leading-none " + tone}><Count n={n} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** One chart on a TA Track card: name, rounded bar, number. The biggest is solid green.
+ *  Bars draw in from the left; pressing a row asks the chat for those lists. */
+function Bars({ title, sub, rows: shown, unit, onPick }: { title: string; sub: string; rows: Count_[]; unit: "lists" | "people"; onPick: (name: string) => void }) {
+  const el = useRef<HTMLElement>(null);
   const most = Math.max(1, ...shown.map((r) => r[unit]));
   useEffect(() => {
     const bars = el.current?.querySelectorAll("[data-bar]");
@@ -120,49 +152,39 @@ function Bars({ rows: shown, unit, onPick }: { rows: Count_[]; unit: "lists" | "
     };
   }, [shown]);
   return (
-    <div ref={el} className="flex flex-col">
-      {shown.map((r) => (
-        <button key={r.name} type="button" onClick={() => onPick(r.name)} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4rem] items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-2">
-          <span className="truncate text-small text-ink" title={r.name}>{r.name}</span>
-          <span className="h-2 overflow-hidden rounded-full bg-surface-2">
-            <span data-bar className="block h-full rounded-full bg-linear-to-r from-brand to-brand-leaf" style={{ width: `${Math.max(3, (r[unit] / most) * 100)}%` }} />
-          </span>
-          <span className="text-right text-caption tabular-nums text-ink-3">{r[unit].toLocaleString("en-GB")}</span>
-        </button>
-      ))}
-    </div>
+    <section ref={el} className="flex min-w-0 flex-col rounded-lg bg-surface px-[max(1.75rem,16px)] py-[max(1.5rem,16px)] shadow-card">
+      <header className="mb-[max(1rem,10px)]">
+        <h2 className="text-h3 font-medium text-ink">{title}</h2>
+        <p className="text-small text-ink-3">{sub}</p>
+      </header>
+      <ul className="flex flex-col gap-1">
+        {shown.map((r) => (
+          <li key={r.name}>
+            <button type="button" onClick={() => onPick(r.name)} className="group flex w-full items-center gap-3 rounded-sm py-1 text-left hover:bg-surface-2">
+              <span className="w-[45%] shrink-0 truncate text-small text-ink-2 group-hover:text-ink" title={r.name}>{r.name}</span>
+              <span className="relative h-4 flex-1">
+                <span data-bar className={"absolute inset-y-0 left-0 rounded-full " + (r[unit] === most ? "bg-brand" : "bg-brand-soft")} style={{ width: `${Math.max(4, (r[unit] / most) * 100)}%` }} />
+              </span>
+              <span className="min-w-8 shrink-0 text-right text-small tabular-nums text-ink">{r[unit].toLocaleString("en-GB")}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
-const VIEWS = ["Years", "Positions", "Clients"] as const;
-
 export function Insights({ onAsk }: { onAsk: Say }) {
   const got = useOverview();
-  const [view, setView] = useState<(typeof VIEWS)[number]>("Years");
-  const body = useRef<HTMLDivElement>(null);
-  useSwap(body, view);
-  if (!got) return <RowsSkeleton />;
+  if (!got) return <CardsSkeleton />;
   if (!got.ok) return <p role="alert" className="text-small text-warn">{got.message}</p>;
-  const totals: [string, number][] = [["people", got.people], ["old lists", got.lists], ["clients", got.clients]];
   return (
-    <div className={panel + " flex flex-col gap-3 p-4"}>
-      <dl className="flex flex-wrap gap-x-8 gap-y-1">
-        {totals.map(([name, n]) => (
-          <div key={name} className="flex flex-row-reverse items-baseline gap-1.5">
-            <dt className="text-small text-ink-3">{name}</dt>
-            <dd className="text-h3 font-medium text-brand"><Count n={n} /></dd>
-          </div>
-        ))}
-      </dl>
-      <div className="flex gap-1.5">
-        {VIEWS.map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={filterPill(view === v)}>{v}</button>)}
-      </div>
-      <div ref={body}>
-        {view === "Years" ? (
-          <Bars rows={got.byYear} unit="people" onPick={(y) => /^\d/.test(y) && onAsk(`lists ${y}`)} />
-        ) : (
-          <Bars rows={view === "Positions" ? got.topPositions : got.topClients} unit="lists" onPick={onAsk} />
-        )}
+    <div className="flex flex-col gap-[max(1.25rem,10px)]">
+      <Tiles got={got} />
+      <div className="grid grid-cols-3 gap-[max(1.25rem,10px)] max-lg:grid-cols-2 max-md:grid-cols-1">
+        <Bars title="People by year" sub="Headhunted, on the old lists" rows={got.byYear} unit="people" onPick={(y) => /^d/.test(y) && onAsk(`lists ${y}`)} />
+        <Bars title="Positions" sub="Most worked, by lists" rows={got.topPositions} unit="lists" onPick={onAsk} />
+        <Bars title="Clients" sub="Most worked, by lists" rows={got.topClients} unit="lists" onPick={onAsk} />
       </div>
     </div>
   );
@@ -183,12 +205,6 @@ export function Examples({ onAsk }: { onAsk: Say }) {
 export function Answer({ ask, onOpen, onAsk }: { ask: Ask; onOpen: Open; onAsk: Say }) {
   if (ask.kind === "lists") return <Lists ask={ask} onOpen={onOpen} />;
   if (ask.kind === "people") return <FoundPeople ask={ask} onOpen={onOpen} />;
-  if (ask.kind === "insights")
-    return (
-      <Reply say="What the Master Sheet holds.">
-        <Insights onAsk={onAsk} />
-      </Reply>
-    );
   return (
     <Reply say="Ask me for a position, a company, a title or a name.">
       <div className="self-start"><Examples onAsk={onAsk} /></div>

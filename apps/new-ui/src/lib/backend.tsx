@@ -239,6 +239,7 @@ export const door = {
   masterSaved: makeFunctionReference<"query">("ui/masterSheet:saved"),
   masterSave: makeFunctionReference<"mutation">("ui/masterSheet:save"),
   masterUnsave: makeFunctionReference<"mutation">("ui/masterSheet:unsave"),
+  masterUse: makeFunctionReference<"mutation">("ui/masterSheet:use"),
   followUpChat: makeFunctionReference<"query">("ui/followUp:chat"),
   followUpAct: makeFunctionReference<"mutation">("ui/followUp:act"),
   accessAvailable: makeFunctionReference<"query">("ui/access:available"),

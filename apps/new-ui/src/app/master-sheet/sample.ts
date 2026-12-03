@@ -1,9 +1,17 @@
 // Made-up rows for the signed-out look. Nobody here is real.
-import type { Found, OneList, Overview, PastList, People, Person, Saved, Search } from "./types";
+import type { Found, MyOpening, OneList, Outcome, Outcomes, Overview, PastList, People, Person, Saved, Search, Used } from "./types";
 
 const TITLES = ["Finance Manager", "Financial Controller", "HR Manager", "Accountant", "Brand Manager", "Head of Supply Chain", "IT Manager", "Sales Manager"];
 const CLIENTS = ["Sample Holdings", "Example Apparel", "Demo Foods", "Test Logistics", "Placeholder Bank"];
 const NAMES = ["Sample Person", "Another Person", "Third Person", "Example Candidate", "Demo Profile"];
+const COMMENTS: [Outcome, string | undefined][] = [
+  ["interested", "Interested, asked to call after 5"],
+  ["noAnswer", "No answer x2"],
+  ["not", "Not interested, happy where he is"],
+  ["cv", "CV received"],
+  ["unknown", undefined],
+  ["noAnswer", "Switched off"],
+];
 
 const LISTS: PastList[] = Array.from({ length: 34 }, (_, i) => ({
   id: String(i + 1),
@@ -14,18 +22,28 @@ const LISTS: PastList[] = Array.from({ length: 34 }, (_, i) => ({
   check: i % 9 === 0,
 }));
 
-const PEOPLE: Person[] = Array.from({ length: 47 }, (_, i) => ({
-  id: "p" + i,
-  name: `${NAMES[i % NAMES.length]} ${i + 1}`,
-  title: TITLES[i % TITLES.length],
-  company: CLIENTS[(i + 2) % CLIENTS.length],
-  comment: i % 3 ? undefined : "Interested, asked to call after 5",
-  tabs: i % 4 ? ["L1"] : ["L1", "L2"],
-  details: i % 2 ? [] : [{ tab: "L1", k: "calls -1", v: "03/01/2023" }, { tab: "L1", k: "Mutuals", v: "Example Mutual" }, { tab: "L1", k: "Notice", v: "1 month" }],
-  hasLink: i % 5 !== 0,
-  hasPhone: i % 3 === 0,
-}));
+const PEOPLE: Person[] = Array.from({ length: 47 }, (_, i) => {
+  const [outcome, comment] = COMMENTS[i % COMMENTS.length];
+  return {
+    id: "p" + i,
+    name: `${NAMES[i % NAMES.length]} ${i + 1}`,
+    title: i % 7 === 6 ? undefined : TITLES[i % TITLES.length],
+    company: i % 7 === 6 ? undefined : CLIENTS[(i + 2) % CLIENTS.length],
+    comment,
+    outcome,
+    usedBy: i === 3 ? "Hasini" : undefined,
+    tabs: i % 4 ? ["L1"] : ["L1", "L2"],
+    details: i % 2 ? [] : [{ tab: "L1", k: "Calls 1", v: "03/01/2023" }, { tab: "L1", k: "Mutuals", v: "Example Mutual" }, { tab: "L1", k: "Notice", v: "1 month" }],
+    hasLink: i % 5 !== 0,
+    hasPhone: i % 3 === 0,
+  };
+});
 
+const count = (rows: { outcome: Outcome }[]): Outcomes => {
+  const out: Outcomes = { interested: 0, cv: 0, not: 0, noAnswer: 0, unknown: 0 };
+  for (const r of rows) out[r.outcome] += 1;
+  return out;
+};
 const page = <T,>(all: T[], at: number, size: number) => {
   const pages = Math.max(1, Math.ceil(all.length / size));
   const p = Math.min(pages, Math.max(1, at));
@@ -52,15 +70,21 @@ export const sampleOverview = (): Overview => ({
 });
 
 export function sampleSearch(q: string, year: number | undefined, at: number): Search {
-  const hits = LISTS.filter((l) => has(q, `${l.position} ${l.client}`));
-  const kept = year ? hits.filter((l) => l.year === year) : hits;
+  const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 2 && !/manager|head|senior/.test(w));
+  const hits = LISTS.flatMap((l) => {
+    if (has(q, `${l.position} ${l.client}`)) return [{ ...l, why: q.trim() ? "Same position" : "" }];
+    const shared = words.filter((w) => l.position.toLowerCase().includes(w.slice(0, 5)));
+    return shared.length ? [{ ...l, similar: true, why: `Similar: ${shared.join(", ")}` }] : [];
+  }).sort((a, b) => Number(!!a.similar) - Number(!!b.similar));
+  const kept = (year ? hits.filter((l) => l.year === year) : hits).map((l) => ({ ...l, outcomes: count(PEOPLE.slice(0, Math.min(PEOPLE.length, l.people))) }));
   const { rows, ...paging } = page(kept, at, 6);
-  return { ok: true, ...paging, people: total(kept), similar: 0, years: [2025, 2024, 2023, 2022], lists: rows };
+  return { ok: true, ...paging, people: total(kept), similar: kept.filter((l) => l.similar).length, years: [2025, 2024, 2023, 2022], lists: rows };
 }
 
-export function sampleList(id: string, q: string, tab: string | undefined, at: number): OneList {
-  const kept = PEOPLE.filter((p) => (!tab || p.tabs.includes(tab)) && has(q, `${p.name} ${p.title} ${p.company}`));
-  const { rows, ...paging } = page(kept, at, 7);
+export function sampleList(id: string, q: string, tab: string | undefined, outcome: Outcome | undefined, at: number): OneList {
+  const inTab = PEOPLE.filter((p) => (!tab || p.tabs.includes(tab)) && has(q, `${p.name} ${p.title} ${p.company} ${p.comment}`));
+  const kept = outcome ? inTab.filter((p) => p.outcome === outcome) : inTab;
+  const { rows, ...paging } = page(kept, at, 10);
   return {
     ok: true,
     list: LISTS.find((l) => l.id === id) ?? LISTS[0],
@@ -68,6 +92,7 @@ export function sampleList(id: string, q: string, tab: string | undefined, at: n
       { name: "L1", people: PEOPLE.length, top: ["Client Name | Sample Holdings", "Assigned | Example TA", "Date | 03/01/2023"] },
       { name: "L2", people: PEOPLE.filter((p) => p.tabs.includes("L2")).length, top: [] },
     ],
+    outcomes: count(inTab),
     ...paging,
     people: rows,
   };
@@ -78,6 +103,25 @@ export function samplePeople(by: "name" | "title" | "company", q: string, at: nu
   const { rows, ...paging } = page(kept, at, 6);
   return { ok: true, ...paging, capped: false, people: rows };
 }
+
+export const sampleOpenings: MyOpening[] = [
+  { id: "o1", title: "Finance Manager", client: "Sample Holdings" },
+  { id: "o2", title: "HR Manager", client: "Demo Foods" },
+  { id: "o3", title: "Brand Manager", client: "Example Apparel" },
+];
+
+/** Signed out: nothing is recorded or added; a made-up link shows what would open. */
+export const sampleUse = (personId: string, opening: MyOpening): Used => {
+  const p = PEOPLE.find((x) => x.id === personId);
+  return {
+    ok: true,
+    url: p?.hasLink ? "https://www.linkedin.com/in/sample-person" : undefined,
+    phone: p?.hasPhone ? "+94 77 000 0000" : undefined,
+    name: p?.name,
+    opening: opening.title,
+    added: p?.hasLink ? `Sample only: not added to ${opening.title}'s Excel Table.` : "No LinkedIn link to add.",
+  };
+};
 
 export const sampleSaved = (rows: Saved["saved"]): Saved => ({ ok: true, saved: rows });
 export const sampleCard = (id: string) => LISTS.find((l) => l.id === id);

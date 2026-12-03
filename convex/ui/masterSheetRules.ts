@@ -4,7 +4,7 @@
  * the person for an opening (stage D), so every text that leaves the backend goes
  * through `hide` - old comments often carry a number or an address.
  */
-import { similarTitle } from "../lib/samePerson";
+import { similarTitle, titleWords } from "../lib/samePerson";
 
 const SECRET = /(?:https?:\/\/|www\.)\S+|\S*linkedin\.com\S*|\S+@\S+|\+?\d[\d\s\-()./]{5,}\d/gi;
 /** A date, a year or the dash between two: the old call and message columns are full of them. */
@@ -32,6 +32,59 @@ export function matchOf(q: string, position: string | undefined, client: string 
   if (!words(q).length || hasWords(q, `${position ?? ""} ${client ?? ""}`)) return 2;
   return similarTitle(q.replace(COMMON, " "), (position ?? "").replace(COMMON, " ")) ? 1 : 0;
 }
+
+/** The match and why, in words a TA can trust (3 Dec, owner: "find the similar position
+ *  worked in the past"). `rank` orders similar lists: more shared work words first. */
+export function whyOf(q: string, position: string | undefined, client: string | undefined): { match: 0 | 1 | 2; why: string; rank: number } {
+  const match = matchOf(q, position, client);
+  if (match === 2) return { match, why: words(q).length ? "Same position" : "", rank: 99 };
+  if (!match) return { match, why: "", rank: 0 };
+  const have = new Set(titleWords((position ?? "").replace(COMMON, " ")));
+  const shared = [...new Set(titleWords(q.replace(COMMON, " ")))].filter((w) => have.has(w));
+  return { match, why: `Similar: ${shared.join(", ")}`, rank: shared.length };
+}
+
+export type Outcome = "interested" | "cv" | "not" | "noAnswer" | "unknown";
+
+// Plain words from the old sheets' comment and status columns. Order matters: "not
+// interested" before "interested", a CV before interest. Unclear stays unknown - never guessed.
+const OUTCOMES: [Outcome, RegExp][] = [
+  ["cv", /\b(cv|resume)\s*(received|recieved|sent|shared|got|in)\b|\b(sent|shared|received|got)\s+(the\s+|his\s+|her\s+)?(cv|resume)\b/i],
+  ["not", /\bnot\s+(interested|intrested|looking|keen|open|ok|okay)\b|\bno[t]?\s+interest|\bdeclin|\brejected\b|\bnot\s+suitable\b|\bdoes\s*n[o']t\s+want\b|\bnot\s+willing\b/i],
+  ["noAnswer", /\bno\s+(answer|response|reply)\b|\bnot\s+(answering|responding|reachable|picking)\b|\bunreachable\b|\bswitched\s+off\b|\bdid\s*n[o']t\s+(answer|respond|pick)\b|\bno\s+resp\b|\bnot\s+replied\b/i],
+  ["interested", /\binterested\b|\bintrested\b|\bwilling\b|\bwill\s+send\b|\bok\s+to\s+share\b|\bopen\s+to\b|\bkeen\b|\bpositive\b/i],
+];
+
+/** What happened with a person on an old list, read from their comment and other cells. */
+export function outcomeOf(comment: string | undefined, cells: { v: string }[] = []): Outcome {
+  const text = [comment, ...cells.map((c) => c.v)].filter(Boolean).join(" · ");
+  return OUTCOMES.find(([, re]) => re.test(text))?.[0] ?? "unknown";
+}
+
+/** Columns that only held the link, a row number or a tick: nothing a person can read. */
+const JUNK_KEY = /link|url|profile|^\s*(s\s*\/?\s*no|no|#|sr|sl|sno|serial)\.?\s*$|^sheet/i;
+const JUNK_VALUE = /^(yes|no|y|n|ok|na|n\/a|-|…|\.|x|✓|true|false)$/i;
+
+/** The old cells a TA can use, hidden where they must be, junk dropped, keys tidy. */
+export function cleanDetails(extra: { tab: string; k: string; v: string }[] = []): { tab: string; k: string; v: string }[] {
+  const out: { tab: string; k: string; v: string }[] = [];
+  for (const c of extra) {
+    const k = hide(c.k)?.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    const v = hide(c.v);
+    if (!v || v === "…" || JUNK_VALUE.test(v) || (k && JUNK_KEY.test(k))) continue;
+    out.push({ tab: c.tab, k: k ? k[0].toUpperCase() + k.slice(1) : "Note", v });
+  }
+  return out;
+}
+
+/** A person may open up to this many old prospects a day (30 Nov plan: max 50 at once). */
+export const USES_A_DAY = 50;
+
+/** Midnight in Colombo (UTC+5:30), as a time. */
+export const colomboDayStart = (now: number) => {
+  const off = 5.5 * 3600000;
+  return Math.floor((now + off) / 86400000) * 86400000 - off;
+};
 
 /** One page of a list: never past the last page, never before the first. */
 export function pageOf<T>(all: T[], page: number | undefined, size: number): { rows: T[]; page: number; pages: number; total: number } {

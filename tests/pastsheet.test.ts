@@ -1,6 +1,6 @@
 /** The Master Sheet shows old lists without anyone's link or number. Made-up rows only. */
 import assert from "node:assert/strict";
-import { hide, matchOf, overviewOf, pageOf } from "../convex/ui/masterSheetRules";
+import { cleanDetails, colomboDayStart, hide, matchOf, outcomeOf, overviewOf, pageOf, whyOf } from "../convex/ui/masterSheetRules";
 
 for (const secret of ["077 123 4567", "+94-77-1234567", "(011) 234 5678", "someone@example.com", "https://www.linkedin.com/in/a-b", "lk.linkedin.com/in/a-b"]) {
   const out = hide(`Call ${secret} later`) ?? "";
@@ -30,5 +30,43 @@ const seen = overviewOf([
 assert.deepEqual([seen.lists, seen.people, seen.clients, seen.check], [3, 15, 1, 1]);
 assert.deepEqual(seen.byYear.map((y) => y.name), ["2023", "2025", "No year"]);
 assert.deepEqual(seen.topClients[0], { name: "Acme", lists: 2, people: 14 });
+
+// Why a list matched, in words.
+assert.deepEqual(whyOf("finance manager", "Finance Manager", "Acme").why, "Same position");
+const near = whyOf("finance manager", "Finance Executive", "Acme");
+assert.equal(near.match, 1);
+assert.equal(near.why, "Similar: finance");
+assert.ok(whyOf("financial controller finance", "Finance Controller", undefined).rank >= 1);
+assert.equal(whyOf("finance manager", "HR Manager", "Acme").match, 0);
+
+// What happened, read from old comments. Unclear is never guessed.
+assert.equal(outcomeOf("Not interested, happy where he is"), "not");
+assert.equal(outcomeOf("Interested, asked to call after 5"), "interested");
+assert.equal(outcomeOf("No answer x3"), "noAnswer");
+assert.equal(outcomeOf("Switched off"), "noAnswer");
+assert.equal(outcomeOf("CV received 03/01/2023"), "cv");
+assert.equal(outcomeOf(undefined, [{ v: "sent the CV" }]), "cv", "other cells count too");
+assert.equal(outcomeOf("Called"), "unknown");
+assert.equal(outcomeOf(undefined), "unknown");
+
+// The old cells shown: junk columns and ticks gone, numbers hidden, dates kept.
+assert.deepEqual(
+  cleanDetails([
+    { tab: "L1", k: "Linkedin-1", v: "Yes" },
+    { tab: "L1", k: "S/No", v: "4" },
+    { tab: "L1", k: "calls_1", v: "03/01/2023" },
+    { tab: "L1", k: "Mutuals", v: "077 123 4567" },
+    { tab: "L1", k: "Notice", v: "1 month" },
+    { tab: "L1", k: "Profile", v: "https://www.linkedin.com/in/a" },
+  ]),
+  [
+    { tab: "L1", k: "Calls 1", v: "03/01/2023" },
+    { tab: "L1", k: "Notice", v: "1 month" },
+  ],
+);
+
+// The day starts at midnight in Colombo.
+assert.equal(colomboDayStart(Date.parse("2026-12-03T18:29:00Z")), Date.parse("2026-12-02T18:30:00Z"));
+assert.equal(colomboDayStart(Date.parse("2026-12-03T18:31:00Z")), Date.parse("2026-12-03T18:30:00Z"));
 
 console.log("past sheet: ok");

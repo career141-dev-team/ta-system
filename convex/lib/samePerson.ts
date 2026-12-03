@@ -226,7 +226,7 @@ export function namesAgree(a: string | null | undefined, b: string | null | unde
 }
 
 const TITLE_NOISE = /\b(senior|junior|sr|jr|assistant|associate|executive|officer|of|and|the|at|in|for|lead|head|chief|deputy)\b/g;
-const titleWords = (t: string | null | undefined) =>
+export const titleWords = (t: string | null | undefined) =>
   (t ?? "").toLowerCase().replace(/[^a-z\s]/g, " ").replace(TITLE_NOISE, " ").split(/\s+/).filter((w) => w.length > 2);
 
 /** The two titles name the same kind of work: a distinctive word in common. */
