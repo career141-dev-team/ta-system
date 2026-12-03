@@ -23,6 +23,9 @@ export type LivePerson = {
   /** What the record holds, for the shared filters (26 Nov); missing from an older backend. */
   gender?: string | null;
   qualification?: string | null;
+  industries?: string[];
+  school?: string;
+  nationality?: string;
 };
 export type LiveAnswer = { ok: true; total: number; rows: LivePerson[]; read: string | null; reply?: string | null; trail?: string[]; chips: string[]; refining: boolean; problem: string | null; more?: MoreRow[] };
 /** Everyone else the search found, best first, as [id, score, unsure, why] - read a page at a time (2 Dec 2026). */
@@ -102,6 +105,9 @@ export function personOf(p: LivePerson, cv?: string): Person {
     ...(p.unsure ? { unsure: true } : {}),
     ...(p.gender ? { gender: p.gender } : {}),
     ...(p.qualification ? { education: p.qualification } : {}),
+    ...(p.industries?.length ? { industries: p.industries } : {}),
+    ...(p.school ? { school: p.school } : {}),
+    ...(p.nationality ? { nationality: p.nationality } : {}),
   };
 }
 

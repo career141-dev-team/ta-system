@@ -171,6 +171,8 @@ export const scoops = query({
           ...base,
           title: base.title ?? jobs[0]?.title ?? null,
           company: base.company ?? jobs[0]?.company ?? null,
+          ...filterTags(c),
+          jobs: jobs.map((j) => ({ title: j.title ?? null, company: j.company ?? null, startDate: j.startDate ?? null, endDate: j.endDate ?? null })),
           // The JD match (cvs/cvScoringActions); absent until the JD is approved.
           score: a.aiMatchScore ?? a.taMatchScore ?? null,
           linkedinUrl: c?.linkedinUrl ?? null,
@@ -212,6 +214,7 @@ export const postApplicants = query({
         const base = card(a, c);
         return {
           ...base,
+          ...filterTags(c),
           title: base.title ?? recent[0]?.title ?? null,
           company: base.company ?? recent[0]?.company ?? null,
           years: (c ? liveFacts(c, career).totalExperienceYears : null) ?? base.years,
@@ -225,6 +228,20 @@ export const postApplicants = query({
     const who = await names(ctx, people.map((p) => p.ownerId).filter((x): x is string => !!x));
     return { ok: true as const, me: o.user._id as string, people, names: who };
   },
+});
+
+/** The most recent school on record: the latest-dated education entry that names one, else the flat field. */
+function recentSchool(c: { education?: { institution?: string; year?: unknown }[]; educationInstitution?: string }): string | null {
+  const year = (y: unknown) => Number(String(y ?? "").match(/(?:19|20)\d{2}/g)?.pop() ?? 0);
+  const named = (c.education ?? []).filter((e) => e.institution?.trim()).sort((a, b) => year(b.year) - year(a.year));
+  return named[0]?.institution?.trim() ?? c.educationInstitution?.trim() ?? null;
+}
+
+/** The filter tags (2 Dec 2026), the same on Database CVs, Scoops and LinkedIn Job: offered from what the records hold. */
+const filterTags = (c: Doc<"candidates"> | null) => ({
+  industries: c?.industries?.length ? c.industries : c?.sector ? [c.sector] : [],
+  school: c ? recentSchool(c) : null,
+  nationality: c?.nationality ?? null,
 });
 
 /** Database CVs: what matching last found for this opening. */
@@ -272,6 +289,7 @@ export const matches = query({
         qualification: c.educationDegree ?? null,
         education: c.educationInstitution ?? null,
         certifications: c.certifications ?? [],
+        ...filterTags(c),
         // As of today from the job dates, like the old Database screen (convex/lib/candidateFacts).
         years: liveFacts(c, career).totalExperienceYears ?? c.totalExperienceYears ?? null,
         noticeDays: c.noticePeriodDays ?? null,

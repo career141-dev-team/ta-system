@@ -6,15 +6,17 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { DUR, EASE, gsap, useExit, useGSAP, swapIn, useSwap } from "@/lib/gsap";
 import { BackButton, LinkedInIcon } from "./PipelineBoard";
-import { Ring } from "./DatabaseCvsView";
+import { CareerColumns, FilterChips, FiltersPanel, NEWEST, ROW_ACT, ROW_CHECK, ROW_PAD, ROW_WHO, Ring, bySort, chipsOf, countOf, factTicks, keep, periodOf, rowGrid, usePanelFilters } from "./DatabaseCvsView";
+import type { Person } from "../../database/aura";
+import { usePlaces } from "@/lib/places";
 import CvPages, { warmPdf } from "./CvPages";
 import PillMenu, { type MenuOption } from "./PillMenu";
-import { useFilters } from "@/lib/filters";
+import { matchesAll, useFilters } from "@/lib/filters";
 import { NoResults } from "@/app/FilterBits";
 import Toast from "./Toast";
 import TickBar from "./TickBar";
 import { sendToPipeline } from "./pipelineInbox";
-import { EXPERIENCE, GENDERS, NOTICES, educationText, factsMatch, inBand, inRange, locationChoices, profileUrl, withLevels } from "./filters";
+import { educationText, profileUrl, useAllPlaces } from "./filters";
 import WorkdayBlocked from "./WorkdayBlocked";
 import { useWorkdayGate } from "@/lib/workday";
 import { useLiftMenu } from "./liftMenu";
@@ -48,6 +50,11 @@ type Scoop = {
   education?: string;
   /** The degree and certificates on file, for the Education pick list. */
   quals?: string[];
+  /** Filter tags from the record, and the dated roles for the row, as on Database CVs. */
+  industries?: string[];
+  school?: string;
+  nationality?: string;
+  career?: { period: string; title: string; company: string }[];
   /** The match against the job description, 0-100; absent until scored. */
   score?: number;
   linkedin?: string;
@@ -101,27 +108,18 @@ const WHO: MenuOption[] = [
   { value: "today", label: "Sent today" },
 ];
 
-type Filters = { q: string; exp: string; who: string; gender: string; education: string; location: string; notice: string };
-const NO_FILTERS: Filters = { q: "", exp: "", who: "", gender: "", education: "", location: "", notice: "" };
-const tidy = (v?: string) => v?.trim().replace(/\s+/g, " ") ?? "";
-/** "Any ..." and each value the list holds once, however a CV spelled its case or
- *  spaces; a kept filter stays listed. */
-const choices = (any: string, values: (string | undefined)[], kept: string): MenuOption[] => {
-  const seen = new Map<string, string>();
-  for (const v of [...values, kept].map(tidy)) if (v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
-  return [{ value: "", label: any }, ...[...seen.values()].sort((a, b) => a.localeCompare(b)).map((v) => ({ value: v, label: v }))];
-};
+/** A scoop as the shared Database CVs filters and ticks read a person. */
+const toPerson = (s: Scoop): Person => ({
+  id: s.id, name: s.name, title: s.title, company: s.company, city: s.location, cv: s.cv, years: s.years,
+  notice: Math.round(s.notice / 30), noticeDays: s.notice,
+  gender: s.gender, education: s.education, quals: s.quals ?? (s.education ? [s.education] : []),
+  industries: s.industries, school: s.school, nationality: s.nationality,
+  tags: s.skills ?? [], score: s.score ?? 0, career: s.career,
+});
 
-function matches(s: Scoop, f: Filters) {
-  const q = f.q.trim().toLowerCase();
-  if (q && ![s.name, s.title, s.company].some((t) => t.toLowerCase().includes(q))) return false;
-  if (!inRange(s.years, f.exp)) return false;
-  // Nothing on file passes: most records hold no gender (the search fault fixed 25 Nov).
-  if (f.gender && s.gender && s.gender.toLowerCase() !== f.gender.toLowerCase()) return false;
-  if (!factsMatch({ education: s.education }, { education: tidy(f.education) })) return false;
-  if (!inBand(s.notice, f.notice)) return false;
-  // "Colombo" also finds "Colombo 03".
-  if (f.location && !(s.location ?? "").toLowerCase().includes(f.location.toLowerCase())) return false;
+/** The search box and the Scoops-only "who" choice; everything else is the Filters panel. */
+function matches(s: Scoop, f: { q: string; who: string }) {
+  if (!matchesAll(f.q, s.name, s.title, s.company, s.location, ...(s.career ?? []).flatMap((c) => [c.title, c.company]))) return false;
   if (f.who === "open") return !s.mine && !s.lockedBy;
   if (f.who === "mine") return !!s.mine;
   if (f.who === "today") return s.sentDay === "today";
@@ -152,7 +150,7 @@ type DoorStatus = Answer<{ uploads: { id: string; state: "reading" | "done" | "h
 type DoorScoops = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null; claimLocked?: boolean; stage?: string; replied?: boolean }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null; claimLocked?: boolean; stage?: string; replied?: boolean }[];
 }>;
 const first = (n?: string) => n?.split(" ")[0];
 const dayWords = (t: number) => {
@@ -191,6 +189,8 @@ export default function ScoopsView() {
           sentBy: p.sentBy ? first(real.names[p.sentBy]) : undefined,
           gender: p.gender ?? undefined, education: educationText(p) || undefined,
           quals: [p.qualification, ...(p.certifications ?? [])].filter((v): v is string => !!v),
+          industries: p.industries, school: p.school ?? undefined, nationality: p.nationality ?? undefined,
+          career: p.jobs?.length ? p.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
           score: p.score == null ? undefined : Math.round(p.score),
           linkedin: p.linkedinUrl ?? undefined, phone: p.phone ?? undefined, email: p.email ?? undefined,
           mine: !!p.ownerId && p.ownerId === real.me,
@@ -279,12 +279,24 @@ export default function ScoopsView() {
   }, [done]);
   const [notice, setNotice] = useState<{ bold?: string; rest: string; n: number; warn?: boolean } | null>(null);
   const [sentBy, setSentBy] = useState("");
-  // Filters work as you type or pick (no Apply), are kept per opening for the visit,
-  // and Reset clears them - src/lib/filters.ts.
-  const { f: applied, set: setFilters, reset: resetFilters, active: nFilters } = useFilters(
-    "scoops:" + (typeof window === "undefined" ? "" : (jobFromAddress() ?? "demo")),
-    NO_FILTERS,
-  );
+  // Search, "who" and the Filters panel all work as you type or pick, and are kept per opening for the visit.
+  const scope = typeof window === "undefined" ? "" : (jobFromAddress() ?? "demo");
+  const { f: applied, set: setFilters, reset: resetSearch } = useFilters("scoops:" + scope, { q: "", who: "" });
+  // The same Filters panel as Database CVs, a second page beside the list.
+  const [pf, setPf] = usePanelFilters("scoops-panel:" + scope);
+  const places = usePlaces();
+  useAllPlaces(places?.all);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const fBtn = useRef<HTMLButtonElement>(null);
+  const closeFilters = () => {
+    setFiltersOpen(false);
+    requestAnimationFrame(() => fBtn.current?.focus());
+  };
+  const resetFilters = () => {
+    resetSearch();
+    setPf(NEWEST);
+  };
+  const nFilters = (applied.q ? 1 : 0) + (applied.who ? 1 : 0) + countOf(pf);
   const [uploads, setUploads] = useState<Upload[]>([]);
   // Signed in, the reading pipeline reports each CV's stage by itself (a live query).
   const watching = uploads.filter((u) => u.live && u.state === "reading").map((u) => u.id);
@@ -345,7 +357,8 @@ export default function ScoopsView() {
     setRemoved(null);
     setNotice((n) => ({ bold, rest, warn, n: (n?.n ?? 0) + 1 }));
   };
-  const shown = list.filter((s) => matches(s, applied));
+  const byChosen = bySort(pf.sort);
+  const shown = list.filter((s) => matches(s, applied) && keep(pf)(toPerson(s))).sort((a, b) => byChosen(toPerson(a), toPerson(b)));
   // The ticked scoops for the tick bar's Export / Add to opening (PR 3, 30 Nov 2026):
   // signed in the server builds the file and keeps the claim lock; signed out the
   // sample rows below (never another TA's claim).
@@ -632,11 +645,9 @@ export default function ScoopsView() {
   // Still reading this opening: a skeleton of the view, never an empty list that looks final (19 Nov).
   if (job && real === undefined) return <ViewSkeleton />;
   return (
-    <div
-      ref={root}
-      {...(mode === "list" ? dropZone : {})}
-      className="flex min-h-0 flex-1 flex-col px-[max(1.5rem,14px)] pb-[max(1.4rem,12px)] pt-[max(1.4rem,14px)] max-md:pt-11"
-    >
+    <div ref={root} {...(mode === "list" ? dropZone : {})} className="flex min-h-0 flex-1 max-md:flex-col">
+      {/* Two pages in one white board, as Database CVs: the list, and the filters beside it when open. */}
+      <div className={"flex min-h-0 min-w-0 flex-1 flex-col px-[max(1.5rem,14px)] pb-[max(1.4rem,12px)] pt-[max(1.4rem,14px)] max-md:pt-11 " + (filtersOpen && mode === "list" ? "md:max-[1400px]:pt-[max(3.4rem,34px)]" : "")}>
       <input
         ref={fileInput}
         type="file"
@@ -657,7 +668,7 @@ export default function ScoopsView() {
         <Count n={list.length} label="scoops on this job" />
         <Count n={open} label="not shortlisted yet" />
         {CAN_ACT && (
-          <div className="ml-auto flex items-center gap-[max(0.9rem,8px)]">
+          <div className={"ml-auto flex flex-wrap items-center justify-end gap-[max(0.9rem,8px)] " + (filtersOpen && mode === "list" ? "md:basis-full" : "")}>
             {mode === "list" && !selecting && picked.length > 0 && (
               <TickBar
                 candidateIds={tickedPeople}
@@ -866,8 +877,8 @@ export default function ScoopsView() {
             </div>
           )}
 
-          {/* The TA System's filters; they take effect on Apply (or Enter in the search). */}
-          <div data-scoop-top className="relative z-20 mt-[max(1.2rem,10px)] flex flex-wrap items-center gap-x-[max(2rem,10px)] gap-y-2">
+          {/* Search, the Scoops-only "who" choice, and the same Filters panel as Database CVs. */}
+          <div data-scoop-top className="relative z-20 mt-[max(1.2rem,10px)] flex flex-wrap items-center gap-x-[max(1rem,8px)] gap-y-2">
             <label className={FIELD_PILL + " w-[max(20rem,180px)] text-ink-2 max-md:w-full has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-brand/30"}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-[1.1em] shrink-0" aria-hidden="true">
                 <circle cx="11" cy="11" r="7" />
@@ -881,121 +892,127 @@ export default function ScoopsView() {
                 className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-2"
               />
             </label>
-            <PillMenu options={EXPERIENCE} initial={applied.exp} onChange={(exp) => setFilters({ exp })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
             <PillMenu options={WHO} initial={applied.who} onChange={(who) => setFilters({ who })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-            <PillMenu options={GENDERS} initial={applied.gender} onChange={(gender) => setFilters({ gender })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-            <PillMenu options={withLevels(choices("Any education", list.flatMap((s) => s.quals ?? [s.education]), applied.education))} initial={applied.education} onChange={(education) => setFilters({ education })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-            <PillMenu options={locationChoices([...list.map((s) => s.location), applied.location])} initial={applied.location} onChange={(location) => setFilters({ location })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-            <PillMenu options={NOTICES} initial={applied.notice} onChange={(notice) => setFilters({ notice })} mark="tick" pillClass={FIELD_PILL + " text-ink-2"} />
-            {nFilters > 0 && (
-              <button type="button" onClick={resetFilters} className="h-[max(2.6rem,34px)] rounded-full px-3 text-[max(0.9625rem,13.5px)] font-medium text-brand-strong hover:bg-surface-2">
-                Reset{nFilters > 1 ? ` (${nFilters})` : ""}
-              </button>
-            )}
+            <button
+              ref={fBtn}
+              type="button"
+              onClick={() => setFiltersOpen(true)}
+              aria-expanded={filtersOpen}
+              className={(filtersOpen ? "hidden " : "") + FIELD_PILL + " flex items-center gap-2 text-ink-2 hover:border-border-strong hover:text-ink"}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-[1.1em]" aria-hidden="true">
+                <path d="M4 6h16M7 12h10M10 18h4" />
+              </svg>
+              Filters
+              {countOf(pf) > 0 && <span className="rounded-full bg-ink px-2 py-0.5 text-caption font-medium leading-none text-white">{countOf(pf)}</span>}
+            </button>
             <span className="text-[max(0.9625rem,13px)] text-ink-2">{shown.length} in scoops</span>
           </div>
+          <FilterChips chips={chipsOf(pf, setPf)} className="mt-2" />
 
           {shown.length === 0 && <NoResults noun="scoops" filtered={nFilters > 0} onReset={resetFilters} />}
-          <ul className="mt-[max(1.1rem,10px)] min-h-0 flex-1 space-y-[max(0.95rem,8px)] overflow-y-auto pb-2 [scrollbar-width:none]" aria-label="Scoops">
+          <ul className="mt-[max(1.1rem,10px)] min-h-0 flex-1 overflow-y-auto pb-2 [scrollbar-width:none]" aria-label="Scoops">
             {shown.map((s) => (
-              <li
-                key={s.id}
-                data-scoop-row={s.id}
-                className="flex flex-wrap items-center gap-x-[max(1.1rem,10px)] gap-y-2 rounded-md border border-surface-3 bg-white px-[max(1.4rem,11px)] py-[max(1.2rem,10px)] transition-shadow hover:shadow-card"
-              >
-                {/* Every row has its tickbox (26 Nov, owner: uploaded CVs had no select). Ticked rows get
-                    Shortlist / Delete beside the counts; the ⋮ "Select to…" modes still work. */}
-                {CAN_ACT && (
-                  <input
-                    type="checkbox"
-                    disabled={selecting === "shortlist" ? !free(s) : !!s.lockedBy}
-                    checked={picked.includes(s.id)}
-                    aria-label={`Select ${s.name}`}
-                    onChange={() => setPicked((p) => (p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id]))}
-                    className={"size-[max(1.15rem,16px)] shrink-0 cursor-pointer disabled:cursor-default disabled:opacity-30 " + (selecting === "delete" ? "accent-danger" : "accent-brand")}
-                  />
-                )}
-                {s.score != null ? (
-                  <Ring score={s.score} />
-                ) : (
-                  <span title="Not scored yet" className="flex size-[max(3.25rem,40px)] shrink-0 items-center justify-center rounded-full bg-info-soft text-[max(1rem,12px)] font-medium text-info">{initials(s.name)}</span>
-                )}
-                <button type="button" onClick={() => openRow(s.id)} className="flex min-w-0 flex-1 items-center gap-x-[max(1.1rem,10px)] text-left" aria-label={`Read ${s.name}'s CV`}>
-                  <span className="w-[max(17rem,130px)] min-w-0 shrink-0 max-md:flex-1">
-                    <span className="block truncate text-[max(1.2rem,14px)] font-medium text-ink">{s.name}</span>
-                    <span className="block truncate text-[max(0.9625rem,12.5px)] text-ink-2">{s.title}</span>
-                    {s.skills && (
-                      <span className="mt-1 flex flex-wrap gap-1">
-                        {s.skills.slice(0, 3).map((k) => (
-                          <span key={k} className="rounded-full bg-surface-2 px-2 py-0.5 text-caption text-ink-2">
-                            {k}
-                          </span>
-                        ))}
+              <li key={s.id} data-scoop-row={s.id} className="group relative border-b border-border last:border-0">
+                <div className="relative">
+                  {/* Every row has its tickbox (26 Nov, owner: uploaded CVs had no select). Ticked rows get
+                      Shortlist / Delete beside the counts; the ⋮ "Select to…" modes still work. */}
+                  {CAN_ACT && (
+                    <input
+                      type="checkbox"
+                      disabled={selecting === "shortlist" ? !free(s) : !!s.lockedBy}
+                      checked={picked.includes(s.id)}
+                      aria-label={`Select ${s.name}`}
+                      onChange={() => setPicked((p) => (p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id]))}
+                      className={"absolute left-1.5 " + ROW_CHECK + " z-10 size-[max(1.15rem,15px)] -translate-y-1/2 cursor-pointer transition-opacity disabled:cursor-default " + (selecting === "delete" ? "accent-danger " : "accent-brand ") + (picked.length || selecting ? "disabled:opacity-30" : "opacity-0 group-hover:opacity-100 group-hover:disabled:opacity-30 focus:opacity-100 max-md:opacity-100 [@media(hover:none)]:opacity-100")}
+                    />
+                  )}
+                  {/* The whole row opens the CV, as on Database CVs. The name button is the keyboard's way in;
+                      the row's own links and buttons keep their jobs. */}
+                  <div
+                    onClick={(e) => !(e.target as HTMLElement).closest("a, button") && openRow(s.id)}
+                    onPointerEnter={() => s.cv && warmPdf(s.cv)}
+                    data-press
+                    className={rowGrid(filtersOpen) + "w-full cursor-default rounded-lg " + ROW_PAD + " pl-11 pr-[max(18rem,190px)] text-left transition-colors group-hover:bg-canvas/60 max-md:pr-[max(11rem,120px)] " + (picked.includes(s.id) ? "bg-canvas" : "")}
+                  >
+                    <span className={ROW_WHO}>
+                      {s.score != null ? (
+                        <Ring score={s.score} />
+                      ) : (
+                        <span title="Not scored yet" className="flex size-[max(3.25rem,40px)] shrink-0 items-center justify-center rounded-full bg-info-soft text-body font-medium text-info">{initials(s.name)}</span>
+                      )}
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <button type="button" onClick={() => openRow(s.id)} aria-label={`Read ${s.name}'s CV`} title="Read the CV" className="min-w-0 cursor-default truncate text-left text-h3 font-medium text-ink hover:text-brand">
+                            {s.name}
+                          </button>
+                          {profileUrl(s.linkedin) ? (
+                            <a
+                              href={profileUrl(s.linkedin)}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`Open ${s.name}'s LinkedIn profile`}
+                              title="Open the LinkedIn profile"
+                              className="shrink-0 rounded-xs transition-opacity hover:opacity-80"
+                            >
+                              <LinkedInIcon className="size-[max(1.35rem,18px)]" />
+                            </a>
+                          ) : CAN_ACT && !s.lockedBy ? (
+                            <button
+                              type="button"
+                              onClick={() => setLinking((id) => (id === s.id ? null : s.id))}
+                              aria-expanded={linking === s.id}
+                              aria-label={`Add ${s.name}'s LinkedIn link`}
+                              title="No LinkedIn link - add it"
+                              className="relative shrink-0 rounded-xs"
+                            >
+                              <LinkedInIcon className="size-[max(1.35rem,18px)] opacity-30 grayscale" />
+                              <span aria-hidden="true" className="absolute -right-2 -top-2 flex size-4 items-center justify-center rounded-full bg-brand text-caption font-medium text-white">+</span>
+                            </button>
+                          ) : (
+                            <span title="No LinkedIn link on record" className="shrink-0 opacity-25 grayscale">
+                              <LinkedInIcon className="size-[max(1.35rem,18px)]" />
+                            </span>
+                          )}
+                        </span>
+                        <span className="truncate text-small text-ink-3">{s.years > 0 ? `${s.years} years · ` : ""}{s.location}</span>
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className={CHIP + " bg-violet-soft text-violet"}>{s.sentBy ? `Sent by ${s.sentBy} · ${s.sentDay}` : `Uploaded ${s.sentDay}`}</span>
+                          <ShortlistedChip s={s} />
+                        </span>
                       </span>
-                    )}
-                  </span>
-                  <span className="min-w-0 space-y-0.5 text-[max(0.9625rem,12.5px)] text-ink-2 max-md:hidden">
-                    <span className="block truncate">L : {s.location}</span>
-                    <span className="block truncate">C : {s.company}</span>
-                    {s.years > 0 && <span className="block truncate">E : {s.years} years</span>}
-                  </span>
-                </button>
-                <div className="ml-auto flex items-center gap-[max(1.1rem,8px)]">
-                  <span className={CHIP + " bg-violet-soft text-violet"}>{s.sentBy ? `Sent by ${s.sentBy} · ${s.sentDay}` : `Uploaded ${s.sentDay}`}</span>
-                  {profileUrl(s.linkedin) ? (
-                    <a
-                      href={profileUrl(s.linkedin)}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={`Open ${s.name}'s LinkedIn profile`}
-                      title="Open the LinkedIn profile"
-                      className="flex size-[max(2.6rem,34px)] items-center justify-center rounded-full hover:bg-surface-2"
-                    >
-                      <LinkedInIcon className="size-[max(1.5rem,20px)]" />
-                    </a>
-                  ) : CAN_ACT && !s.lockedBy ? (
-                    <button
-                      type="button"
-                      onClick={() => setLinking((id) => (id === s.id ? null : s.id))}
-                      aria-expanded={linking === s.id}
-                      aria-label={`Add ${s.name}'s LinkedIn link`}
-                      title="No LinkedIn link - add it"
-                      className="relative flex size-[max(2.6rem,34px)] items-center justify-center rounded-full hover:bg-surface-2"
-                    >
-                      <LinkedInIcon className="size-[max(1.5rem,20px)] opacity-30 grayscale" />
-                      <span aria-hidden="true" className="absolute right-0 top-0 flex size-4 items-center justify-center rounded-full bg-brand text-caption font-medium text-white">+</span>
-                    </button>
-                  ) : (
-                    <span title="No LinkedIn link on record" className="flex size-[max(2.6rem,34px)] items-center justify-center opacity-25 grayscale">
-                      <LinkedInIcon className="size-[max(1.5rem,20px)]" />
                     </span>
-                  )}
-                  <RowAction s={s} onShortlist={() => shortlist([s.id])} />
-                  {CAN_ACT && !s.lockedBy && (
-                    // Delete asks once more on the row itself; the second press takes it off the job.
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (sureRow !== s.id) return setSureRow(s.id);
-                        setSureRow(null);
-                        remove([s.id]);
-                      }}
-                      onBlur={() => setSureRow((r) => (r === s.id ? null : r))}
-                      aria-label={sureRow === s.id ? `Press again to delete ${s.name}` : `Delete ${s.name}`}
-                      title={sureRow === s.id ? "Press again to delete" : "Delete this scoop"}
-                      className={
-                        "flex h-[max(2.6rem,34px)] items-center justify-center gap-1.5 rounded-full transition-colors " +
-                        (sureRow === s.id ? "bg-danger px-[max(1rem,12px)] text-small font-medium text-white" : "w-[max(2.6rem,34px)] text-ink-3 hover:bg-danger-soft hover:text-danger")
-                      }
-                    >
-                      <Bin />
-                      {sureRow === s.id && "Delete?"}
-                    </button>
-                  )}
+                    <CareerColumns career={s.career ?? [{ period: "Now", title: s.title, company: s.company }]} fit={factTicks(toPerson(s))} />
+                  </div>
+                  {/* Shown on hover, as on Database CVs; a touch screen and a half-pressed Delete keep them in sight. */}
+                  <div className={ROW_ACT + " absolute right-14 flex -translate-y-1/2 items-center gap-2 transition-opacity max-md:right-4 " + (sureRow === s.id ? "" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 max-md:pointer-events-auto max-md:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100")}>
+                    {CAN_ACT && !s.lockedBy && (
+                      // Delete asks once more on the row itself; the second press takes it off the job.
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (sureRow !== s.id) return setSureRow(s.id);
+                          setSureRow(null);
+                          remove([s.id]);
+                        }}
+                        onBlur={() => setSureRow((r) => (r === s.id ? null : r))}
+                        aria-label={sureRow === s.id ? `Press again to delete ${s.name}` : `Delete ${s.name}`}
+                        title={sureRow === s.id ? "Press again to delete" : "Delete this scoop"}
+                        className={
+                          "flex h-[max(2.6rem,34px)] items-center justify-center gap-1.5 rounded-full border transition-colors " +
+                          (sureRow === s.id ? "border-danger bg-danger px-[max(1rem,12px)] text-small font-medium text-white" : "w-[max(2.6rem,34px)] border-border-strong bg-surface text-ink-2 hover:bg-danger-soft hover:text-danger")
+                        }
+                      >
+                        <Bin />
+                        {sureRow === s.id && "Delete?"}
+                      </button>
+                    )}
+                    {!s.mine && !s.lockedBy && <RowAction s={s} onShortlist={() => shortlist([s.id])} />}
+                  </div>
                 </div>
                 {linking === s.id && !profileUrl(s.linkedin) && (
                   <form
-                    className="flex w-full flex-wrap items-center justify-end gap-2"
+                    className="flex w-full flex-wrap items-center justify-end gap-2 pb-3 pr-14 max-md:pr-4"
                     onSubmit={(e) => {
                       e.preventDefault();
                       saveLink(s, String(new FormData(e.currentTarget).get("link") ?? ""));
@@ -1144,6 +1161,24 @@ export default function ScoopsView() {
       )}
       {notice && <Toast key={notice.n} bold={notice.bold} rest={notice.rest} warn={notice.warn} />}
       {readingShown && reading && <CvPreview key={cvN} ref={cvBox} from={cvFrom} name={reading.name} title={reading.title} src={reading.cv} appId={job ? reading.id : undefined} openingId={job ?? undefined} onClose={() => setReadingOpen(false)} />}
+      </div>
+
+      {filtersOpen && mode === "list" && (
+        <FiltersPanel
+          applied={pf}
+          base={NEWEST}
+          rows={list.map(toPerson)}
+          places={places}
+          onLive={setPf}
+          onAsk={(q) => setFilters({ q })}
+          onClear={resetFilters}
+          onClose={closeFilters}
+          onApply={(d) => {
+            setPf(d);
+            closeFilters();
+          }}
+        />
+      )}
     </div>
   );
 }

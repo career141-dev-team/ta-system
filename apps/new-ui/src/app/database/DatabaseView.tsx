@@ -19,7 +19,7 @@ import {
   type Person,
   type Reply,
 } from "./aura";
-import { POOL, filterReply, panelOf } from "./aura";
+import { POOL, filterReply, fitOf, panelOf } from "./aura";
 import FilterBar, { PILL } from "./FilterBar";
 import TickBar from "../openings/[id]/TickBar";
 import { petSay } from "@/lib/pet";
@@ -46,6 +46,8 @@ import { chipsOf, jobIn, parseSavedTurns, pastChats, personOf, readLive, seriali
 // mark breathes while it looks (never spins).
 
 const CvPages = dynamic(() => import("../openings/[id]/CvPages"));
+// "See all": the Database CVs page itself, fed with this answer's people.
+const ResultsPage = dynamic(() => import("../openings/[id]/DatabaseCvsView"), { ssr: false });
 
 // Candidates (who we hold, and any word inside their CVs - one search, owner 14 Nov
 // 2026) or Referees (the references named on those CVs).
@@ -406,7 +408,10 @@ export default function DatabaseView() {
   // The chat the search is running for: only that chat shows it (2 Dec 2026: every chat looked busy).
   const [lookChat, setLookChat] = useState("");
   const [text, setText] = useState("");
-  const [expanded, setExpanded] = useState<string[]>([]);
+  // "See all" opens one answer's people as a page; its ticks are the same ones as on the tiles.
+  const [seeAll, setSeeAll] = useState("");
+  const [peopleTicks, setPeopleTicks] = useState<Record<string, string[]>>({});
+  const tickPeople = (turn: string) => (ids: string[]) => setPeopleTicks((all) => ({ ...all, [turn]: ids }));
   const [picked, setPicked] = useState<Person | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   // The chats fold away while a person is open; the icon brings them back.
@@ -576,7 +581,6 @@ ${t}` : t;
         return { ...x, turns };
       }),
     );
-    setExpanded((e) => (e.includes(turnId) ? e : [...e, turnId]));
   };
 
   // One message on the real database. Searches go to old AURA's own search; adding to
@@ -858,8 +862,37 @@ ${t}` : t;
     ? [...thread.turns].reverse().find((t) => t.from === "aura")?.id
     : undefined;
 
+  const all = thread?.turns.find((t) => t.id === seeAll);
+  const allPeople = all?.from === "aura" ? all.people : undefined;
+  // The page and the talk change places by the one switch.
+  const talk = useRef<HTMLDivElement>(null);
+  useSwap(talk, !!allPeople);
+
   return (
-    <div className="relative flex min-h-0 flex-1 max-md:flex-col">
+    <>
+    {allPeople && (
+      <ResultsPage
+        key={seeAll}
+        search={{
+          people: allPeople,
+          jobs: live ? positions.map((j) => ({ id: j.id, label: `${j.title} · ${j.client}` })) : JOBS.map((j) => ({ id: j, label: j })),
+          ticked: peopleTicks[seeAll] ?? [],
+          setTicked: tickPeople(seeAll),
+          onBack: () => setSeeAll(""),
+          onDownload: (ps) => void downloadCvs(filesOf(ps)),
+          ready: ready && {
+            label: ready.label,
+            save: () => {
+              saveBlob(ready.url, ready.name);
+              setTimeout(() => URL.revokeObjectURL(ready.url), 10_000);
+              setReady(null);
+            },
+          },
+        }}
+      />
+    )}
+    {/* Kept while the page is open, so Back finds the talk as it was left. */}
+    <div ref={talk} className={"relative min-h-0 flex-1 max-md:flex-col " + (allPeople ? "hidden" : "flex")}>
       {picked && (
         <button
           type="button"
@@ -996,15 +1029,10 @@ ${t}` : t;
                     key={t.id}
                     t={t}
                     latest={t.id === lastAura}
-                    open={expanded.includes(t.id)}
+                    ticked={peopleTicks[t.id] ?? []}
+                    setTicked={tickPeople(t.id)}
                     picked={picked?.id}
-                    onAll={() =>
-                      setExpanded((e) =>
-                        e.includes(t.id)
-                          ? e.filter((x) => x !== t.id)
-                          : [...e, t.id],
-                      )
-                    }
+                    onAll={() => setSeeAll(t.id)}
                     onPick={pick}
                     onSend={send}
                     onMore={() => void loadMore(thread.id, t.id)}
@@ -1080,6 +1108,7 @@ ${t}` : t;
         />
       )}
     </div>
+    </>
   );
 }
 
@@ -1458,7 +1487,8 @@ function Welcome({
 function Answer({
   t,
   latest,
-  open,
+  ticked,
+  setTicked,
   picked,
   onAll,
   onPick,
@@ -1471,7 +1501,8 @@ function Answer({
   t: Extract<Turn, { from: "aura" }>;
   onMore: () => void;
   latest: boolean;
-  open: boolean;
+  ticked: string[];
+  setTicked: (ids: string[]) => void;
   picked?: string;
   onAll: () => void;
   onPick: (p: Person) => void;
@@ -1589,7 +1620,8 @@ function Answer({
             people={t.people}
             more={t.more?.length ?? 0}
             onMore={onMore}
-            open={open}
+            ticked={ticked}
+            setTicked={setTicked}
             picked={picked}
             busy={busy}
             onAll={onAll}
@@ -1654,27 +1686,15 @@ const DownloadIcon = () => (
   </svg>
 );
 
-/** Circular fit-score ring matching the Opening's Database CVs rows. */
-function ScoreRing({ score }: { score: number }) {
-  const r = 24;
-  const c = 2 * Math.PI * r;
-  return (
-    <span className="relative flex size-[max(3.25rem,40px)] shrink-0 items-center justify-center text-small font-medium text-ink" title={`${score} match`}>
-      <svg viewBox="0 0 52 52" fill="none" strokeWidth="4" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
-        <circle cx="26" cy="26" r={r} className="stroke-surface-2" />
-        <circle cx="26" cy="26" r={r} strokeDasharray={`${(c * score) / 100} ${c}`} className={score >= 85 ? "stroke-brand" : "stroke-brand-leaf"} />
-      </svg>
-      {score}
-    </span>
-  );
-}
+const TINTS = ["bg-info-soft text-info", "bg-violet-soft text-violet", "bg-warn-soft text-warn", "bg-brand-soft text-brand"];
 
-/** The closest four, then "see all" opens every match under them. Uses the same
- *  horizontal layout as Database CVs: score ring, name + years/city, 3 recent roles
- *  with date ranges, green-tick highlights, and a Shortlist action on hover/selection. */
+/** The closest four as square tiles, then "see all", which opens every match as a page
+ *  laid out like an opening's Database CVs (owner, 2 Dec 2026). A tile opens the CV beside
+ *  the talk; ticked people can be exported, added to an opening or their CVs downloaded. */
 function Results({
   people,
-  open,
+  ticked,
+  setTicked,
   picked,
   busy,
   onAll,
@@ -1689,184 +1709,112 @@ function Results({
   /** How many more the search found, not loaded yet, and the press that loads the next page. */
   more?: number;
   onMore?: () => void;
-  open: boolean;
+  ticked: string[];
+  setTicked: (ids: string[]) => void;
   picked?: string;
   busy: boolean;
   onAll: () => void;
   onPick: (p: Person) => void;
   onShortlist: (p: Person) => void;
 }) {
-  const shown = open ? people : people.slice(0, 4);
-  const compact = !!picked;
   // Tick people, then download their CVs together (owner 28 Nov 2026), export them or
   // add them to an opening (PR 3, 30 Nov 2026) - so everyone can be ticked, and
   // Download takes only the ticked people with a CV file.
-  const [ticked, setTicked] = useState<string[]>([]);
   const withCv = people.filter((p) => p.cv && ticked.includes(p.id));
   const all = people.length > 0 && people.every((p) => ticked.includes(p.id));
-  const toggle = (id: string) => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
-  // "See all" / "Show fewer" changes the list in place: the one switch, not a jump.
-  const list = useRef<HTMLUListElement>(null);
-  useSwap(list, open);
-  const tick = (ok: boolean) => (
-    <span aria-hidden="true" className={"flex size-[1.05rem] shrink-0 items-center justify-center rounded-full " + (ok ? "bg-success-soft text-success" : "bg-warn-soft text-warn")}>
-      <svg viewBox="0 0 12 12" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d={ok ? "m2.5 6.2 2.3 2.3 4.7-4.9" : "M3 6h6"} />
-      </svg>
-    </span>
-  );
+  const toggle = (id: string) => setTicked(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]);
   return (
-    <div className="flex flex-col gap-[max(0.6rem,6px)]">
-      {people.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 text-small">
-          <label className="flex items-center gap-2 text-ink-2">
-            <input type="checkbox" checked={all} onChange={() => setTicked(all ? [] : people.map((p) => p.id))} className="size-[max(1.3rem,20px)] cursor-pointer accent-[var(--color-brand)]" />
-            {all ? "Untick all" : `Tick all ${people.length}`}
-          </label>
-          {ticked.length > 0 && (
-            <TickBar
-              candidateIds={ticked}
-              from="database"
-              sample={() => ({ title: "Database", columns: ["Name", "Phone", "Email", "LinkedIn", "Current designation", "Current company"], rows: people.filter((p) => ticked.includes(p.id)).map((p) => [p.name, "", "", "", p.title, p.company]) })}
-              onClear={() => setTicked([])}
-            />
-          )}
-          <button
-            type="button"
-            disabled={!withCv.length || busy}
-            onClick={() => onDownload(withCv)}
-            className="ml-auto flex h-[max(2.4rem,33px)] items-center gap-2 rounded-full bg-brand px-4 text-small font-medium text-white transition-colors hover:bg-brand-strong disabled:opacity-40"
-          >
-            <DownloadIcon />
-            {withCv.length ? `Download ${withCv.length} CV${withCv.length === 1 ? "" : "s"}` : "Tick people to download CVs"}
-          </button>
-        </div>
-      )}
-      <ul ref={list} className="@container divide-y divide-border overflow-hidden rounded-md border border-border bg-surface" aria-label="People found">
-        {shown.map((p, i) => {
+    <div className="@container">
+      {/* As wide as the tiles, so the buttons above end where the tiles end. */}
+      <div className="flex max-w-[calc(2*max(12.3rem,160px)+max(0.75rem,8px))] flex-col gap-[max(0.75rem,8px)] @min-[430px]:max-w-[calc(4*max(12.3rem,160px)+max(5.5rem,72px)+4*max(0.75rem,8px))]">
+      <div className="flex flex-wrap items-center gap-3 text-small">
+        <label className="flex items-center gap-2 text-ink-2">
+          <input type="checkbox" checked={all} onChange={() => setTicked(all ? [] : people.map((p) => p.id))} className="size-[max(1.3rem,20px)] cursor-pointer accent-[var(--color-brand)]" />
+          {all ? "Untick all" : `Tick all ${people.length}`}
+        </label>
+        {ticked.length > 0 && (
+          <TickBar
+            candidateIds={ticked}
+            from="database"
+            sample={() => ({ title: "Database", columns: ["Name", "Phone", "Email", "LinkedIn", "Current designation", "Current company"], rows: people.filter((p) => ticked.includes(p.id)).map((p) => [p.name, "", "", "", p.title, p.company]) })}
+            onClear={() => setTicked([])}
+          />
+        )}
+        <button
+          type="button"
+          disabled={!withCv.length || busy}
+          onClick={() => onDownload(withCv)}
+          className="ml-auto flex h-[max(2.4rem,33px)] items-center gap-2 rounded-full bg-brand px-4 text-small font-medium text-white transition-colors hover:bg-brand-strong disabled:opacity-40"
+        >
+          <DownloadIcon />
+          {withCv.length ? `Download ${withCv.length} CV${withCv.length === 1 ? "" : "s"}` : "Tick people to download CVs"}
+        </button>
+      </div>
+      {/* The four in one line, beside an open CV too (owner, 2 Dec 2026), "see all" after them; only a phone goes two by two.
+          A tile is the Figma one (1271:21087), 188.4 × 197.4 at 1920×950 (1rem = 15.32px), and narrows when the chat does. */}
+      <ul className={"grid grid-cols-2 gap-[max(0.75rem,8px)] " + (people.length > 4 ? "@min-[430px]:grid-cols-[repeat(4,minmax(0,1fr))_max(5.5rem,72px)]" : "@min-[430px]:grid-cols-[repeat(4,minmax(0,max(12.3rem,160px)))]")} aria-label="People found">
+        {people.slice(0, 4).map((p, i) => {
           const on = picked === p.id;
-          // People the search could not fully confirm come after the rest whatever their score: say so once, above the first.
-          const unsureStarts = !!p.unsure && !shown[i - 1]?.unsure;
-          const career = p.career?.length
-            ? p.career.slice(0, 3)
-            : p.title || p.company
-              ? [{ period: "", title: p.title, company: p.company }]
-              : [];
-          const rawReason = (p.why ?? "").split(" · ").filter((s) => s && !/^\d+(\.\d+)?\s*yrs?$/i.test(s) && !/^notice\s+/i.test(s));
-          const highlights: { ok: boolean; t: string }[] = [];
-          if (p.years > 0) highlights.push({ ok: true, t: `${p.years} years of experience` });
-          if (p.notice === 0) highlights.push({ ok: true, t: "can start now" });
-          else if (p.notice > 0 && p.notice < 99) highlights.push({ ok: p.notice <= 1, t: `${p.notice} month${p.notice === 1 ? "" : "s"} notice` });
-          if (rawReason[0] && highlights.length < 3) highlights.push({ ok: !/^not\b|missing|unclear/i.test(rawReason[0]), t: rawReason[0] });
-          if (!highlights.length && p.tags.length) highlights.push({ ok: true, t: p.tags.slice(0, 3).join(", ") });
-
+          // The line under the rule (Figma 1271:21075): the search's own reasons, years and notice among them.
+          const about = p.why || [...p.tags.slice(0, 2), p.years > 0 ? `${p.years} yrs` : "", p.notice < 99 ? `notice ${p.notice} mo` : ""].filter(Boolean).join(" · ");
           return (
-            <li key={p.id} className="group relative">
-              {unsureStarts && (
-                <p className="border-b border-border bg-surface-2 px-5 py-1.5 text-caption text-ink-3">
-                  Near matches: the people below miss, or have no record of, something you asked
-                </p>
-              )}
+            <li key={p.id} data-lift className="group relative flex flex-col gap-[max(0.5rem,6px)]">
               <input
                 type="checkbox"
                 checked={ticked.includes(p.id)}
                 onChange={() => toggle(p.id)}
                 aria-label={`Tick ${p.name}`}
                 title={p.cv ? `Tick ${p.name}` : `Tick ${p.name} (no CV file on record, so no CV download)`}
-                className="absolute left-4 top-1/2 z-10 size-[max(1.3rem,20px)] -translate-y-1/2 cursor-pointer accent-[var(--color-brand)]"
+                className="absolute right-[max(3.6rem,50px)] top-[max(1.65rem,19px)] @max-[860px]:right-[max(3.4rem,48px)] @max-[860px]:top-[max(1.12rem,14px)] z-10 size-[max(1.15rem,16px)] cursor-pointer accent-[var(--color-brand)]"
               />
               <button
                 type="button"
-                data-card
                 onClick={() => onPick(p)}
                 aria-current={on ? "true" : undefined}
                 title={p.cv ? "Open the CV" : "No CV file on record"}
-                className={
-                  // Laid out by the list's own width (a container query), so the rows fit the chat
-                  // beside the history, a CV panel or a phone (owner, 28 Nov 2026: "not responsive").
-                  "grid w-full grid-cols-1 items-center gap-x-[max(1rem,10px)] gap-y-2 py-3.5 pl-[max(3.6rem,46px)] pr-5 text-left transition-colors @min-[560px]:pr-[max(7.5rem,96px)] " +
-                  (compact
-                    ? "@min-[520px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
-                    : "@min-[560px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @min-[880px]:grid-cols-[minmax(0,1.2fr)_minmax(0,0.42fr)_minmax(0,1.1fr)_minmax(0,1fr)]") +
-                  " " +
-                  (on ? "bg-brand-tint" : "bg-surface hover:bg-canvas/60")
-                }
+                className={"flex min-h-[max(12.885rem,175px)] w-full min-w-0 flex-1 flex-col gap-[max(0.5rem,6px)] rounded-lg border p-[max(1rem,12px)] text-left transition-colors @max-[860px]:min-h-0 @max-[860px]:gap-1 @max-[860px]:px-[max(0.8rem,10px)] @max-[860px]:py-[max(0.7rem,9px)] " + (on ? "border-brand bg-brand-tint" : "border-transparent bg-canvas group-hover:border-border-strong")}
               >
-                <span className="flex min-w-0 items-center gap-3.5">
-                  <ScoreRing score={p.score} />
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-[max(1.05rem,14px)] font-medium text-ink">{p.name}</span>
-                    <span className="truncate text-small text-ink-3">
-                      {[p.years > 0 ? `${p.years} years` : "", p.city].filter(Boolean).join(" · ") || p.title}
+                <span className="flex w-full items-center justify-between gap-2">
+                  <span className={"flex size-[max(2.5rem,32px)] shrink-0 items-center justify-center rounded-full text-small font-medium @max-[860px]:size-[max(2rem,28px)] @max-[860px]:text-caption " + TINTS[i % TINTS.length]}>{initials(p.name)}</span>
+                  {p.score > 0 && (
+                    <span title={`${p.score} match`} className="ml-auto min-w-[max(2.1rem,28px)] shrink-0 rounded-sm bg-brand-soft px-2 py-0.5 text-center text-small text-brand">
+                      {p.score}
                     </span>
-                  </span>
-                </span>
-
-                {!compact && (
-                  <span className="hidden flex-col gap-1 text-small @min-[880px]:flex">
-                    {career.map((c, idx) => (
-                      <span key={idx} className={"min-h-[1lh] truncate " + (idx === 0 ? "font-medium text-brand" : "text-ink-3")}>
-                        {c.period}
-                      </span>
-                    ))}
-                  </span>
-                )}
-
-                <span className="flex min-w-0 flex-col gap-1 text-small">
-                  {career.length ? (
-                    career.map((c, idx) => (
-                      <span key={idx} className="truncate text-ink" title={[c.period, c.title, c.company].filter(Boolean).join(" · ")}>
-                        {c.title}
-                        {c.company && <span className="ml-1.5 text-ink-3">{c.company}</span>}
-                        {c.period && <span className="ml-1.5 text-ink-3 @min-[880px]:hidden">· {c.period}</span>}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-ink-3">No job history on file</span>
                   )}
                 </span>
-
-                {!compact && (
-                  <span className="flex min-w-0 flex-col gap-1 text-small text-ink-2 @min-[560px]:col-span-2 @min-[880px]:col-span-1">
-                    {highlights.slice(0, 3).map((x, idx) => (
-                      <span key={idx} className="flex items-start gap-2" title={x.t}>
-                        <span className="mt-[0.2rem]">{tick(x.ok)}</span>
-                        <span className="line-clamp-2">{x.t}</span>
-                      </span>
-                    ))}
+                <span className="w-full truncate text-body font-medium text-ink @max-[860px]:text-small">{p.name}</span>
+                <span className="line-clamp-2 min-h-[2lh] text-small leading-[1.3125rem] text-ink-3 @max-[860px]:leading-[1.55]">{[p.title, p.company].filter(Boolean).join(" · ")}</span>
+                <span className="mt-auto w-full border-t border-border pt-[max(0.45rem,5px)]">
+                  <span className="line-clamp-2 min-h-[2lh] text-caption leading-4 text-ink-2 @max-[860px]:leading-[1.55]">
+                  <b className="font-medium">{p.unsure ? "Near match" : fitOf(p.score)}</b>
+                  {about && ` · ${about}`}
                   </span>
-                )}
+                </span>
               </button>
-
-              <div className={"absolute right-4 top-1/2 flex -translate-y-1/2 items-center gap-2 transition-opacity duration-150 " + (on ? "" : "pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100")}>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onShortlist(p);
-                  }}
-                  title={`Add ${p.name} to a job`}
-                  className="flex h-[max(2.35rem,32px)] items-center rounded-full bg-brand px-4 text-small font-medium text-white hover:bg-brand-strong disabled:opacity-40"
-                >
-                  Shortlist
-                </button>
-              </div>
+              {/* Under the tile, in room always kept for it: it covers nothing and nothing moves. */}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onShortlist(p)}
+                title={`Add ${p.name} to a job`}
+                className={"flex h-[max(2rem,28px)] shrink-0 items-center justify-center self-center rounded-full bg-brand px-[max(1.75rem,22px)] text-small font-medium text-white transition-opacity duration-150 hover:bg-brand-strong disabled:opacity-40 " + (on ? "" : "pointer-events-none opacity-0 focus:pointer-events-auto focus:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 max-md:pointer-events-auto max-md:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100")}
+              >
+                Shortlist
+              </button>
             </li>
           );
         })}
+        {people.length > 4 && (
+          <li data-lift className="flex pb-[calc(max(2rem,28px)+max(0.5rem,6px))]">
+            <button type="button" onClick={onAll} aria-label={`See all ${people.length}`} className="flex w-full flex-col items-center justify-center gap-1 rounded-lg border border-border bg-surface py-4 hover:border-brand hover:bg-brand-tint">
+              <span className="text-h2 text-ink">{people.length}</span>
+              <span className="whitespace-nowrap text-small text-ink-3">see all</span>
+            </button>
+          </li>
+        )}
       </ul>
-      {people.length > 4 && (
-        <button
-          type="button"
-          onClick={onAll}
-          aria-expanded={open}
-          className="self-start rounded-full px-3 py-1.5 text-small font-medium text-brand-strong hover:bg-surface-2"
-        >
-          {open ? "Show fewer" : `See all ${people.length + more}`}
-        </button>
-      )}
-      {open && more > 0 && onMore && (
+      {/* Every match is shown (2 Dec 2026, #202): what the search found past the first pages loads 60 at a time. */}
+      {more > 0 && onMore && (
         <button
           type="button"
           disabled={busy}
@@ -1876,6 +1824,7 @@ function Results({
           Show {Math.min(60, more)} more · {more} not shown yet
         </button>
       )}
+      </div>
     </div>
   );
 }

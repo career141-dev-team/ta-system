@@ -2,24 +2,26 @@
 
 import { ViewSkeleton } from "@/app/Skeleton";
 import { door, jobFromAddress, useDoorMutation, useDoorQuery, useLive, type Answer, type DoorDone, cvUrl } from "@/lib/backend";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { DUR, EASE, gsap, useExit, useGSAP, useSwap } from "@/lib/gsap";
 import { useMe } from "@/lib/role";
-import { useFilters } from "@/lib/filters";
+import { matchesAll, useFilters } from "@/lib/filters";
 import { useWorkdayGate } from "@/lib/workday";
 import { BackButton, LinkedInIcon } from "./PipelineBoard";
-import { FitTick, periodOf, Ring } from "./DatabaseCvsView";
+import { CareerColumns, FilterChips, FiltersPanel, NEWEST, ROW_ACT, ROW_CHECK, ROW_PAD, ROW_WHO, Ring, bySort, chipsOf, countOf, factTicks, keep, periodOf, rowGrid, usePanelFilters } from "./DatabaseCvsView";
+import type { Person } from "../../database/aura";
+import { usePlaces } from "@/lib/places";
 import MoveForm from "./MoveForm";
+import { warmPdf } from "./CvPages";
 import MoveDialog from "./MoveDialog";
 import { profileUrl } from "./filters";
-import PillMenu from "./PillMenu";
 import { STAGES } from "./pipelineRules";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import { useJdApproved } from "./jdState";
-import { EXPERIENCE, FIELD_PILL, GENDERS, NOTICES, distinct, inBand, inRange } from "./filters";
+import { FIELD_PILL, educationText, useAllPlaces } from "./filters";
 import WorkdayBlocked from "./WorkdayBlocked";
 import { useLiftMenu } from "./liftMenu";
 
@@ -59,6 +61,11 @@ type Applicant = {
   industry?: string | null;
   qualification?: string | null;
   education?: string | null;
+  certifications?: string[];
+  /** Filter tags from the record, as on Database CVs. */
+  industries?: string[];
+  school?: string;
+  nationality?: string;
   /** The career shown in the result row, newest first (the sample has more than the CV read). */
   career?: { period: string; title: string; company: string }[];
   /** A few skills for the row (placeholder until the CV is read). */
@@ -111,17 +118,22 @@ const NEW: Applicant[] = [
 const NONE = (): Record<Tab, Applicant[]> => ({ new: [], shortlisted: [], notfit: [] });
 const ZERO = (): Record<Tab, number> => ({ new: 0, shortlisted: 0, notfit: 0 });
 
-type Filters = {
-  q: string; exp: string; fit: string; gender: string; location: string;
-  age: string; industry: string; qualification: string; education: string; notice: string;
-};
-const FILTER_KEYS: (keyof Filters)[] = ["exp", "fit", "gender", "location", "age", "industry", "qualification", "education", "notice"];
-const EMPTY_FILTERS: Filters = { q: "", exp: "", fit: "", gender: "", location: "", age: "", industry: "", qualification: "", education: "", notice: "" };
-const AGES = [
-  { value: "", label: "Any age" }, { value: "0-29", label: "Under 30" }, { value: "30-39", label: "30 to 39" },
-  { value: "40-49", label: "40 to 49" }, { value: "50-99", label: "50 or older" },
-];
-const has = (value: string | null | undefined, word: string) => (value ?? "").toLowerCase().includes(word.toLowerCase());
+/** An applicant as the shared Database CVs filters and ticks read a person. */
+const toPerson = (a: Applicant): Person => ({
+  id: a.id, name: a.name, title: a.title, company: a.company, city: a.location, cv: a.cv,
+  years: a.yearsOnFile === false ? 0 : a.years,
+  notice: a.noticeOnFile === false ? Number.NaN : Math.round(a.notice / 30),
+  noticeDays: a.noticeOnFile === false ? Number.NaN : a.notice,
+  gender: a.gender ?? undefined,
+  education: educationText(a) || undefined,
+  quals: [a.qualification, ...(a.certifications ?? [])].filter((v): v is string => !!v),
+  industries: a.industries ?? (a.industry ? [a.industry] : []),
+  school: a.school ?? a.education ?? undefined,
+  nationality: a.nationality,
+  tags: a.skills ?? [],
+  score: a.fit,
+  career: a.career,
+});
 
 const POSTS: Post[] = [
   {
@@ -189,7 +201,7 @@ type DoorPosts = Answer<{
 type DoorApps = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
+  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
 // A post's applicant by its stage: still to look at, shortlisted (any stage after), or turned down.
 const tabOf = (stage: string): Tab => (stage === "new_cvs" || stage === "matched_candidates" ? "new" : stage === "rejected" ? "notfit" : "shortlisted");
@@ -256,11 +268,18 @@ export default function LinkedInJobView() {
   // The TA System's list tools, as in Scoops: search and filters on Apply (or Enter),
   // tick several by their initials and Shortlist selected, a click reads the CV.
   // The applicant filters are kept per opening for the visit (src/lib/filters.ts).
-  const { f: draft, set: setFilters } = useFilters(
-    "linkedin:" + (typeof window === "undefined" ? "" : (jobFromAddress() ?? "demo")),
-    EMPTY_FILTERS,
-  );
+  const scope = typeof window === "undefined" ? "" : (jobFromAddress() ?? "demo");
+  const { f: draft, set: setFilters } = useFilters("linkedin:" + scope, { q: "" });
+  // The same Filters panel as Database CVs, a second page beside the list.
+  const [pf, setPf] = usePanelFilters("linkedin-panel:" + scope);
+  const places = usePlaces();
+  useAllPlaces(places?.all);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const fBtn = useRef<HTMLButtonElement>(null);
+  const closeFilters = () => {
+    setFiltersOpen(false);
+    requestAnimationFrame(() => fBtn.current?.focus());
+  };
   // "Shortlist selected" turns the tickboxes on; the button then shows the count and
   // runs the shortlist, with a drawn tick (as in Scoops).
   const [selecting, setSelecting] = useState(false);
@@ -306,8 +325,8 @@ export default function LinkedInJobView() {
           // fit 0 = not scored yet; the row and filters treat it so.
           linkedin: x.linkedinUrl ?? undefined,
           fit: Math.round(x.score ?? 0), years: x.years ?? 0, notice: x.noticeDays ?? 0, yearsOnFile: x.years != null, noticeOnFile: x.noticeDays != null,
-          age: x.age, gender: x.gender, qualification: x.qualification, education: x.education,
-          industry: x.company ?? undefined,
+          age: x.age, gender: x.gender, qualification: x.qualification, education: x.education, certifications: x.certifications,
+          industries: x.industries, school: x.school ?? undefined, nationality: x.nationality ?? undefined,
           career: x.jobs?.length ? x.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
           lockedBy: x.ownerId && x.ownerId !== realApps.me ? firstName(realApps.names[x.ownerId]) ?? "another TA" : undefined,
           movedFrom: x.movedFrom,
@@ -343,22 +362,16 @@ export default function LinkedInJobView() {
   const rows: { a: Applicant; postId: string; postTitle: string }[] = (all ? posts : post ? [post] : []).flatMap((p) =>
     p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })),
   );
-  // Until some applicant is scored the Fit filter and tick stay away.
-  const scored = rows.some(({ a }) => a.fit > 0);
-  const q = draft.q.trim().toLowerCase();
-  const shown = rows.filter(
-    ({ a }) =>
-      (!q || [a.name, a.title, a.company].some((t) => t.toLowerCase().includes(q))) &&
-      inRange(a.years, draft.exp) &&
-      (!scored || a.fit >= Number(draft.fit || 0)) &&
-      (!draft.gender || !a.gender || has(a.gender, draft.gender)) &&
-      (!draft.location || has(a.location, draft.location)) &&
-      inBand(a.age, draft.age) &&
-      (!draft.industry || [a.industry, a.company, a.title].some((t) => has(t, draft.industry))) &&
-      (!draft.qualification || has(a.qualification, draft.qualification)) &&
-      (!draft.education || has(a.education, draft.education)) &&
-      inBand(a.noticeOnFile === false ? null : a.notice, draft.notice),
-  );
+  const people = rows.map(({ a }) => toPerson(a));
+  const byChosen = bySort(pf.sort);
+  const shown = rows
+    .filter(({ a }) => keep(pf)(toPerson(a)) && matchesAll(draft.q, a.name, a.title, a.company, a.location, ...(a.career ?? []).flatMap((c) => [c.title, c.company])))
+    .sort((x, y) => byChosen(toPerson(x.a), toPerson(y.a)));
+  const chips = chipsOf(pf, setPf);
+  const clearAll = () => {
+    setPf(NEWEST);
+    setFilters({ q: "" });
+  };
   const keyOf = (postId: string, a: Applicant) => postId + ":" + a.id;
   const free = (a: Applicant) => tab === "new" && !a.lockedBy && !gate;
   const pickable = shown.filter(({ a, postId }) => free(a) && picked.includes(keyOf(postId, a)));
@@ -516,10 +529,12 @@ export default function LinkedInJobView() {
   // Still reading this opening: a skeleton of the view, never an empty list that looks final (19 Nov).
   if (job && realPosts === undefined) return <ViewSkeleton />;
   return (
-    <div className="flex min-h-0 flex-1 flex-col px-[max(1.5rem,14px)] pb-[max(2.5rem,12px)] pt-[max(1.4rem,14px)] max-md:overflow-y-auto max-md:pt-11">
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,27.5rem)_minmax(0,1fr)] gap-x-[max(1.75rem,14px)] max-md:grid-cols-1 max-md:gap-y-6">
+    <div className="flex min-h-0 flex-1 max-md:flex-col">
+      {/* Two pages in one white board, as Database CVs: with Filters open the posts step aside and the filters are the second page. */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-[max(1.5rem,14px)] pb-[max(2.5rem,12px)] pt-[max(1.4rem,14px)] max-md:overflow-y-auto max-md:pt-11">
+      <div className={"grid min-h-0 flex-1 gap-x-[max(1.75rem,14px)] max-md:grid-cols-1 max-md:gap-y-6 " + (filtersOpen ? "grid-cols-1" : "grid-cols-[minmax(0,27.5rem)_minmax(0,1fr)]")}>
         {/* Posts */}
-        <aside className="flex min-h-0 flex-col">
+        <aside className={"min-h-0 flex-col " + (filtersOpen ? "hidden" : "flex")}>
           <BackButton />
           <div className="mt-[max(1.3rem,12px)] flex items-center justify-between">
             <h3 className="text-h3 font-medium text-ink">Posts</h3>
@@ -574,7 +589,7 @@ export default function LinkedInJobView() {
         </aside>
 
         {/* The chosen post (or all posts). Its left border is the design's divider. */}
-        <section ref={side} className="mt-[max(0.7rem,0px)] md:mt-[3.1rem] flex min-h-0 flex-col gap-[max(1.25rem,12px)] short:overflow-y-auto short:[scrollbar-width:thin] border-l border-border pl-[max(1.875rem,14px)] max-md:mt-0 max-md:border-l-0 max-md:pl-0">
+        <section ref={side} className={"mt-[max(0.7rem,0px)] md:mt-[3.1rem] flex min-h-0 flex-col gap-[max(1.25rem,12px)] short:overflow-y-auto short:[scrollbar-width:thin] max-md:mt-0 " + (filtersOpen ? "" : "border-l border-border pl-[max(1.875rem,14px)] max-md:border-l-0 max-md:pl-0")}>
           {gate && <WorkdayBlocked what="shortlist applicants" />}
           {post ? (
             <PostHeader
@@ -630,15 +645,17 @@ export default function LinkedInJobView() {
               />
             </label>
             <button
+              ref={fBtn}
               type="button"
-              onClick={() => setFiltersOpen((v) => !v)}
+              onClick={() => setFiltersOpen(true)}
               aria-expanded={filtersOpen}
-              className={FIELD_PILL + " text-ink-2 hover:border-border-strong hover:text-ink aria-expanded:border-border-strong aria-expanded:text-ink"}
+              className={(filtersOpen ? "hidden " : "") + FIELD_PILL + " flex items-center gap-2 text-ink-2 hover:border-border-strong hover:text-ink"}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-[1.1em]" aria-hidden="true">
                 <path d="M4 6h16M7 12h10M10 18h4" />
               </svg>
-              Filters{FILTER_KEYS.filter((k) => draft[k]).length ? ` · ${FILTER_KEYS.filter((k) => draft[k]).length}` : ""}
+              Filters
+              {countOf(pf) > 0 && <span className="rounded-full bg-ink px-2 py-0.5 text-caption font-medium leading-none text-white">{countOf(pf)}</span>}
             </button>
             <span className="text-small text-ink-3">{shown.length} shown</span>
             {moving ? (
@@ -706,99 +723,81 @@ export default function LinkedInJobView() {
               ))}
           </div>
 
+          <FilterChips chips={chips} />
+
           <div className="flex min-h-0 flex-1 gap-[max(1.25rem,12px)] short:flex-none max-md:flex-col">
           <ul className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-2 [scrollbar-width:none] short:flex-none short:overflow-visible">
             {(fullKey === listKey ? shown : shown.slice(0, 8)).map(({ a, postId, postTitle }) => {
               // The same row as Database CVs: score, who, career, why (owner's Figma 1515:7533).
-              // No dated history on an applicant yet: the title alone, never a made-up "Now".
-              const career = a.career ?? [{ period: "", title: a.title, company: a.company }];
-              const fit = [
-                a.yearsOnFile === false || !a.years ? { ok: false, t: "years not on file" } : { ok: true, t: `${a.years} years of experience` },
-                a.noticeOnFile === false ? { ok: false, t: "notice not on file" } : { ok: a.notice <= 1, t: a.notice <= 1 ? "can start now" : `notice ${a.notice} days` },
-                ...(a.fit > 0 ? [{ ok: a.fit >= 80, t: `${a.fit} fit for this role` }] : []),
-              ];
+              // No dated history on the CV: the current job reads "Now", as on Database CVs.
+              const career = a.career ?? [{ period: "Now", title: a.title, company: a.company }];
+              const tickable = selecting || !!moving;
+              const openCv = (from: HTMLElement) => {
+                setCvFrom(from.closest<HTMLElement>("li, article") ?? from);
+                setReading(a);
+                setReadingOpen(true);
+                setCvN((n) => n + 1);
+              };
               return (
                 <li key={postId + a.id} className="group relative border-b border-border last:border-0">
-                  <div className="grid w-full grid-cols-[minmax(0,1.2fr)_minmax(0,0.3fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-[max(1rem,10px)] rounded-md py-4 pl-4 pr-[max(16rem,190px)] text-left max-xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] max-xl:[&>:nth-child(2)]:hidden max-xl:[&>:nth-child(4)]:hidden max-md:grid-cols-1">
-                    <span className="flex min-w-0 items-center gap-4">
-                      {(selecting || moving) && (
-                        <input
-                          type="checkbox"
-                          disabled={moving ? !movable(a, tab) : !free(a)}
-                          checked={picked.includes(keyOf(postId, a))}
-                          aria-label={`Select ${a.name}`}
-                          onChange={() => setPicked((p) => (p.includes(keyOf(postId, a)) ? p.filter((k) => k !== keyOf(postId, a)) : [...p, keyOf(postId, a)]))}
-                          className="size-[max(1.15rem,16px)] shrink-0 cursor-pointer accent-brand disabled:cursor-default disabled:opacity-30"
-                        />
-                      )}
+                  {tickable && (
+                    <input
+                      type="checkbox"
+                      disabled={moving ? !movable(a, tab) : !free(a)}
+                      checked={picked.includes(keyOf(postId, a))}
+                      aria-label={`Select ${a.name}`}
+                      onChange={() => setPicked((p) => (p.includes(keyOf(postId, a)) ? p.filter((k) => k !== keyOf(postId, a)) : [...p, keyOf(postId, a)]))}
+                      className={"absolute left-1.5 " + ROW_CHECK + " z-10 size-[max(1.15rem,15px)] -translate-y-1/2 cursor-pointer accent-brand disabled:cursor-default disabled:opacity-30"}
+                    />
+                  )}
+                  {/* The whole row opens the CV, as on Database CVs. The name button is the keyboard's way in;
+                      the row's own links and buttons keep their jobs. */}
+                  <div
+                    data-press
+                    onClick={(e) => !(e.target as HTMLElement).closest("a, button, input, [data-own]") && openCv(e.currentTarget)}
+                    onPointerEnter={() => a.cv && warmPdf(a.cv)}
+                    className={rowGrid(filtersOpen) + "w-full cursor-default rounded-lg " + ROW_PAD + " pl-11 pr-[max(16.5rem,170px)] text-left transition-colors group-hover:bg-canvas/60 max-md:pr-[max(11rem,120px)] " + (picked.includes(keyOf(postId, a)) ? "bg-canvas" : "")}
+                  >
+                    <span className={ROW_WHO}>
                       {a.fit > 0 ? (
                         <Ring score={a.fit} />
                       ) : (
-                        <span className="flex size-[max(3.25rem,40px)] shrink-0 items-center justify-center rounded-full bg-info-soft text-body font-medium text-info">{initials(a.name)}</span>
+                        <span title="Not scored yet" className="flex size-[max(3.25rem,40px)] shrink-0 items-center justify-center rounded-full bg-info-soft text-body font-medium text-info">{initials(a.name)}</span>
                       )}
-                      {/* The name opens the CV, with Download in its corner. */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          setCvFrom(e.currentTarget.closest<HTMLElement>("li, article") ?? e.currentTarget);
-                          setReading(a);
-                          setReadingOpen(true);
-                          setCvN((n) => n + 1);
-                        }}
-                        title="Read the CV"
-                        className="flex min-w-0 flex-col text-left"
-                      >
-                        <span className="flex items-center gap-2">
-                          <span className="truncate text-h3 font-medium text-ink hover:text-brand">{a.name}</span>
-                          {a.lockedBy && <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-caption font-medium text-warn">Shortlisted by {a.lockedBy}</span>}
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="flex min-w-0 items-center gap-2">
+                          {/* The name opens the CV, with Download in its corner. */}
+                          <button
+                            type="button"
+                            onClick={(e) => openCv(e.currentTarget)}
+                            title="Read the CV"
+                            className="min-w-0 cursor-default truncate text-left text-h3 font-medium text-ink hover:text-brand"
+                          >
+                            {a.name}
+                          </button>
+                          {profileUrl(a.linkedin) ? (
+                            <a href={profileUrl(a.linkedin)} target="_blank" rel="noreferrer" aria-label={`Open ${a.name}'s LinkedIn profile`} title="LinkedIn profile" className="shrink-0 rounded-xs transition-opacity hover:opacity-80">
+                              <LinkedInIcon className="size-[max(1.35rem,18px)]" />
+                            </a>
+                          ) : (
+                            // Another recruiter's claim refuses the link (ui/manage), so no pencil then.
+                            !a.lockedBy && <AddLinkedIn name={a.name} onSave={(link) => saveLink(a, postId, link)} />
+                          )}
                         </span>
                         <span className="truncate text-small text-ink-3">{a.yearsOnFile === false ? "" : `${a.years} years · `}{a.location}</span>
+                        {a.lockedBy && <span className="mt-1 self-start rounded-full bg-warn-soft px-2 py-0.5 text-caption font-medium text-warn">Shortlisted by {a.lockedBy}</span>}
                         {a.movedFrom && (
                           <span className="mt-1 self-start rounded-full bg-violet-soft px-2 py-0.5 text-caption text-violet">
                             {a.movedFrom.copied ? "Copied" : "Moved"} from {a.movedFrom.opening} · {a.movedFrom.post}
                           </span>
                         )}
-                        {a.skills && (
-                          <span className="mt-1 flex flex-wrap gap-1">
-                            {a.skills.slice(0, 3).map((k) => (
-                              <span key={k} className="rounded-full bg-surface-2 px-2 py-0.5 text-caption text-ink-2">{k}</span>
-                            ))}
-                          </span>
-                        )}
-                      </button>
-                      {profileUrl(a.linkedin) ? (
-                        <a href={profileUrl(a.linkedin)} target="_blank" rel="noreferrer" aria-label={`Open ${a.name}'s LinkedIn profile`} title="LinkedIn profile" className="shrink-0 rounded-xs transition-opacity hover:opacity-80">
-                          <LinkedInIcon className="size-[max(1.35rem,18px)]" />
-                        </a>
-                      ) : (
-                        // Another recruiter's claim refuses the link (ui/manage), so no pencil then.
-                        !a.lockedBy && <AddLinkedIn name={a.name} onSave={(link) => saveLink(a, postId, link)} />
-                      )}
+                      </span>
                     </span>
-                    <span className="flex flex-col gap-1.5 text-small max-md:hidden">
-                      {career.map((c, i) => (
-                        <span key={i} className={"truncate " + (i === 0 ? "font-medium text-brand" : "text-ink-3")}>{c.period}</span>
-                      ))}
-                    </span>
-                    <span className="flex min-w-0 flex-col gap-1.5 text-small max-md:mt-2">
-                      {career.map((c, i) => (
-                        <span key={i} className="truncate text-ink">
-                          {c.title} <span className="ml-1 text-ink-3">{c.company}</span>
-                        </span>
-                      ))}
-                    </span>
-                    <span className="flex min-w-0 flex-col gap-1.5 text-small text-ink-2 max-md:hidden">
-                      {fit.map((x) => (
-                        <span key={x.t} className="flex items-center gap-2">
-                          <FitTick ok={x.ok} />
-                          <span className="truncate">{x.t}</span>
-                        </span>
-                      ))}
-                      <span className="truncate text-ink-3">{a.applied}{all && ` · ${postTitle}`}</span>
-                    </span>
+                    <CareerColumns career={career} fit={factTicks(toPerson(a))} note={a.applied + (all ? ` · ${postTitle}` : "")} />
                   </div>
+                  {/* Shown on hover, as on Database CVs; a touch screen keeps them in sight. */}
                   {tab === "new" && !a.lockedBy && !moving && (
-                    <div className="absolute right-4 top-1/2 flex -translate-y-1/2 items-center gap-2">
+                    <div className={ROW_ACT + " pointer-events-none absolute right-14 flex -translate-y-1/2 items-center gap-2 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 max-md:pointer-events-auto max-md:right-4 max-md:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"}>
                       <button
                         type="button"
                         disabled={!!gate}
@@ -806,11 +805,15 @@ export default function LinkedInJobView() {
                           setAsk({ a, postId });
                           setAskOpen(true);
                         }}
-                        className={GHOST}
+                        aria-label="Not a fit"
+                        title="Not a fit"
+                        className="flex size-[max(2.6rem,34px)] items-center justify-center rounded-full border border-border-strong bg-surface text-ink-2 hover:bg-surface-2 disabled:opacity-40"
                       >
-                        Not a fit
+                        <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.33" strokeLinecap="round" aria-hidden="true">
+                          <path d="M12 4 4 12M4 4l8 8" />
+                        </svg>
                       </button>
-                      <button type="button" disabled={!!gate} onClick={() => send(a, postId, "shortlisted")} className={BTN + " bg-brand text-white hover:bg-brand-strong disabled:opacity-40"}>
+                      <button type="button" disabled={!!gate} onClick={() => send(a, postId, "shortlisted")} className="flex h-[max(2.6rem,34px)] items-center rounded-full bg-brand px-5 text-small font-medium text-white hover:bg-brand-strong disabled:opacity-40">
                         Shortlist
                       </button>
                     </div>
@@ -825,24 +828,38 @@ export default function LinkedInJobView() {
                 </button>
               </li>
             )}
-            {shown.length === 0 && <li className="pt-8 text-center text-small text-ink-3">{rows.length ? "No applicant matches these filters." : "No applicants here."}</li>}
+            {shown.length === 0 && (
+              <li className="pt-8 text-center text-small text-ink-3">
+                {rows.length ? "No applicant matches these filters. " : "No applicants here."}
+                {rows.length > 0 && (
+                  <button type="button" onClick={clearAll} className="font-medium text-brand hover:underline">
+                    Clear the filters
+                  </button>
+                )}
+              </li>
+            )}
           </ul>
-          {filtersOpen && (
-            <FilterDrawer
-              scored={scored}
-              value={draft}
-              onChange={setFilters}
-              onClose={() => setFiltersOpen(false)}
-              options={{
-                locations: distinct(rows.map(({ a }) => a.location)),
-                qualifications: distinct(rows.map(({ a }) => a.qualification)),
-                educations: distinct(rows.map(({ a }) => a.education)),
-              }}
-            />
-          )}
           </div>
         </section>
       </div>
+      </div>
+
+      {filtersOpen && (
+        <FiltersPanel
+          applied={pf}
+          base={NEWEST}
+          rows={people}
+          places={places}
+          onLive={setPf}
+          onAsk={(q) => setFilters({ q })}
+          onClear={clearAll}
+          onClose={closeFilters}
+          onApply={(d) => {
+            setPf(d);
+            closeFilters();
+          }}
+        />
+      )}
 
       {notice && <Toast key={notice.n} bold={notice.bold} rest={notice.rest} warn={notice.warn} />}
       {readingShown && reading && <CvPreview key={cvN} ref={cvBox} from={cvFrom} name={reading.name} title={reading.title} src={reading.cv} appId={job ? reading.id : undefined} openingId={job ?? undefined} onClose={() => setReadingOpen(false)} />}
@@ -1002,7 +1019,7 @@ function AddLinkedIn({ name, onSave }: { name: string; onSave: (link: string) =>
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   return (
-    <div ref={root} className="relative shrink-0">
+    <div ref={root} data-own className="relative shrink-0">
       <button type="button" aria-expanded={open} aria-label={`Add ${name}'s LinkedIn link`} title="Add LinkedIn link" onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 rounded-full p-1 text-ink-3 hover:bg-surface-2 hover:text-ink">
         <LinkedInIcon className="size-[max(1.35rem,18px)] opacity-40 grayscale" />
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-[max(0.95rem,13px)]" aria-hidden="true">
@@ -1293,77 +1310,3 @@ const MenuIcon = ({ d }: { d: string }) => (
     <path d={d} />
   </svg>
 );
-
-/** The applicant filters, opening from the right side of the list: the list gives way
- *  and gets narrower. Filters take effect as they are chosen. */
-function FilterDrawer({ value, onChange, onClose, options, scored }: {
-  value: Filters;
-  onChange: (v: Partial<Filters>) => void;
-  onClose: () => void;
-  options: { locations: string[]; qualifications: string[]; educations: string[] };
-  /** Some applicant has a fit score; without one the Fit group is left out. */
-  scored: boolean;
-}) {
-  const box = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (box.current) gsap.from(box.current, { width: 0, opacity: 0, duration: DUR.base, ease: EASE.out, clearProps: "width,opacity" });
-  }, []);
-  const group = (label: string, name: Exclude<keyof Filters, "q" | "industry">, opts: { value: string; label: string }[]) => (
-    <fieldset className="flex flex-col gap-1">
-      <legend className="mb-1 text-caption font-medium text-ink-3">{label}</legend>
-      {opts.map((o) => (
-        <label key={o.value} className="flex cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5 text-small text-ink hover:bg-surface-2">
-          <input type="radio" name={name} checked={value[name] === o.value} onChange={() => onChange({ [name]: o.value })} className="accent-brand" />
-          {o.label}
-        </label>
-      ))}
-    </fieldset>
-  );
-  const pick = (label: string, name: "location" | "qualification" | "education", vals: string[]) => (
-    <label className="block">
-      <span className={CAPTION + " mb-1 block text-ink-3"}>{label}</span>
-      {/* The app's own pill menu, as every other filter (not the browser's dropdown). */}
-      <PillMenu
-        options={[{ value: "", label: `Any ${label.toLowerCase()}` }, ...vals.map((v) => ({ value: v, label: v }))]}
-        initial={value[name]}
-        onChange={(v) => onChange({ [name]: v })}
-        mark="tick"
-        pillClass={FIELD_PILL + " w-full justify-between text-ink-2"}
-      />
-    </label>
-  );
-  const clear = () => onChange(Object.fromEntries(FILTER_KEYS.map((k) => [k, ""])) as Partial<Filters>);
-  return (
-    <aside ref={box} aria-label="Filters" onKeyDown={(e) => e.key === "Escape" && onClose()} className="flex w-[max(17rem,220px)] shrink-0 flex-col gap-4 overflow-y-auto rounded-md border border-border bg-surface p-4 max-md:w-auto">
-      <div className="flex items-center gap-2">
-        <p className="text-h3 font-medium text-ink">Filters</p>
-        <button type="button" onClick={clear} disabled={!FILTER_KEYS.some((k) => value[k])} className="ml-auto text-small font-medium text-brand disabled:text-ink-3">
-          Clear all
-        </button>
-        <button type="button" onClick={onClose} aria-label="Close filters" className="flex size-7 items-center justify-center rounded-full text-ink-3 hover:bg-surface-2 hover:text-ink">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="size-3.5" aria-hidden="true">
-            <path d="M6 6l12 12M18 6 6 18" />
-          </svg>
-        </button>
-      </div>
-      <p className="text-caption text-ink-3">People with nothing on file for a filter stay in the list.</p>
-      {group("Experience", "exp", EXPERIENCE.map((o) => ({ value: o.value, label: o.label })))}
-      {scored &&
-        group("Fit", "fit", [
-          { value: "", label: "Any fit" },
-          { value: "80", label: "Strong fit · 80 or more" },
-          { value: "60", label: "60 or more" },
-        ])}
-      {group("Gender", "gender", GENDERS)}
-      {group("Age", "age", AGES)}
-      {group("Notice", "notice", NOTICES)}
-      <label className="block">
-        <span className={CAPTION + " mb-1 block text-ink-3"}>Industry or employer</span>
-        <input value={value.industry} onChange={(e) => onChange({ industry: e.target.value })} placeholder="e.g. Manufacturing" className={FIELD} />
-      </label>
-      {pick("Location", "location", options.locations)}
-      {pick("Qualification", "qualification", options.qualifications)}
-      {pick("Education", "education", options.educations)}
-    </aside>
-  );
-}

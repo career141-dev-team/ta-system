@@ -42,6 +42,13 @@ ok("one person: their CV counts only when the file is there", () => {
   assert.equal(personOf({ ...c, noticePeriodDays: 30, noticePeriod: null }, null, "").notice, "30 days");
 });
 
+ok("filter tags ride on a row only when the record holds them", () => {
+  const p = personOf({ id: "c2", fullName: "A", industries: ["Banking"], educationInstitution: " University of Colombo ", nationality: "Sri Lankan" } as Candidate, null, "");
+  assert.deepEqual([p.industries, p.school, p.nationality], [["Banking"], "University of Colombo", "Sri Lankan"]);
+  const bare = personOf({ id: "c3", fullName: "B", industries: [] as string[] } as Candidate, null, "");
+  assert.ok(!("industries" in bare) && !("school" in bare) && !("nationality" in bare));
+});
+
 ok("a whole address shows as its town, and a near match never scores like a match", () => {
   assert.equal(townOf("No. 39, Isipathana Mawatha, Colombo 05"), "Colombo 05");
   assert.equal(townOf("18/1/4, Karunathilake Road, Nugegoda, Sri Lanka"), "Nugegoda, Sri Lanka");

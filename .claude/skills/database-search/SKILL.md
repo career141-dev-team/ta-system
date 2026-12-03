@@ -466,3 +466,4 @@ sources:
   docs/CONTACT-DISCOVERY-API.md
   tests/contactRule.test.ts
 -->
+- 2026-12-02 AURA's Database chat (`apps/new-ui/src/app/database/DatabaseView.tsx`): an answer shows its closest four as square tiles (tick box, Shortlist on hover) and a "see all" tile; a tile opens the CV beside the chat. "See all" opens `openings/[id]/DatabaseCvsView` with a `search` prop: same rows, Filters panel, CV dialog and keys, no "Not for this job"; Shortlist asks which job (`candidateCall shortlistMatch`); ticks are shared with the tiles (Clear / Export / Add to opening / Download CVs); Back returns to the chat. `personOf` (`src/lib/uiDatabase.ts`) now sends `industries`, `school` (the record's most recent institution) and `nationality` when on file, so those filter lists work there; chats saved before this have no tags. Needs a release of the old app server (the search route) to show on live. Test: `tests/uidatabase.test.ts`.
