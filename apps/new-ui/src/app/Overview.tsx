@@ -21,7 +21,7 @@ import { PAGES, turn } from "./Board";
 // opens when you pick it, with everything it had.
 
 type Rect = { left: number; top: number; width: number; height: number };
-type Snap = { path: string; href: string; label: string; node: HTMLElement; rect: Rect; scrolls: [number, number, number][]; at?: number };
+type Snap = { path: string; href: string; label: string; node: HTMLElement; rect: Rect; scrolls: [number, number, number][]; at?: number; later?: () => { node: HTMLElement } };
 type Tile = { path: string; href: string; label: string; snap?: Snap };
 
 /** Copies of the pages you visited, newest last. */
@@ -49,10 +49,36 @@ function labelOf(path: string, main: HTMLElement) {
 /** An inert copy of `el`'s contents in a fresh div with `className`: canvases painted
  *  (a copied canvas comes out blank), ids and the page's own lookups stripped, and
  *  where its scrolled parts stood. Shared with the opening's board of tabs. */
-export function copyOf(el: HTMLElement, className: string) {
+/** A tile's copy keeps at most this many items of any list (cards, rows, columns). */
+const TRIM = 12;
+export function copyOf(el: HTMLElement, className: string, trim = false) {
   const node = document.createElement("div");
   node.className = className;
   for (const c of el.childNodes) node.appendChild(c.cloneNode(true));
+  // A tile is a small picture: past the first few cards or rows of a list nothing shows,
+  // yet every one of them had to be laid out and painted when Back was pressed (owner,
+  // 4 Dec 2026: "when I click back it takes more time"). Lists are cut on the copy only;
+  // the page keeps all its rows. Done before the walk below, so indexes stay paired.
+  if (trim) {
+    const cut = (from: Element, to: Element) => {
+      const a = from.children;
+      const b = to.children;
+      for (let i = b.length - 1; i >= TRIM; i--) b[i].remove();
+      for (let i = 0; i < Math.min(TRIM, a.length, b.length); i++) cut(a[i], b[i]);
+    };
+    const kids = [...node.children];
+    [...el.children].forEach((x, i) => kids[i] && cut(x, kids[i]));
+    // The walk below pairs the page's elements with the copy's; after a cut they no
+    // longer line up, so only canvases (drawn pages) are carried, by position in place.
+    const fromC = el.querySelectorAll("canvas");
+    const toC = node.querySelectorAll("canvas");
+    if (fromC.length === toC.length) fromC.forEach((x, i) => x.width && toC[i].getContext("2d")?.drawImage(x, 0, 0));
+    for (const c of node.querySelectorAll("[id]")) if (!c.closest("svg")) c.removeAttribute("id");
+    for (const n of ["data-card-id", "data-panel", "data-board-body", "data-view-stage"]) for (const c of node.querySelectorAll(`[${n}]`)) c.removeAttribute(n);
+    node.setAttribute("aria-hidden", "true");
+    node.inert = true;
+    return { node, scrolls: [] as Snap["scrolls"] };
+  }
   const from = el.querySelectorAll<HTMLElement>("*");
   const to = node.querySelectorAll<HTMLElement>("*");
   const scrolls: Snap["scrolls"] = [];
@@ -152,7 +178,7 @@ const OPEN = "overview:open";
 const BOARD = "overview:board";
 
 /** One tab on a board of tabs: its picture (`copyOf`) at the size it is shown. */
-export type BoardTile = { key: string; label: string; node: HTMLElement; rect: Rect; scrolls?: Snap["scrolls"] };
+export type BoardTile = { key: string; label: string; node: HTMLElement; rect: Rect; scrolls?: Snap["scrolls"]; later?: () => { node: HTMLElement } };
 type BoardSet = { key: string; label: string; on: boolean };
 type BoardOpen = {
   title: string;
@@ -259,7 +285,7 @@ export default function Overview() {
       path: t.key,
       href: "",
       label: t.label,
-      snap: { path: t.key, href: "", label: t.label, node: t.node, rect: t.rect, scrolls: t.scrolls ?? [] },
+      snap: { path: t.key, href: "", label: t.label, node: t.node, rect: t.rect, scrolls: t.scrolls ?? [], later: t.later },
     }));
     mouse.current = "";
     setSel(Math.max(0, d.cur));
@@ -353,6 +379,34 @@ export default function Overview() {
   // into its place in the grid while the dotted canvas zooms out behind it, then the
   // other pages slide in from their side, their names rise out of a blur, and the
   // ring settles round the pick.
+  // A board of tabs opens on light sketches so Back is instant; the tabs already
+  // opened get their real pictures once the zoom has landed, one a frame, so no
+  // single frame pays for them all (owner 4 Dec 2026: "feel instant back").
+  useEffect(() => {
+    if (!open?.board) return;
+    const todo = open.tiles.filter((t) => t.snap?.later);
+    if (!todo.length) return;
+    let raf = 0;
+    const step = () => {
+      const t = todo.shift();
+      const snap = t?.snap;
+      const slot = snap && root.current?.querySelector<HTMLElement>(`[data-slot="${CSS.escape(t.path)}"]`);
+      if (snap?.later && slot && snap.node.parentElement === slot) {
+        const { node } = snap.later();
+        snap.later = undefined;
+        node.style.cssText = snap.node.style.cssText;
+        slot.replaceChild(node, snap.node);
+        snap.node = node;
+      }
+      if (todo.length) raf = requestAnimationFrame(step);
+    };
+    const wait = setTimeout(() => (raf = requestAnimationFrame(step)), 550);
+    return () => {
+      clearTimeout(wait);
+      cancelAnimationFrame(raf);
+    };
+  }, [open]);
+
   useLayoutEffect(() => {
     if (!open || !root.current || !grid) return;
     const el = root.current;
@@ -389,14 +443,19 @@ export default function Overview() {
     const fly = flyer(el, snap0.node, snap0.rect);
     const { shown: shown0 } = fit(open.tiles[open.cur]);
     const k0 = land.width / snap0.rect.width;
-    gsap.set(labels, { opacity: 0, y: 6, filter: "blur(3px)" });
+    // A board of tabs (Back inside an opening) zooms quicker and moves only position and
+    // fade: its corner clip and the names' blur repainted whole pages every frame
+    // (owner, 4 Dec 2026: "while we get the tab animation, it takes more time").
+    const B = open.board;
+    const Z = B ? 0.45 : ZOOM;
+    gsap.set(labels, B ? { opacity: 0, y: 6 } : { opacity: 0, y: 6, filter: "blur(3px)" });
     gsap.set(head, { opacity: 0, y: -6 });
     gsap.set(ring.current, { ...ringBox(s0), opacity: 0, scale: 1.03, transformOrigin: "50% 50%" });
     // The canvas and the moving copy get their own layers, so nothing repaints while
     // they move (a full-window dotted background scaling was the stutter).
     gsap.set([back, fly, ...tiles], { willChange: "transform, opacity" });
     gsap.set(back, { opacity: 0, scale: 1.12, transformOrigin: "50% 45%" });
-    gsap.set(fly, { clipPath: clipFor(1, 1) });
+    gsap.set(fly, { clipPath: B ? "none" : clipFor(1, 1) });
     // The others grow in where they stand - no sliding in from the sides - spreading
     // out from the one you were in.
     const c0 = grid.cells[open.cur];
@@ -415,14 +474,14 @@ export default function Overview() {
       }
     };
     const tl = gsap.timeline({ defaults: { ease: EASE.out } });
-    tl.to(back, { opacity: 1, scale: 1, duration: ZOOM, ease: ZOOM_EASE }, 0)
-      .to(fly, { ...toward(land, snap0.rect), clipPath: clipFor(shown0, k0), duration: ZOOM, ease: ZOOM_EASE, onComplete: home }, 0);
+    tl.to(back, { opacity: 1, scale: 1, duration: Z, ease: ZOOM_EASE }, 0)
+      .to(fly, { ...toward(land, snap0.rect), ...(B ? {} : { clipPath: clipFor(shown0, k0) }), duration: Z, ease: ZOOM_EASE, onComplete: home }, 0);
     tiles.forEach((t, i) => {
-      if (i !== open.cur) tl.to(t, { opacity: 1, scale: 1, duration: 0.6, ease: "power2.out" }, ZOOM * 0.4 + far(i) * 0.06);
+      if (i !== open.cur) tl.to(t, { opacity: 1, scale: 1, duration: B ? 0.35 : 0.6, ease: "power2.out" }, Z * (B ? 0.2 : 0.4) + far(i) * (B ? 0.03 : 0.06));
     });
-    tl.to(labels, { opacity: 1, y: 0, filter: "blur(0px)", duration: DUR.slow, stagger: 0.03 }, ZOOM * 0.65)
-      .to(head, { opacity: 1, y: 0, duration: DUR.slow }, ZOOM * 0.55)
-      .to(ring.current, { opacity: 1, scale: 1, duration: DUR.slow }, ZOOM * 0.85)
+    tl.to(labels, { opacity: 1, y: 0, ...(B ? {} : { filter: "blur(0px)" }), duration: DUR.slow, stagger: B ? 0.015 : 0.03 }, Z * 0.65)
+      .to(head, { opacity: 1, y: 0, duration: DUR.slow }, Z * 0.55)
+      .to(ring.current, { opacity: 1, scale: 1, duration: DUR.slow }, Z * 0.85)
       .set([back, ...tiles], { clearProps: "willChange" });
     // A held-back frame never leaves the page stuck in its copy.
     const done = setTimeout(() => {
@@ -488,17 +547,19 @@ export default function Overview() {
     const fly = flyer(el, t.snap!.node, at);
     const { shown } = fit(t);
     const k = from.width / at.width;
-    gsap.set(fly, { ...toward(from, at), clipPath: clipFor(shown, k), willChange: "transform, opacity" });
+    gsap.set(fly, { ...toward(from, at), clipPath: o.board ? "none" : clipFor(shown, k), willChange: "transform, opacity" });
     const back = el.querySelector("[data-backdrop]");
     gsap.set(back, { willChange: "transform, opacity" });
     const others = tiles.filter((_, j) => j !== i);
     const tl = gsap.timeline({ defaults: { ease: EASE.out } });
     // The others fade back where they stand while the picked one grows to the full
     // board and the canvas zooms in behind it.
-    tl.to(others, { opacity: 0, scale: 0.94, duration: 0.4, ease: "power2.in" }, 0)
+    // A board of tabs zooms back in quicker, moving only position and fade (as it opened).
+    const Z = o.board ? 0.45 : ZOOM;
+    tl.to(others, { opacity: 0, scale: 0.94, duration: o.board ? 0.25 : 0.4, ease: "power2.in" }, 0)
       .to([...el.querySelectorAll("[data-tile-label]"), el.querySelector("[data-head]"), ring.current], { opacity: 0, duration: DUR.base }, 0)
-      .to(fly, { x: 0, y: 0, scale: 1, clipPath: clipFor(1, 1), duration: ZOOM, ease: ZOOM_EASE }, 0)
-      .to(back, { opacity: 0, scale: 1.12, duration: ZOOM, ease: ZOOM_EASE }, 0.05);
+      .to(fly, { x: 0, y: 0, scale: 1, ...(o.board ? {} : { clipPath: clipFor(1, 1) }), duration: Z, ease: ZOOM_EASE }, 0)
+      .to(back, { opacity: 0, scale: 1.12, duration: Z, ease: ZOOM_EASE }, 0.05);
     let landed = false;
     const land = () => {
       if (landed) return;
