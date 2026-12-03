@@ -21,7 +21,7 @@ import os from "node:os";
 import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { createAgent, type AgentModelCaller, type AgentModelResponse, type AgentResult } from "./agent";
+import { cacheLast, createAgent, type AgentModelCaller, type AgentModelResponse, type AgentResult } from "./agent";
 import { createQueryAgent, type LastSearch } from "./agent2";
 import { createFast, type Reading } from "./fast";
 import { createQuerier } from "./query";
@@ -156,7 +156,7 @@ async function ask(system: string, user: string): Promise<string | null> {
           method: "POST",
           headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
           // No temperature: the API refuses it for this model (26 Nov 2026), and a refused call is a lost check.
-          body: JSON.stringify({ model: MODEL, max_tokens: 6000, thinking: { type: "disabled" }, system, messages: [{ role: "user", content: user }] }),
+          body: JSON.stringify({ model: MODEL, max_tokens: 6000, thinking: { type: "disabled" }, system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: user }] }),
           signal: AbortSignal.timeout(25_000),
         });
         if (r.status === 429 || r.status >= 500) throw new Error(String(r.status));
@@ -223,7 +223,7 @@ const callAgentModel: AgentModelCaller = async ({ system, messages, tools, finis
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: m1, max_tokens: 4096, system, messages, tools }),
+        body: JSON.stringify({ model: m1, max_tokens: 4096, system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: cacheLast(messages), tools }),
         signal: AbortSignal.timeout(25_000),
       });
       if (r.status >= 500) throw new Error(String(r.status));
@@ -261,7 +261,7 @@ const callAgent2Model: AgentModelCaller = async ({ system, messages, tools, fini
           thinking: { type: "adaptive" },
           output_config: { effort: agent2Effort() },
           system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-          messages,
+          messages: cacheLast(messages),
           tools,
         }),
         signal: AbortSignal.timeout(45_000),
