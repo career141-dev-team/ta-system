@@ -94,7 +94,8 @@ export default function Motion() {
     const down = (e: PointerEvent) => {
       if (e.button !== 0) return;
       held = target(e, PRESS);
-      if (held) gsap.to(held, { scale: 0.96, duration: DUR.tap, ease: EASE.out, overwrite: "auto" });
+      // At most 4px in from each side: on a wide row 4% pulled an edge control out from under the pointer, and the click was lost.
+      if (held) gsap.to(held, { scale: Math.max(0.96, 1 - 8 / held.offsetWidth), duration: DUR.tap, ease: EASE.out, overwrite: "auto" });
     };
     const up = () => {
       if (!held) return;

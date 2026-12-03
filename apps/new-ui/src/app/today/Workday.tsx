@@ -571,6 +571,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
             key={active}
             checks={checksOf(active)}
             position={today.find((p) => p.id === active)?.title}
+            job={desk ? active : undefined}
             lead={liveDay ? "your TA Lead" : PERSON.Lead.name.split(" ")[0]}
             onExcuse={(key, reason) =>
               desk && liveDay

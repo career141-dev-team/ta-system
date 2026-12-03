@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { DUR, EASE, gsap } from "@/lib/gsap";
-import { EXCUSABLE, leftBeforeEod, type Check, type CheckKey } from "./checks";
+import { EXCUSABLE, checkHref, leftBeforeEod, type Check, type CheckKey } from "./checks";
 
 // Today's Checks for the position chosen in the rail (the old drawer): what is done,
 // what is left before its End of day email, each with the view to do it in. An open
@@ -14,12 +14,15 @@ import { EXCUSABLE, leftBeforeEod, type Check, type CheckKey } from "./checks";
 export default function ChecksList({
   checks,
   position,
+  job,
   lead,
   onExcuse,
 }: {
   checks: Check[];
   /** The position these checks belong to (picked in the rail above). */
   position?: string;
+  /** Signed in: that position's job id, so a link opens its own opening. */
+  job?: string;
   lead: string;
   onExcuse: (key: CheckKey, reason: string | undefined) => void;
 }) {
@@ -105,7 +108,7 @@ export default function ChecksList({
                 )}
                 {!c.done && !c.excuse && writing !== c.key && (
                   <span className="mt-[4px] flex flex-wrap gap-x-4 gap-y-1.5 whitespace-nowrap text-[12px]">
-                    <Link href="/openings/demo" className="font-medium text-brand hover:underline" title={`Open ${c.view}`}>
+                    <Link href={checkHref(c, job)} className="font-medium text-brand hover:underline" title={`Open ${c.view}`}>
                       Open {c.view}
                     </Link>
                     {EXCUSABLE.includes(c.key) && (

@@ -1,3 +1,5 @@
+import type { WorkView } from "../openings/[id]/view";
+
 // Today's Checks, one list per position on the day (the TA System's workday drawer,
 // workday skill "What each work mode requires", 16 Nov 2026). A 100% position needs
 // the whole hunt; Follow-up and Add-on only what an EOD for returning work needs
@@ -25,6 +27,8 @@ export type Check = {
   todo: string;
   /** Where the work is done (the opening's view). */
   view: string;
+  /** That view's ?view= key. */
+  to: WorkView;
   done: boolean;
   /** "Couldn't complete this task": the reason the lead reads. */
   excuse?: string;
@@ -33,15 +37,18 @@ export type Check = {
 };
 
 const ALL: Omit<Check, "done">[] = [
-  { key: "jd_review", label: "Job description reviewed", todo: "Read the approved JD and confirm it", view: "Job Description" },
-  { key: "linkedin_post", label: "LinkedIn post", todo: "Add the live LinkedIn post's link", view: "LinkedIn Job" },
-  { key: "suggestions", label: "Suggestions decided", todo: "Select or rule out every suggestion", view: "Suggestions" },
-  { key: "excel_profiles", label: "Your Excel profiles", todo: "Add at least 1 profile of your own", view: "Excel Tables" },
-  { key: "director_cv", label: "Director Review candidates", todo: "No eligible candidates today - an activity-only email is allowed", view: "Pipeline" },
-  { key: "chatgpt", label: "ChatGPT share link", todo: "Paste a chatgpt.com/share link", view: "Midday & EOD" },
-  { key: "midday_email", label: "Midday email", todo: "Send the midday email", view: "Midday & EOD" },
-  { key: "daily_email", label: "End of day email", todo: "Send the End of day email", view: "Midday & EOD" },
+  { key: "jd_review", label: "Job description reviewed", todo: "Read the approved JD and confirm it", view: "Job Description", to: "jd" },
+  { key: "linkedin_post", label: "LinkedIn post", todo: "Add the live LinkedIn post's link", view: "LinkedIn Job", to: "linkedin-job" },
+  { key: "suggestions", label: "Suggestions decided", todo: "Select or rule out every suggestion", view: "Suggestions", to: "hh-suggestions" },
+  { key: "excel_profiles", label: "Your Excel profiles", todo: "Add at least 1 profile of your own", view: "Excel Tables", to: "hh-tables" },
+  { key: "director_cv", label: "Director Review candidates", todo: "No eligible candidates today - an activity-only email is allowed", view: "Pipeline", to: "pipeline" },
+  { key: "chatgpt", label: "ChatGPT share link", todo: "Paste a chatgpt.com/share link", view: "Midday & EOD", to: "midday" },
+  { key: "midday_email", label: "Midday email", todo: "Send the midday email", view: "Midday & EOD", to: "midday" },
+  { key: "daily_email", label: "End of day email", todo: "Send the End of day email", view: "Midday & EOD", to: "midday" },
 ];
+
+/** Where a check's "Open …" goes: that view of the job (of the sample opening with no job). */
+export const checkHref = (c: Pick<Check, "to">, job?: string) => `/openings/demo?${job ? `job=${job}&` : ""}view=${c.to}`;
 
 /** The checks a TA's drawer shows, by key (the candidate checks stay hidden, as in the old system). */
 export const KNOWN = new Map(ALL.map((c) => [c.key as string, c]));
