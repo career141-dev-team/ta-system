@@ -73,6 +73,12 @@ const ALLOWED_PUBLIC = new Set<string>([
   // Master Sheet (2 Dec, stage C): the old lists for the desk; no link or number leaves. Read only.
   "ui/masterSheet:search",
   "ui/masterSheet:list",
+  // 3 Dec: the Master Sheet as a chat - totals, people search, and a person's own saved shortcuts.
+  "ui/masterSheet:overview",
+  "ui/masterSheet:people",
+  "ui/masterSheet:saved",
+  "ui/masterSheet:save",
+  "ui/masterSheet:unsave",
   "ui/followUp:chat",
   "ui/followUp:act",
   // The opening page rings (21 Nov, R5): the old Overview targets, read only.
