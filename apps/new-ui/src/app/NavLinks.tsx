@@ -22,6 +22,7 @@ export const LINKS: [string, string, Role[]][] = [
   // strategies inside each opening, so a TA and TA Support do not see this link.
   ["Strategy Planner", "/strategy", ROLES.filter((r) => r !== "TA" && r !== "TA Support")],
   ["Database", "/database", ROLES],
+  ["Master Sheet", "/master-sheet", ROLES],
   ["LinkedIn Search", "/linkedin-search", ROLES],
   ["Excel Tables", "/excel-tables", ["TA Support"]],
   ["TA Track", "/ta-track", ROLES],
@@ -72,7 +73,7 @@ export function NavLinks({ pathname = "" }: { pathname?: string }) {
             }}
             className={
               // Same height, never squeezed, text big enough to read at a glance (owner, 14 Nov).
-              "relative flex shrink-0 items-center border-r border-border px-[max(1.5rem,14px)] text-[max(1rem,14.5px)] transition-colors " +
+              "relative flex shrink-0 items-center border-r border-border px-[max(1.5rem,14px)] max-[1519px]:px-[9px] text-[max(1rem,14.5px)] transition-colors " +
               // The open page: filled, with a brand line on the bar's bottom edge.
               (active
                 ? "bg-surface-2 text-ink shadow-[inset_0_-2px_0_var(--color-brand)]"

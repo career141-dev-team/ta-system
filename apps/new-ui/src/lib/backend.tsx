@@ -232,6 +232,8 @@ export const door = {
   setTarget: makeFunctionReference<"mutation">("ui/placements:setTarget"),
   track: makeFunctionReference<"query">("ui/track:report"),
   feedbackNumbers: makeFunctionReference<"query">("ui/feedbackNumbers:month"),
+  masterSearch: makeFunctionReference<"query">("ui/masterSheet:search"),
+  masterList: makeFunctionReference<"query">("ui/masterSheet:list"),
   followUpChat: makeFunctionReference<"query">("ui/followUp:chat"),
   followUpAct: makeFunctionReference<"mutation">("ui/followUp:act"),
   accessAvailable: makeFunctionReference<"query">("ui/access:available"),
