@@ -247,12 +247,18 @@ export function closeWish(text: string): "close" | "anyway" | null {
 
 /** Before closing: what is still open, said once, so the TA can tick, skip or move it -
  *  never a block (a task that genuinely cannot be done carries to tomorrow). Null = close. */
-export function closeCheck(open: { title: string; kind?: string }[]): { ask: string; options: string[] } | null {
-  if (!open.length) return null;
+export function closeCheck(open: { title: string; kind?: string }[], checks: string[] = []): { ask: string; options: string[] } | null {
+  if (!open.length && !checks.length) return null;
   const eod = open.some((t) => t.kind === "eod_email");
-  const names = open.slice(0, 3).map((t) => t.title).join(", ") + (open.length > 3 ? ` and ${open.length - 3} more` : "");
+  const list = (xs: string[]) => xs.slice(0, 3).join(", ") + (xs.length > 3 ? ` and ${xs.length - 3} more` : "");
+  const parts = [
+    open.length ? `${open.length} plan ${open.length === 1 ? "task is" : "tasks are"} still open (${list(open.map((t) => t.title))}).` : "",
+    // Live AURA's required checks (workday skill): done, or "Couldn't do it" with a reason.
+    checks.length ? `Today's Checks not done: ${list(checks)} - finish them, or use "Couldn't do it" with a reason where it allows.` : "",
+    eod ? "Your EOD is not sent yet - sending it closes the day by itself." : "",
+  ].filter(Boolean);
   return {
-    ask: `Before you close: ${open.length} ${open.length === 1 ? "task is" : "tasks are"} still open (${names}).${eod ? " Your EOD is not sent yet - sending it closes the day by itself." : ""} Tick what is done, or skip what cannot be done with a reason. If you close now, open tasks carry to tomorrow.`,
+    ask: `Before you close: ${parts.join(" ")} If you close now, open tasks carry to tomorrow.`,
     options: ["Close anyway", "Keep working"],
   };
 }

@@ -75,7 +75,15 @@ export const change = action({
     if (/^\s*keep working\s*$/i.test(text)) return { ok: true, message: "Carry on. Send the EOD when you finish - it closes the day for you." };
     const wish = closeWish(text);
     if (wish) {
-      const ask = wish === "close" ? closeCheck(plan.tasks.filter((t) => t.state === "planned" || t.state === "doing")) : null;
+      let checks: string[] = [];
+      if (wish === "close") {
+        // Today's Checks as live AURA keeps them (the stored checklist), EOD itself left out.
+        const day = (await ctx.runQuery(api.ui.day.today, {})) as { ok: true; view: { active?: { jobs: { title: string; eodChecks?: { key: string; label: string; status?: string; exception?: unknown }[] }[] } | null } } | { ok: false };
+        for (const j of day.ok ? day.view.active?.jobs ?? [] : [])
+          for (const c of j.eodChecks ?? []) if (c.status !== "complete" && !c.exception && !c.key.startsWith("daily_email")) checks.push(`${c.label} (${j.title})`);
+        checks = checks.slice(0, 10);
+      }
+      const ask = wish === "close" ? closeCheck(plan.tasks.filter((t) => t.state === "planned" || t.state === "doing"), checks) : null;
       if (ask) return { ok: true, ask: true, message: ask.ask, options: ask.options };
       const shut = (await ctx.runMutation(api.ui.plan.close, {})) as { ok: boolean; message: string };
       return shut.ok ? { ok: true, message: shut.message } : refused(shut.message);

@@ -376,6 +376,9 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   eq("close: words", ["close my day", "I'm done for today", "close anyway", "finish my day at 9pm", "close the SAP role"].map(closeWish), ["close", "close", "anyway", null, null]);
   eq("close: nothing open closes at once", closeCheck([]), null);
   eq("close: open tasks are named, with a way to close anyway", closeCheck([{ title: "EOD", kind: "eod_email" }])?.options, ["Close anyway", "Keep working"]);
+  eq("close: live AURA's unfinished checks are named too", /Today's Checks not done: LinkedIn job post \(SAP\)/.test(closeCheck([], ["LinkedIn job post (SAP)"])?.ask ?? ""), true);
+  const mailSrc = read("apps/new-ui/src/app/openings/[id]/DailyEmailView.tsx");
+  eq("eod screen: the link and the midday follow live AURA's rules", mailSrc.includes("built?.scoopsOnly || researchExcused") && mailSrc.includes("built?.middayRequired"), true);
   const planSrc = read("convex/ui/plan.ts");
   eq("plan: approve only after Start workday", planSrc.includes("Start your workday first, then approve the plan."), true);
   eq("plan: tasks are deleted only while the plan is a draft", planSrc.indexOf('plan.state !== "draft"') > 0 && planSrc.indexOf('plan.state !== "draft"') < planSrc.indexOf("ctx.db.delete"), true);

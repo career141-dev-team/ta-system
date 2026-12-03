@@ -337,7 +337,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The email the backend builds (ui/email:compose, 19 Nov D5 step 1). */
 type Row = { applicationId: string; name: string; age: string; notice: string; notes: string[]; currentCompany: string; currentDesignation: string; currentRemuneration: string; expectedRemuneration: string };
-type DoorCompose = Answer<{ email: { rows: Row[]; effort: Record<string, number | string | null>; to: string[]; cc: string[]; subject: string } }>;
+type DoorCompose = Answer<{ email: { rows: Row[]; effort: Record<string, number | string | null>; to: string[]; cc: string[]; subject: string; middayRequired?: boolean; scoopsOnly?: boolean } }>;
 const fromRow = (r: Row): Cand => ({
   id: r.applicationId, name: r.name, age: r.age, notice: r.notice, company: r.currentCompany, designation: r.currentDesignation,
   current: r.currentRemuneration, expected: r.expectedRemuneration, cv: "ready", extra: {}, edited: [], notes: r.notes.join("\n"),
@@ -462,6 +462,13 @@ export default function DailyEmailView() {
   // The email as the backend built it, to tell the TA's changes from the record's.
   const built = real?.ok ? real.email : null;
   const [linkOk, setLinkOk] = useState(false);
+  // Live AURA's own rules (3 Dec 2026 cross-check): the research link is asked of a TA
+  // only - never of a lead, not when every candidate is a scoop, not when the TA
+  // excused the ChatGPT check ("Couldn't do it"); a midday comes first only when the
+  // desk's midday policy is on. Signed out, the sample keeps its fixed rules.
+  const researchExcused = !!liveDay?.active?.jobs.find((j) => j.jobId === job)?.eodChecks?.some((c) => c.key.startsWith("chatgpt") && !!c.exception);
+  const needLink = !me.lead && !(signedIn && (built?.scoopsOnly || researchExcused));
+  const middayFirst = signedIn ? built?.middayRequired ?? true : MIDDAY_REQUIRED;
   const [linkSaving, setLinkSaving] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [showSent, setShowSent] = useState(false);
@@ -556,11 +563,11 @@ export default function DailyEmailView() {
       if (!mail.reviewed) left.push("tick that you reviewed it");
     } else {
       // A missed day's End of day still needs the research link; a lead's never does.
-      if (!linkOk && !(me.lead && isEod)) left.push("the research link");
+      if (!linkOk && needLink) left.push("the research link");
       // Only a TA is held to the checks and to "midday before End of day".
       if (isEod && !mail.missed && !me.lead) {
         checks.filter((c) => !c.done).forEach((c) => left.push(c.label));
-        if (MIDDAY_REQUIRED && !middaySent) left.push("a midday email first");
+        if (middayFirst && !middaySent) left.push("a midday email first");
       }
     }
     // An End of day goes with every CV or not at all; a midday goes without one that is not ready.
@@ -592,8 +599,8 @@ export default function DailyEmailView() {
     mail && !readOnly && !mail.revisedOf
       ? [
           ...(isEod && !mail.missed && !me.lead ? checks.map((c) => c.done) : []),
-          ...(isEod && !mail.missed && !me.lead && MIDDAY_REQUIRED ? [middaySent] : []),
-          ...(me.lead && isEod ? [] : [linkOk]),
+          ...(isEod && !mail.missed && !me.lead && middayFirst ? [middaySent] : []),
+          ...(needLink ? [linkOk] : []),
         ]
       : [];
   const stepsDone = steps.filter(Boolean).length;
@@ -763,7 +770,7 @@ export default function DailyEmailView() {
       // old server with the old page's own form, and the old send runs, every rule
       // included: the CV files and workbook (D5 step 3) and saving the TA's edits
       // back to the candidate after it goes (D5 step 4).
-      if (!linkConfirmed && !linkOk) return say("Add your ChatGPT link and confirm it first.", undefined, true);
+      if (needLink && !linkConfirmed && !linkOk) return say("Add your ChatGPT link and confirm it first.", undefined, true);
       // The backend builds the table from the records: typed-in rows and added columns cannot go with it yet.
       if (rows.some((r) => r.manual) || mail.cols.length) return say("Typed-in rows and added columns cannot be sent from this screen yet. Take them out, or send this one in AURA.", undefined, true);
       const was = new Set([...(built?.to ?? []), ...(built?.cc ?? [])]);
