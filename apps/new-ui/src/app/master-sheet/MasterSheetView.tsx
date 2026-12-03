@@ -7,9 +7,10 @@ import { gsap, useGSAP, useSwap } from "@/lib/gsap";
 import { Answer, Examples, Insights, Tiles } from "./Answers";
 import { IdeasBox } from "./People";
 import ListView from "./ListView";
-import { readAsk, readTurns } from "./ask";
+import { readAsk, readTurn, type Ask } from "./ask";
+import { door, useDoorAction, useLive } from "@/lib/backend";
 import { Orb, RowsSkeleton } from "./bits";
-import { useChats, useMyOpenings, useOverview, useShelf, type Chat } from "./data";
+import { useChats, useMyOpenings, useOverview, useShelf, type Chat, type Turn } from "./data";
 import type { MyOpening, PastList } from "./types";
 
 // Master Sheet (3 Dec 2026, owner): the desk's data warehouse, worked by talking to it -
@@ -27,6 +28,10 @@ const dayStart = () => new Date().setHours(0, 0, 0, 0);
 /** Times for new chats and turns, read only when something is said (never while drawing). */
 const stamp = () => Date.now();
 
+/** What each turn shows: what AURA's AI read it as, else the plain rules with the turn before. */
+const asksOf = (turns: Turn[]) => turns.reduce<Ask[]>((out, t) => [...out, t.ask ?? readTurn(t.text, out.at(-1))], []);
+type Read = { ok: true; ask: Ask; reply: string } | { ok: false; message: string };
+
 export default function MasterSheetView() {
   const { chats, put, load, drop } = useChats();
   const [openId, setOpenId] = useState("");
@@ -38,25 +43,51 @@ export default function MasterSheetView() {
   const main = useRef<HTMLDivElement>(null);
   useSwap(main, place.kind === "list" ? place.list.id : place.kind + openId);
 
+  const live = useLive();
+  const readWithAi = useDoorAction(door.masterAsk);
+  // The chats as they are now: an AI answer lands seconds later, after more may have been said.
+  const latest = useRef(chats);
+  useEffect(() => {
+    latest.current = chats;
+  }, [chats]);
   const chat = chats.find((c) => c.id === openId);
   const change = (id: string, fn: (c: Chat) => Chat) => {
-    const c = chats.find((x) => x.id === id);
+    const c = latest.current.find((x) => x.id === id) ?? chats.find((x) => x.id === id);
     if (c) put(fn(c));
+  };
+
+  /** AURA reads the message with the whole chat (3 Dec, owner: "they need to get all from the
+   *  chat... filter the previous results through the whole chat"). */
+  const readTurnWithAi = async (chatId: string, turnId: number, text: string, before: Turn[]) => {
+    const asks = asksOf(before);
+    let got: Read;
+    try {
+      got = (await readWithAi({ text, history: before.map((t, i) => ({ said: t.text, state: JSON.stringify(asks[i]) })) })) as Read;
+    } catch {
+      got = { ok: false, message: "" };
+    }
+    change(chatId, (c) => ({ ...c, turns: c.turns.map((t) => (t.id === turnId ? { ...t, reading: false, ...(got.ok ? { ask: got.ask, reply: got.reply } : {}) } : t)) }));
   };
 
   const say = (raw: string, working?: MyOpening) => {
     const text = raw.trim();
     if (!text) return;
+    // Signed in, AURA's AI reads every people message; the plain rules are only the fallback.
+    const ai = live && mode === "people";
     const ask = readAsk(text);
-    if (mode === "people" && ask.kind === "insights") return setPlace({ kind: "insights" });
+    if (!ai && mode === "people" && ask.kind === "insights") return setPlace({ kind: "insights" });
     if (mode === "people" && ask.kind === "saved") return setShowSide(true);
     setPlace({ kind: "chat" });
     const now = stamp();
-    const turn = { id: now, text };
-    if (chat) return change(chat.id, (c) => ({ ...c, at: now, working: working ?? c.working, turns: [...c.turns.slice(-11), turn] }));
-    const id = mode === "ideas" ? `m_i_${now}` : `m_${now}`;
-    put({ id, title: titleOf(working ? `${working.title} · ${working.client}` : text), at: now, turns: [turn], working });
-    setOpenId(id);
+    const turn: Turn = { id: now, text, reading: ai };
+    const before = chat?.turns.slice(-11) ?? [];
+    const id = chat?.id ?? (mode === "ideas" ? `m_i_${now}` : `m_${now}`);
+    if (chat) change(chat.id, (c) => ({ ...c, at: now, working: working ?? c.working, turns: [...c.turns.slice(-11), turn] }));
+    else {
+      put({ id, title: titleOf(working ? `${working.title} · ${working.client}` : text), at: now, turns: [turn], working });
+      setOpenId(id);
+    }
+    if (ai) void readTurnWithAi(id, now, text, before);
   };
   const newSearch = () => {
     setOpenId("");
@@ -73,7 +104,7 @@ export default function MasterSheetView() {
   }, [newest]);
 
   // Each line is read with the search before it: "only interested" narrows, it does not restart.
-  const asks = readTurns(chat?.turns.map((t) => t.text) ?? []);
+  const asks = asksOf(chat?.turns ?? []);
   const today = dayStart();
   const mine = chats.filter((c) => modeOf(c.id) === mode);
   const groups = [
@@ -169,7 +200,14 @@ export default function MasterSheetView() {
                       {modeOf(chat.id) === "ideas" ? (
                         <IdeasBox q={/^(all|ideas?|all ideas|newest)$/i.test(t.text) ? "" : t.text} />
                       ) : (
-                        <Answer ask={asks[i]} folded={i < all.length - 1} working={chat.working} onOpen={(list) => setPlace({ kind: "list", list })} onAsk={(x) => say(x)} />
+                        t.reading ? (
+                          <div className="flex items-start gap-3">
+                            <Orb busy />
+                            <p role="status" className="pt-0.5 text-body text-ink-2">Reading…</p>
+                          </div>
+                        ) : (
+                          <Answer ask={asks[i]} reply={t.reply} folded={asks.slice(i + 1, all.length).some((a) => a.kind !== "chat")} working={chat.working} onOpen={(list) => setPlace({ kind: "list", list })} onAsk={(x) => say(x)} />
+                        )
                       )}
                     </div>
                   ))

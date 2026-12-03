@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 // The small pieces every part of the Master Sheet uses: a row, the pager, the save
 // button, AURA's orb and the skeleton shown while an answer is read.
 import { useEffect, useRef, type ReactNode } from "react";
@@ -76,5 +77,11 @@ export function Orb({ busy }: { busy?: boolean }) {
       gsap.set(node, { clearProps: "transform,opacity" });
     };
   }, [busy]);
-  return <span ref={el} aria-hidden="true" className="size-7 shrink-0 rounded-full bg-linear-to-br from-aura-1 via-aura-2 to-aura-3 shadow-aura" />;
+  // AURA's own mark, as on the Database chat; the glow behind it breathes while it works.
+  return (
+    <span className="relative flex size-[max(2.5rem,32px)] shrink-0">
+      {busy && <span ref={el} aria-hidden="true" className="absolute inset-0 rounded-full bg-[conic-gradient(from_0deg,var(--color-aura-1),var(--color-aura-2),var(--color-aura-3),var(--color-aura-4),var(--color-aura-1))] opacity-40" />}
+      <Image src="/aura-mark.png" alt="AURA" width={40} height={40} className="relative size-full rounded-full" />
+    </span>
+  );
 }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { door, queryOnce, useDoorMutation, useDoorQuery, useLive, type DoorOpenings } from "@/lib/backend";
 import { sendLink } from "../openings/[id]/excelLive";
 import { sampleAddIdea, sampleBrowse, sampleCard, sampleHunted, sampleIdeas, sampleList, sampleOpenings, sampleOverview, samplePeople, sampleSaved, sampleSearch, sampleUse } from "./sample";
+import type { Ask } from "./ask";
 import type { Browse, BrowseKind, Hunted, Ideas, MyOpening, OneList, Outcome, Overview, People, Refused, Saved, Search, Used } from "./types";
 
 export function useOverview() {
@@ -93,7 +94,9 @@ export function useShelf() {
 export type Shelf = ReturnType<typeof useShelf>;
 
 /** A Master Sheet chat: what was asked, and the opening it was for. */
-export type Chat = { id: string; title: string; at: number; turns: { id: number; text: string }[]; working?: MyOpening; loaded?: boolean };
+/** A turn keeps what AURA read it as (ask) and said back (reply), so a chat opens the same tomorrow. */
+export type Turn = { id: number; text: string; ask?: Ask; reply?: string; reading?: boolean };
+export type Chat = { id: string; title: string; at: number; turns: Turn[]; working?: MyOpening; loaded?: boolean };
 type Recent = { ok: true; searches: { chatId?: string | null; title?: string | null; query: string; at: number }[] } | { ok: false; message: string };
 
 /**
@@ -130,7 +133,8 @@ export function useChats() {
     } catch {
       // A broken saved chat opens empty rather than breaking the page.
     }
-    setHeld((all) => ({ ...all, [id]: { ...c, ...saved, loaded: true } }));
+    // A turn saved while AURA was still reading opens with the plain rules' answer.
+    setHeld((all) => ({ ...all, [id]: { ...c, ...saved, turns: saved.turns.map((t) => ({ ...t, reading: false })), loaded: true } }));
   };
   const drop = (id: string) => {
     setGone((g) => [...g, id]);
@@ -141,10 +145,10 @@ export function useChats() {
 
 /** Everyone hunted for a position before, a page of cards at a time. */
 export type Has = "phone" | "link";
-export function useHunted(q: string, year: number | undefined, outcome: Outcome | undefined, page: number, has?: Has) {
+export function useHunted(q: string, year: number | undefined, outcome: Outcome | undefined, page: number, has?: Has, where?: string) {
   const live = useLive();
-  const read = useDoorQuery(door.masterHunted, live ? { q, year, outcome, has, page } : "skip") as Hunted | Refused | undefined;
-  return live ? read : sampleHunted(q, outcome, page, false, has);
+  const read = useDoorQuery(door.masterHunted, live ? { q, year, outcome, has, where, page } : "skip") as Hunted | Refused | undefined;
+  return live ? read : sampleHunted(q, outcome, page, false, has, where);
 }
 
 /** A number on the warehouse, opened: lists, clients or people, more as asked for. */
@@ -155,9 +159,9 @@ export function useBrowse(kind: BrowseKind, take: number, client?: string, check
 }
 
 /** Every person for the export (up to 2,000), read once when Export is pressed. */
-export async function allHunted(live: boolean, q: string, year: number | undefined, outcome: Outcome | undefined, has?: Has): Promise<Hunted | Refused> {
-  if (!live) return sampleHunted(q, outcome, 1, true, has);
-  return ((await queryOnce(door.masterHunted, { q, year, outcome, has, all: true }).catch(() => null)) as Hunted | Refused | null) ?? { ok: false, message: "Could not read the list. Try again." };
+export async function allHunted(live: boolean, q: string, year: number | undefined, outcome: Outcome | undefined, has?: Has, where?: string): Promise<Hunted | Refused> {
+  if (!live) return sampleHunted(q, outcome, 1, true, has, where);
+  return ((await queryOnce(door.masterHunted, { q, year, outcome, has, where, all: true }).catch(() => null)) as Hunted | Refused | null) ?? { ok: false, message: "Could not read the list. Try again." };
 }
 
 /** The Idea Hub for a position: read, add, "this helped". */

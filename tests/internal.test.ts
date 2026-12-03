@@ -84,6 +84,7 @@ const ALLOWED_PUBLIC = new Set<string>([
   // People hunted for a position, and the Idea Hub (3 Dec).
   "ui/masterSheet:hunted",
   "ui/masterSheet:browse",
+  "ui/masterAsk:read",
   "ui/masterSheet:ideas",
   "ui/masterSheet:addIdea",
   "ui/masterSheet:helped",

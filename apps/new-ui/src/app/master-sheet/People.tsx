@@ -35,7 +35,7 @@ function save(rows: HuntedPerson[], about: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function HuntedPeople({ q, year, working, start, has }: { q: string; year?: number; working?: MyOpening; start?: Outcome; has?: Has }) {
+export function HuntedPeople({ q, year, working, start, has, where }: { q: string; year?: number; working?: MyOpening; start?: Outcome; has?: Has; where?: string }) {
   const live = useLive();
   const [outcome, setOutcome] = useState<Outcome | undefined>(start);
   const [page, setPage] = useState(1);
@@ -43,7 +43,7 @@ export function HuntedPeople({ q, year, working, start, has }: { q: string; year
   const [cv, setCv] = useState<HuntedPerson>();
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
-  const got = useHunted(q, year, outcome, page, has);
+  const got = useHunted(q, year, outcome, page, has, where);
   const body = useRef<HTMLDivElement>(null);
   useSwap(body, `${outcome}-${page}-${got?.ok}`);
   if (!got)
@@ -58,7 +58,7 @@ export function HuntedPeople({ q, year, working, start, has }: { q: string; year
   const total = Object.values(got.outcomes).reduce((n, x) => n + x, 0);
   const exportAll = async () => {
     setBusy(true);
-    const every = await allHunted(live, q, year, outcome, has);
+    const every = await allHunted(live, q, year, outcome, has, where);
     setBusy(false);
     if (every.ok) save(every.people, q);
     else setSaid(every.message);

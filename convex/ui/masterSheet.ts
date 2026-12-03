@@ -298,6 +298,8 @@ export const hunted = query({
     outcome: outcomeArg,
     /** "only people with a phone / a LinkedIn link": a follow-up in the chat. */
     has: v.optional(v.union(v.literal("phone"), v.literal("link"))),
+    /** Free words a person's title, company, comment or notes must hold ("Dialog", "1 month"). */
+    where: v.optional(v.string()),
     page: v.optional(v.number()),
     all: v.optional(v.boolean()),
     as: v.optional(v.string()),
@@ -334,7 +336,11 @@ export const hunted = query({
         }
       }
     }
-    const everyone = [...people.values()].filter(({ p }) => !args.has || (args.has === "phone" ? p.phone : p.url)).sort((x, y) => Number(y.same) - Number(x.same) || FIRST[x.outcome] - FIRST[y.outcome]);
+    const where = args.where?.slice(0, 100).trim();
+    const everyone = [...people.values()]
+      .filter(({ p }) => !args.has || (args.has === "phone" ? p.phone : p.url))
+      .filter(({ p }) => !where || hasWords(where, [p.name, p.title, p.company, p.comment, ...(p.extra ?? []).map((c) => c.v)].join(" ")))
+      .sort((x, y) => Number(y.same) - Number(x.same) || FIRST[x.outcome] - FIRST[y.outcome]);
     const outcomes: Record<Outcome, number> = { interested: 0, cv: 0, not: 0, noAnswer: 0, unknown: 0 };
     for (const o of everyone) outcomes[o.outcome] += 1;
     const kept = args.outcome ? everyone.filter((o) => o.outcome === args.outcome) : everyone;

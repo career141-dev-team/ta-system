@@ -134,9 +134,11 @@ const HUNTED: HuntedPerson[] = PEOPLE.map((p, i) => ({
   lists: LISTS.slice(i % 5, (i % 5) + (i % 3) + 1).map((l) => ({ id: l.id, position: l.position, client: l.client, year: l.year, tabs: p.tabs, why: "Same position" })),
 }));
 
-export function sampleHunted(q: string, outcome: Outcome | undefined, at: number, all = false, with_?: "phone" | "link"): Hunted {
+export function sampleHunted(q: string, outcome: Outcome | undefined, at: number, all = false, with_?: "phone" | "link", where?: string): Hunted {
   const hit = LISTS.filter((l) => has(q, `${l.position} ${l.client}`));
-  const everyone = (hit.length || !q.trim() ? HUNTED : []).filter((p) => !with_ || (with_ === "phone" ? p.phone : p.url));
+  const everyone = (hit.length || !q.trim() ? HUNTED : [])
+    .filter((p) => !with_ || (with_ === "phone" ? p.phone : p.url))
+    .filter((p) => !where || has(where, [p.name, p.title, p.company, p.comment, ...p.details.map((d) => d.v)].join(" ")));
   const kept = outcome ? everyone.filter((p) => p.outcome === outcome) : everyone;
   const { rows, ...paging } = all ? { rows: kept, page: 1, pages: 1, total: kept.length } : page(kept, at, 24);
   return { ok: true, ...paging, lists: hit.length, similar: 0, outcomes: count(everyone), people: rows };
