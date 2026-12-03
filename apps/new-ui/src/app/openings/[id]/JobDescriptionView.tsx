@@ -150,7 +150,7 @@ function JdScreen({ live }: { live?: LiveJdData }) {
     .map((r, i) => ({
       key: r.id,
       n: i + 1,
-      when: new Date(r.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
+      when: new Date(r.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }),
       what: r.body.length > 70 ? r.body.slice(0, 70).trimEnd() + "…" : r.body,
     }))
     .reverse();

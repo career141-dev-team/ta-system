@@ -11,9 +11,10 @@ import { checksForWorkType, type WorkdayJobView, type WorkType } from "../../src
 /** The backend's stages the old dashboard counted as "in the pipeline". */
 export const IN_PIPELINE = new Set(["ta_shortlist", "ai_call", "follow_up", "second_shortlist", "director_shortlist", "client_review"]);
 
-/** A Colombo clock time, as the dashboards write it: "9:05". */
-export function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: false, timeZone: "Asia/Colombo" }).replace(/^0/, "");
+/** A clock time as the dashboards write it, 12-hour (3 Dec 2026, owner): "9:05 AM",
+ *  in the reader's zone when given, else Colombo. */
+export function clock(ms: number, timeZone = "Asia/Colombo"): string {
+  return new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone });
 }
 
 /** How many of a position's checks are done today: complete, or excused with a reason. */
@@ -57,11 +58,11 @@ export const STAGE_WORDS: Record<string, string> = {
   placed: "Placed",
 };
 
-/** An interview time as the homes write it: "Mon 17 Nov, 10:30" (Colombo). */
-export function interviewWhen(ms: number): string {
+/** An interview time as the homes write it: "Mon 17 Nov, 10:30 AM" (Colombo unless given). */
+export function interviewWhen(ms: number, timeZone = "Asia/Colombo"): string {
   const d = new Date(ms);
-  const day = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Colombo" }).replace(",", "");
-  return `${day}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Colombo" })}`;
+  const day = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone }).replace(",", "");
+  return `${day}, ${clock(ms, timeZone)}`;
 }
 
 /** What Ops should chase: a client quiet 3+ days on a candidate, and an interview within

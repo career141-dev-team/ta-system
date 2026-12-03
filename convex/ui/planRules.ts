@@ -65,8 +65,49 @@ export function taskMoveRefusal(from: TaskState, to: TaskState, plan: PlanState,
   return null;
 }
 
-/** "9:05" -> 545 and back; the plan keeps minutes after Colombo midnight. */
-export const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+/** 545 -> "9:05 AM", 900 -> "3 PM", 0 -> "12 AM" (3 Dec 2026, owner: 12-hour times
+ *  everywhere, never 13:00). The plan keeps minutes after the TA's own midnight. */
+export const hm = (min: number) => {
+  const h = Math.floor(min / 60) % 24;
+  const m = min % 60;
+  const ap = h < 12 ? "AM" : "PM";
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${ap}`;
+};
+
+// ----- Time zones (3 Dec 2026, owner): each TA's day runs midnight to midnight where
+// they are (Asia/Colombo, Asia/Karachi, Asia/Kolkata...). Times are stored in UTC ms;
+// only the plan's minutes and the day's start are read in the TA's zone. -----
+export const HOME_ZONE = "Asia/Colombo";
+
+/** True for a zone name this runtime knows ("Asia/Karachi"). */
+export function validZone(tz: string): boolean {
+  if (!tz || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** The zone to read a time in: the person's own, else Colombo. */
+export const zoneName = (tz?: string | null) => (tz && validZone(tz) ? tz : HOME_ZONE);
+const zoneOf = zoneName;
+
+/** How far the zone's clock is ahead of UTC at that moment, in ms (+5:30 = 19800000). */
+export function zoneOffsetMs(tz: string | undefined, at: number): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: zoneOf(tz), hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(at)
+      .map((x) => [x.type, x.value]),
+  );
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(at / 1000) * 1000;
+}
+
+/** The date ("2026-12-03") it is now in that zone. */
+export const dateIn = (now: number, tz?: string) => new Date(now + zoneOffsetMs(tz, now)).toISOString().slice(0, 10);
+
+/** Minutes after midnight in that zone. */
+export const minuteIn = (now: number, tz?: string) => Math.floor(((now + zoneOffsetMs(tz, now)) % 86_400_000) / 60_000);
 
 /** The plan in numbers: done of all (skipped tasks are not counted), and what is open. */
 export function planTally(tasks: { state: TaskState }[]): { done: number; of: number; open: number } {
@@ -91,8 +132,11 @@ const MIN = 60_000;
 export const FRESH_MS = 15 * MIN;
 const RANK: Record<Moment, number> = { over: 0, still: 1, near: 2, start: 3 };
 
-/** Colombo midnight of a plan's date, in ms. */
-export const dayStartOf = (date: string) => Date.parse(`${date}T00:00:00+05:30`);
+/** Midnight of a plan's date in the TA's zone (Colombo when unset), in ms. */
+export const dayStartOf = (date: string, tz?: string) => {
+  const utc = Date.parse(`${date}T00:00:00Z`);
+  return utc - zoneOffsetMs(tz, utc + 12 * 3_600_000);
+};
 
 /** When each reminder of one task falls. */
 export function momentsOf(t: RemTask, dayStart: number): { moment: Moment; at: number }[] {
@@ -153,6 +197,64 @@ export function nextWake(tasks: RemTask[], dayStart: number, now: number, quietU
       if (best === null || at < best) best = at;
     }
   return best;
+}
+
+// ----- Evening checks (3 Dec 2026, owner): the day has no fixed close - a TA may work
+// till 11 PM and send the EOD whenever they finish. So instead of a 6 PM cut-off, three
+// gentle checks at 6, 8 and 9 PM in the TA's own time, each said at most once and only
+// when something is still open: planned tasks, or an EOD not sent. -----
+export const EVENING_HOURS = [18, 20, 21] as const;
+const HOUR = 60 * MIN;
+
+/** The evening check to say now (the latest fresh one) and every passed one to mark. */
+export function eveningDue(dayStart: number, now: number, handled: string[] = []): { say: number | null; mark: string[] } {
+  const due = EVENING_HOURS.filter((h) => !handled.includes(String(h)) && dayStart + h * HOUR <= now);
+  const fresh = due.filter((h) => now - (dayStart + h * HOUR) <= FRESH_MS);
+  return { say: fresh.at(-1) ?? null, mark: due.map(String) };
+}
+
+/** When the next evening check falls, or null when none is left today. */
+export function nextEvening(dayStart: number, now: number, handled: string[] = [], quietUntil?: number): number | null {
+  for (const h of EVENING_HOURS) {
+    let at = dayStart + h * HOUR;
+    if (handled.includes(String(h)) || now - at > FRESH_MS) continue;
+    at = Math.max(at, quietUntil ?? 0);
+    // Already due but waiting its turn (another reminder went first): two minutes on.
+    return at <= now ? now + 2 * MIN : at;
+  }
+  return null;
+}
+
+/** The words of an evening check, or null when nothing is open (then it stays quiet). */
+export function eveningText(hour: number, open: string[], eodOpen: string[]): string | null {
+  if (!open.length && !eodOpen.length) return null;
+  const list = (xs: string[], n: number) => xs.slice(0, n).join(", ") + (xs.length > n ? ` and ${xs.length - n} more` : "");
+  const parts: string[] = [];
+  if (open.length) parts.push(`${open.length} planned ${open.length === 1 ? "task is" : "tasks are"} still open (${list(open, 2)})`);
+  if (eodOpen.length) parts.push(`the EOD for ${list(eodOpen, 2)} is not sent yet`);
+  const what = parts.join(", and ");
+  return `It's ${hm(hour * 60)}. ${what[0].toUpperCase()}${what.slice(1)}. Tick what is done, move what is left, or send the EOD when you finish.`;
+}
+
+/** "Close my day", "I'm done for today", "close anyway" (3 Dec 2026, owner): closing
+ *  through the chat. A time in it ("finish my day at 9") is a new finish, not a close. */
+export function closeWish(text: string): "close" | "anyway" | null {
+  const low = text.toLowerCase();
+  if (/\bclose (it )?anyway\b|\byes,? close\b/.test(low)) return "anyway";
+  if (timeOf(text) !== null) return null;
+  return /\b(close|end|wrap up|finish)\s+(?:up\s+)?(my|the|today.?s)\s+(day|workday|plan)\b|\b(done|finished) for (the day|today)\b|\bcall it a day\b/.test(low) ? "close" : null;
+}
+
+/** Before closing: what is still open, said once, so the TA can tick, skip or move it -
+ *  never a block (a task that genuinely cannot be done carries to tomorrow). Null = close. */
+export function closeCheck(open: { title: string; kind?: string }[]): { ask: string; options: string[] } | null {
+  if (!open.length) return null;
+  const eod = open.some((t) => t.kind === "eod_email");
+  const names = open.slice(0, 3).map((t) => t.title).join(", ") + (open.length > 3 ? ` and ${open.length - 3} more` : "");
+  return {
+    ask: `Before you close: ${open.length} ${open.length === 1 ? "task is" : "tasks are"} still open (${names}).${eod ? " Your EOD is not sent yet - sending it closes the day by itself." : ""} Tick what is done, or skip what cannot be done with a reason. If you close now, open tasks carry to tomorrow.`,
+    options: ["Close anyway", "Keep working"],
+  };
 }
 
 /** The "plan not approved yet" nudge: one hour after the workday started. */
@@ -266,7 +368,7 @@ export function readChange(text: string, tasks: TalkTask[], nowMin: number): Rea
   if (/\b(finish|end) (my|the) (day|work)\b/.test(low) && at !== null) return { change: { op: "set_finish", atMin: at } };
   // "I have to leave early", "I'm sick, going home": the finish moves; with no time, ask for it.
   if (/\b(leave|leaving|go(?:ing)? home|sick|half.?day)\b/.test(low) && !/\bleave\b.*\b(email|message|note)\b/.test(low))
-    return at !== null ? { change: { op: "set_finish", atMin: at } } : { ask: "What time will you finish today?", options: ["3:00 pm", "4:00 pm", "4:30 pm"] };
+    return at !== null ? { change: { op: "set_finish", atMin: at } } : { ask: "What time will you finish today?", options: ["3 PM", "4 PM", "4:30 PM"] };
   if (/\b(pending|remaining|rest of|all my)\b/.test(low) && /\b(afternoon|after lunch)\b/.test(low)) return { change: { op: "shift_pending", atMin: 13 * 60 } };
   if (/\b(pending|remaining|rest of)\b/.test(low) && at !== null) return { change: { op: "shift_pending", atMin: at } };
   if ((/\b(another|more|extra|additional)\b/.test(low) || /\bneed\b.*\bmore\b/.test(low)) && mins) return withTask((task) => ({ op: "extend", key: task.key, minutes: mins }));

@@ -33,7 +33,8 @@ const SAMPLE_CARRIED: { from: string | null; tasks: Carried[] } = {
 };
 type Answer = { ok: true; message: string } | { ok: false; message: string };
 
-export const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+/** Minutes after the TA's midnight as 12-hour time (3 Dec 2026, owner): 545 -> "9:05 AM", 900 -> "3 PM". */
+export const hm = (min: number) => `${Math.floor(min / 60) % 12 || 12}${min % 60 ? `:${String(min % 60).padStart(2, "0")}` : ""} ${Math.floor(min / 60) % 24 < 12 ? "AM" : "PM"}`;
 /** AURA's plan writes "2:30" for half past two in the afternoon; the day runs 7:00-19:00. */
 const minutesOf = (at: string) => {
   const [h, m] = at.split(":").map(Number);

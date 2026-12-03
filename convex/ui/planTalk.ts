@@ -19,7 +19,7 @@ import { aiOn, getAuraClient } from "../lib/llm";
 import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { AI_DAY_LIMIT_USD, costOf } from "./auraRules";
-import { dayStartOf, hm, pickTask, readChange, type Change, type ChangeOp, type TalkTask } from "./planRules";
+import { closeCheck, closeWish, dayStartOf, hm, pickTask, readChange, type Change, type ChangeOp, type TalkTask } from "./planRules";
 
 type Answer = { ok: false; message: string } | { ok: true; message: string; ask?: false } | { ok: true; ask: true; message: string; options?: string[] };
 const refused = (message: string): Answer => ({ ok: false, message });
@@ -28,7 +28,7 @@ const OPS: ChangeOp[] = ["extend", "move", "set_end", "snooze", "shift_pending",
 
 const applyRef = makeFunctionReference<"mutation", { userId: Id<"users">; said: string; change: Change }, { ok: boolean; message: string }>("ui/plan:applyTalk");
 
-type PlanRead = { ok: true; plan: { date: string; state: string; finishMin: number; tasks: TalkTask[] } | null } | { ok: false; message: string };
+type PlanRead = { ok: true; plan: { date: string; state: string; finishMin: number; timeZone: string | null; tasks: TalkTask[] } | null } | { ok: false; message: string };
 
 const SYSTEM = `You turn ONE sentence from a recruiter about today's plan into ONE change, as JSON.
 Allowed "op": extend (more minutes on a task), move (a task to a new start), set_end (a task ends at a time), snooze (no reminders for N minutes; "all": true for the whole plan), shift_pending (move every not-started task to start from a time), add (a new task: "title", "atMin", "minutes"), skip (a task, with "reason"), set_finish (the day's planned finish), done (a task is finished), swap (two tasks change places: "key" and "with"), tomorrow (a task moves to tomorrow's plan), undo (take back the last change).
@@ -70,8 +70,19 @@ export const change = action({
     const plan = read.plan;
     if (!plan || plan.state !== "approved") return refused(plan?.state === "closed" ? "Today's plan is closed." : "Approve today's plan first, then I can change it.");
 
+    // Closing through the chat (3 Dec 2026): what is open is named first; "Close anyway"
+    // closes and carries it. "Keep working" just leaves the plan as it is.
+    if (/^\s*keep working\s*$/i.test(text)) return { ok: true, message: "Carry on. Send the EOD when you finish - it closes the day for you." };
+    const wish = closeWish(text);
+    if (wish) {
+      const ask = wish === "close" ? closeCheck(plan.tasks.filter((t) => t.state === "planned" || t.state === "doing")) : null;
+      if (ask) return { ok: true, ask: true, message: ask.ask, options: ask.options };
+      const shut = (await ctx.runMutation(api.ui.plan.close, {})) as { ok: boolean; message: string };
+      return shut.ok ? { ok: true, message: shut.message } : refused(shut.message);
+    }
+
     const now = Date.now();
-    const nowMin = Math.floor((now - dayStartOf(plan.date)) / 60_000);
+    const nowMin = Math.floor((now - dayStartOf(plan.date, plan.timeZone ?? undefined)) / 60_000);
     let got = readChange(text, plan.tasks, nowMin);
 
     if (got === null) {

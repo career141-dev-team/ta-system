@@ -16,7 +16,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { DUR, EASE, gsap } from "@/lib/gsap";
-import { PETS, useMyPet, type PetMood } from "@/lib/pet";
+import { PETS, useMyPet, type PetAction, type PetMood } from "@/lib/pet";
 import { useAlerts } from "./alerts/data";
 import { door, useDoorQuery } from "@/lib/backend";
 import { useRole, useSignedInPerson, worksADay } from "@/lib/role";
@@ -78,7 +78,7 @@ export default function AuraPet() {
   const [frame, setFrame] = useState(0);
   const [picking, setPicking] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [said, setSaid] = useState<{ mood: PetMood; text: string } | null>(null);
+  const [said, setSaid] = useState<{ mood: PetMood; text: string; actions?: PetAction[] } | null>(null);
   const [live, setLive] = useState<{ right: number; bottom: number } | null>(null);
   const { pet, hidden, at, moveTo } = useMyPet();
   const alerts = useAlerts();
@@ -111,14 +111,15 @@ export default function AuraPet() {
   // what AURA is doing (petSay), and the picker opened from the name menu
   useEffect(() => {
     const hear = (e: Event) => {
-      const { mood, text } = (e as CustomEvent<{ mood: PetMood; text: string }>).detail;
+      const { mood, text, actions } = (e as CustomEvent<{ mood: PetMood; text: string; actions?: PetAction[] }>).detail;
       setState(MOOD[mood].state);
-      setSaid({ mood, text });
+      setSaid({ mood, text, actions });
       clearTimeout(quiet.current);
+      // Words with buttons wait two minutes for the person; plain words go by themselves.
       quiet.current = setTimeout(() => {
         setSaid(null);
         setState((s) => (s === "running" || s === "waiting" ? "idle" : s));
-      }, MOOD[mood].ms);
+      }, actions?.length ? 120_000 : MOOD[mood].ms);
     };
     const pick = () => setPicking(true);
     addEventListener("aura:pet", hear);
@@ -197,10 +198,30 @@ export default function AuraPet() {
               <Ask onClose={() => setAsking(false)} />
             ) : (
               said && (
-                <p role="status" className="absolute bottom-full right-0 mb-1 flex w-max max-w-[max(17rem,220px)] items-start gap-2 rounded-md bg-surface px-3.5 py-2.5 text-small text-ink shadow-float">
-                  <span className={"mt-[0.45em] size-2 shrink-0 rounded-full " + DOT[said.mood]} aria-hidden="true" />
-                  <span className="line-clamp-3">{said.text}</span>
-                </p>
+                <div role="status" className="absolute bottom-full right-0 mb-1 w-max max-w-[max(17rem,220px)] rounded-md bg-surface px-3.5 py-2.5 text-small text-ink shadow-float">
+                  <p className="flex items-start gap-2">
+                    <span className={"mt-[0.45em] size-2 shrink-0 rounded-full " + DOT[said.mood]} aria-hidden="true" />
+                    <span className={said.actions?.length ? "line-clamp-5" : "line-clamp-3"}>{said.text}</span>
+                  </p>
+                  {!!said.actions?.length && (
+                    <span className="mt-2 flex flex-wrap gap-1.5 pl-4">
+                      {said.actions.map((a) => (
+                        <button
+                          key={a.label}
+                          type="button"
+                          onClick={() => {
+                            setSaid(null);
+                            setState("idle");
+                            a.run?.();
+                          }}
+                          className="rounded-full border border-border-strong px-2.5 py-0.5 text-caption font-medium text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
+                        >
+                          {a.label}
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                </div>
               )
             )}
             <button

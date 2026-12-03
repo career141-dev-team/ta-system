@@ -150,7 +150,7 @@ export const desk = query({
           // ponytail: a set is a set number on their own candidates; the old dashboard counted closed sets only.
           sets: new Set(apps.map((a) => a.setNumber).filter((n): n is number => typeof n === "number")).size,
           alerts: unread.length,
-          day: { started: workday ? clock(workday.startedAt) : undefined, done, of, eod: eod ? clock(eod) : undefined },
+          day: { started: workday ? clock(workday.startedAt, user.timeZone) : undefined, done, of, eod: eod ? clock(eod, user.timeZone) : undefined },
         };
       }),
     );

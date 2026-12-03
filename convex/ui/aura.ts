@@ -17,6 +17,7 @@ import type { Id } from "../_generated/dataModel";
 import { aiOn, getAuraClient } from "../lib/llm";
 import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
+import { zoneName } from "./planRules";
 import { AI_DAY_LIMIT_USD, cleanReply, costOf, SYSTEM, trimHistory, userTurn, type DeskPosition, type Reply } from "./auraRules";
 
 type Answer = { ok: false; message: string } | { ok: true; reply: Reply };
@@ -37,7 +38,7 @@ export const askToday = action({
   handler: async (ctx, args): Promise<Answer> => {
     const text = args.text.trim().slice(0, 1000);
     if (!text) return refused("Type what you need.");
-    const me = (await ctx.runQuery(api.ui.me.whoAmI, {})) as { ok: true; id: string } | { ok: false; message: string };
+    const me = (await ctx.runQuery(api.ui.me.whoAmI, {})) as { ok: true; id: string; timeZone?: string | null } | { ok: false; message: string };
     if (!me.ok) return refused(me.message);
     if (!aiOn()) return refused("AURA's AI is not switched on yet. Ask your admin to add an AI key.");
     const desk = (await ctx.runQuery(api.ui.desk.desk, {})) as { ok: true; positions: DeskPosition[] } | { ok: false; message: string };
@@ -55,7 +56,7 @@ export const askToday = action({
       .map((t) => ({ jobId: t.jobId, workType: t.workType, ...(t.open?.length ? { open: t.open.slice(0, 10).map((o) => o.slice(0, 200)) } : {}) }));
     const history = trimHistory(args.history);
     while (history[0]?.role === "assistant") history.shift();
-    const clock = new Date(now).toLocaleString("en-GB", { timeZone: "Asia/Colombo", weekday: "short", hour: "numeric", minute: "2-digit" });
+    const clock = new Date(now).toLocaleString("en-US", { timeZone: zoneName(me.timeZone), weekday: "short", hour: "numeric", minute: "2-digit", hour12: true });
 
     const userId = me.id as Id<"users">;
     const log = (inputTokens: number, outputTokens: number, ok: boolean, error?: string) =>

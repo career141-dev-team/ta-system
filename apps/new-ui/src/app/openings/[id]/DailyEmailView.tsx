@@ -15,6 +15,7 @@ import { useFilters } from "@/lib/filters";
 import { NoResults, ResultLine } from "@/app/FilterBits";
 import { useOpeningView, type WorkView } from "./view";
 import { classifyFeedback, readReferees } from "./refereeLive";
+import { useDayPlan } from "../../today/PlanApproval";
 import {
   CandidateTable,
   CHIP,
@@ -499,6 +500,12 @@ export default function DailyEmailView() {
     mails.find((m) => m.id === openId) ??
     (tab === "eod" ? eod : middays.at(-1));
   const isEod = mail?.kind === "eod";
+  // The approved day plan's open tasks, other than the EOD itself (3 Dec 2026).
+  const dayPlan = useDayPlan().plan;
+  const openPlan =
+    dayPlan?.state === "approved"
+      ? dayPlan.tasks.filter((t) => (t.state === "planned" || t.state === "doing") && t.kind !== "eod_email").map((t) => t.title)
+      : [];
   const readOnly = !!mail && mail.status !== "draft";
   const rows = mail ? (mail.rows ?? live) : [];
   const fromHistory =
@@ -1497,6 +1504,15 @@ export default function DailyEmailView() {
                   onChange={(v) => edit({ noCvs: v })}
                   label="Send without CV attachments"
                 />
+              )}
+
+              {/* Before the EOD (3 Dec 2026, owner): AURA names plan tasks still open - never a
+                  block. Sending closes the day; what is open carries to tomorrow. */}
+              {!readOnly && isEod && !mail.missed && !mail.revisedOf && openPlan.length > 0 && (
+                <p className="rounded-md bg-violet-soft px-3 py-2 text-caption text-ink-2">
+                  <span className="font-medium text-ink">AURA:</span> {openPlan.length} plan {openPlan.length === 1 ? "task is" : "tasks are"} still open
+                  ({openPlan.slice(0, 2).join(", ")}{openPlan.length > 2 ? ` and ${openPlan.length - 2} more` : ""}). Tick them on Today if done; anything left carries to tomorrow when this goes.
+                </p>
               )}
 
               {!readOnly ? (

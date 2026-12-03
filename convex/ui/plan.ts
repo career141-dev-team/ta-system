@@ -34,13 +34,15 @@ const tasksOf = async (ctx: QueryCtx | MutationCtx, planId: Id<"auraDayPlans">) 
 
 const talkTasks = (rows: Doc<"auraPlanTasks">[]) =>
   rows.map((t) => ({ key: t.key, title: t.title, startMin: t.startMin, minutes: t.minutes, state: t.state as TaskState, kind: t.kind }));
-const minuteOf = (date: string, now: number) => Math.floor((now - dayStartOf(date)) / 60_000);
+/** Minutes after midnight in the plan's own zone (the TA's, 3 Dec 2026). */
+const minuteOf = (plan: Pick<Doc<"auraDayPlans">, "date" | "timeZone">, now: number) => Math.floor((now - dayStartOf(plan.date, plan.timeZone)) / 60_000);
 
 const shape = (plan: Doc<"auraDayPlans">, tasks: Doc<"auraPlanTasks">[]) => ({
   id: plan._id as string,
   date: plan.date,
   state: plan.state,
   finishMin: plan.finishMin,
+  timeZone: plan.timeZone ?? null,
   approvedAt: plan.approvedAt ?? null,
   version: plan.version,
   quietUntil: plan.quietUntil ?? null,
@@ -49,7 +51,7 @@ const shape = (plan: Doc<"auraDayPlans">, tasks: Doc<"auraPlanTasks">[]) => ({
   canUndo: plan.state === "approved" && !!plan.undo,
   // The suggested update in words; empty = nothing waiting.
   pending: plan.state === "approved" && plan.pending?.length
-    ? preview(talkTasks(tasks), plan.pending.map((p) => p.change as Change), plan.finishMin, minuteOf(plan.date, Date.now())).lines
+    ? preview(talkTasks(tasks), plan.pending.map((p) => p.change as Change), plan.finishMin, minuteOf(plan, Date.now())).lines
     : [],
   tally: planTally(tasks),
   tasks: tasks.map((t) => ({
@@ -131,9 +133,9 @@ export const saveDraft = mutation({
     if (plan) {
       // A draft is replaced whole: its tasks were never approved, so nothing is lost.
       for (const t of await tasksOf(ctx, plan._id)) await ctx.db.delete(t._id);
-      await ctx.db.patch(plan._id, { finishMin, version: plan.version + 1, updatedAt: now });
+      await ctx.db.patch(plan._id, { finishMin, version: plan.version + 1, updatedAt: now, ...(w.user.timeZone ? { timeZone: w.user.timeZone } : {}) });
     } else {
-      const id = await ctx.db.insert("auraDayPlans", { userId: me, date, state: "draft", finishMin, version: 1, createdAt: now, updatedAt: now });
+      const id = await ctx.db.insert("auraDayPlans", { userId: me, date, state: "draft", finishMin, version: 1, createdAt: now, updatedAt: now, ...(w.user.timeZone ? { timeZone: w.user.timeZone } : {}) });
       plan = (await ctx.db.get(id))!;
     }
     for (const [i, t] of tasks.entries()) {
@@ -253,7 +255,7 @@ export const snooze = mutation({
 async function writeChange(ctx: MutationCtx, plan: Doc<"auraDayPlans">, change: Change, words: string, now: number, batch?: Snap[]) {
   const userId = plan.userId;
   const rows = await tasksOf(ctx, plan._id);
-  const nowMin = minuteOf(plan.date, now);
+  const nowMin = minuteOf(plan, now);
   const result = applyChange(
     rows.map((t) => ({ key: t.key, title: t.title, startMin: t.startMin, minutes: t.minutes, state: t.state as TaskState, kind: t.kind })),
     change,
@@ -374,7 +376,7 @@ export const applyTalk = internalMutation({
     if (AT_ONCE.has(change.op)) return writeChange(ctx, plan, change, said, now);
     // Checked against the plan as it would be with what is already waiting.
     const waiting = plan.pending ?? [];
-    const nowMin = minuteOf(plan.date, now);
+    const nowMin = minuteOf(plan, now);
     const base = preview(talkTasks(await tasksOf(ctx, plan._id)), waiting.map((w) => w.change as Change), plan.finishMin, nowMin);
     const result = applyChange(base.tasks, change, base.finishMin, nowMin);
     if ("refused" in result) return refused(result.refused);
@@ -448,7 +450,7 @@ export const suggestScoop = internalMutation({
     const title = `Review new Scoops: ${args.jobTitle}`.slice(0, 120);
     const waiting = plan.pending ?? [];
     const open = (await tasksOf(ctx, plan._id)).some((t) => t.title === title && (t.state === "planned" || t.state === "doing"));
-    const left = plan.finishMin - minuteOf(plan.date, now);
+    const left = plan.finishMin - minuteOf(plan, now);
     if (open || left < 5 || waiting.length >= 20 || waiting.some((w) => w.key === key)) return;
     const change: Change = { op: "add", title, minutes: Math.min(30, left) };
     await ctx.db.patch(plan._id, { pending: [...waiting, { change, said: "New Scoop received", at: now, key }], updatedAt: now });
@@ -482,7 +484,7 @@ export const team = query({
           state: plan.state,
           finishMin: plan.finishMin,
           tally: planTally(tasks),
-          late: open.filter((t) => t.startMin + t.minutes < nowMin).map((t) => t.title).slice(0, 5),
+          late: open.filter((t) => t.startMin + t.minutes < minuteOf(plan, now)).map((t) => t.title).slice(0, 5),
           next: next ? { title: next.title, startMin: next.startMin } : null,
           summary: plan.summary ?? null,
         };
