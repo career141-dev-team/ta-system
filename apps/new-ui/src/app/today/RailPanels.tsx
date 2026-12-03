@@ -10,6 +10,7 @@ import { petSay } from "@/lib/pet";
 import { hm, useDayPlan } from "./PlanApproval";
 
 const SHOWN = 3;
+const MORE = 5;
 
 function Group({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
@@ -30,8 +31,12 @@ function Row({ a }: { a: Alert }) {
       <span aria-hidden="true" className={"flex size-[max(1.25rem,16px)] shrink-0 items-center justify-center rounded-full " + (a.scoop ? "bg-danger-soft text-danger" : "bg-violet-soft text-violet")}>
         <svg viewBox="0 0 24 24" fill="currentColor" className="size-1/2"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z" /></svg>
       </span>
-      <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{a.title}</span>
-      <span className="shrink-0 text-[12px] text-violet">new</span>
+      <span className="min-w-0 flex-1">
+        <span className={"block truncate text-[13.5px] " + (a.unread ? "text-ink" : "text-ink-2")}>{a.title}</span>
+        {/* Which position it is about (the alert's own line, e.g. "Finance Manager · accept to start"). */}
+        {a.body && <span className="block truncate text-[12px] text-ink-3">{a.body}</span>}
+      </span>
+      {a.unread && <span className="shrink-0 text-[12px] text-violet">new</span>}
     </>
   );
   const look = "-mx-[max(0.75rem,8px)] flex items-center gap-[max(0.75rem,8px)] rounded-[max(0.875rem,10px)] px-[max(0.75rem,8px)] py-[max(0.6875rem,7px)] text-left transition-colors hover:bg-surface-2";
@@ -43,9 +48,13 @@ function Row({ a }: { a: Alert }) {
 }
 
 export default function RailPanels() {
-  const unread = useAlerts().filter((a) => a.unread);
-  // One list, Scoops first.
-  const shown = [...unread].sort((a, b) => Number(!!b.scoop) - Number(!!a.scoop)).slice(0, SHOWN);
+  // Recent notifications, not only unread ones (3 Dec 2026, owner: read ones vanished
+  // and there was no way to see more): new first (Scoops on top), then the read ones.
+  const mine = useAlerts().filter((a) => !a.team);
+  const unread = mine.filter((a) => a.unread);
+  const [limit, setLimit] = useState(SHOWN);
+  const recent = [...mine].sort((a, b) => Number(b.unread) - Number(a.unread) || Number(!!b.scoop) - Number(!!a.scoop));
+  const shown = recent.slice(0, limit);
   const { plan, decide } = useDayPlan();
   const [busy, setBusy] = useState(false);
   const running = plan && plan.state === "approved" ? plan : null;
@@ -57,7 +66,7 @@ export default function RailPanels() {
     setBusy(false);
     petSay(r.ok ? "done" : "failed", r.message);
   };
-  if (!unread.length && !running) return null;
+  if (!mine.length && !running) return null;
   return (
     <div className="flex flex-col gap-[max(1.25rem,12px)] max-md:gap-3">
       {update.length > 0 && (
@@ -80,9 +89,14 @@ export default function RailPanels() {
           </Group>
         </div>
       )}
-      {unread.length > 0 && (
-        <Group title="Notification" count={unread.length}>
+      {mine.length > 0 && (
+        <Group title="Notifications" count={unread.length}>
           {shown.map((a) => <Row key={a.id} a={a} />)}
+          {recent.length > limit && (
+            <button type="button" onClick={() => setLimit((n) => n + MORE)} className="self-start px-2 py-1 text-[12.5px] font-medium text-brand hover:underline">
+              Show {Math.min(MORE, recent.length - limit)} more
+            </button>
+          )}
         </Group>
       )}
       {running && (

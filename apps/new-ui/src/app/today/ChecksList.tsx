@@ -13,10 +13,13 @@ import { EXCUSABLE, leftBeforeEod, type Check, type CheckKey } from "./checks";
 
 export default function ChecksList({
   checks,
+  position,
   lead,
   onExcuse,
 }: {
   checks: Check[];
+  /** The position these checks belong to (picked in the rail above). */
+  position?: string;
   lead: string;
   onExcuse: (key: CheckKey, reason: string | undefined) => void;
 }) {
@@ -42,7 +45,10 @@ export default function ChecksList({
   return (
     <div className="max-md:rounded-md max-md:bg-surface-2 max-md:p-3">
       <p className="mx-[max(0.75rem,8px)] flex flex-wrap items-center justify-between gap-x-2 border-b border-border pb-[max(0.375rem,5px)] pt-[max(0.875rem,6px)] text-[13.5px] font-medium uppercase tracking-[0.06em] text-ink-3">
-        Today&rsquo;s checks
+        <span className="min-w-0 truncate">
+          Today&rsquo;s checks
+          {position && <span className="normal-case tracking-normal text-ink-2"> &middot; {position}</span>}
+        </span>
         <span className={"text-[12px] normal-case tracking-normal " + (left && !sent ? "text-brand" : "text-ink-3")}>{sent ? "EOD sent" : left ? `${left} before EOD` : "Ready for EOD"}</span>
       </p>
       <ul ref={list} className="mt-2 flex flex-col">

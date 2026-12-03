@@ -16,7 +16,7 @@ import RailPanels from "./RailPanels";
 import { checksFor, KNOWN, progress, type Check, type CheckKey } from "./checks";
 import PillMenu, { type MenuOption } from "../openings/[id]/PillMenu";
 import { aboutTheDay, planDay, type DayPosition, type Plan } from "./plan";
-import PlanApproval, { TodaysPlan } from "./PlanApproval";
+import PlanApproval, { TodaysPlan, useDayPlan } from "./PlanApproval";
 import { answer, DESK, rank, startLine, type Answer, type Desk, type Tone } from "./desk";
 import { saveRow, TAS, useRows, type Row } from "../strategy/data";
 import { petSay } from "@/lib/pet";
@@ -485,6 +485,10 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const mins = now && startedAt ? Math.max(0, (dayEnd ? Math.floor(dayEnd / 60_000) : now) - Math.floor(startedAt / 60_000)) : 0;
   const endLabel = dayEnd ? new Date(dayEnd).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" }) : "";
   const worked = `${Math.floor(mins / 60)}h ${mins % 60}m`;
+  // The EOD time the approved plan holds (its EOD task); before a plan, the desk's 6:00.
+  const dayPlan = useDayPlan().plan;
+  const eodTask = dayPlan?.state === "approved" ? dayPlan.tasks.find((t) => t.kind === "eod_email") : undefined;
+  const eodAt = eodTask ? `${Math.floor(eodTask.startMin / 60) % 12 || 12}:${String(eodTask.startMin % 60).padStart(2, "0")}` : "6:00";
 
   return (
     <div ref={root} className="flex min-h-0 flex-1 max-md:flex-col">
@@ -566,6 +570,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
           <ChecksList
             key={active}
             checks={checksOf(active)}
+            position={today.find((p) => p.id === active)?.title}
             lead={liveDay ? "your TA Lead" : PERSON.Lead.name.split(" ")[0]}
             onExcuse={(key, reason) =>
               desk && liveDay
@@ -607,7 +612,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
           </div>
         ) : (
           <div className="mt-auto rounded-[max(1.125rem,12px)] bg-warn-soft px-[max(1rem,12px)] py-[max(0.75rem,9px)] max-md:mt-0">
-            <p className="text-[13.5px] font-medium leading-[1.5] text-warn">EOD due at 6:00</p>
+            <p className="text-[13.5px] font-medium leading-[1.5] text-warn">EOD due at {eodAt}{eodTask ? " · in your plan" : ""}</p>
             <p className="text-[12px] font-medium leading-[1.333] tracking-[0.025em] text-ink-2">The day ends with your first 100% EOD</p>
           </div>
         )}

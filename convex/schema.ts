@@ -189,6 +189,8 @@ export default defineSchema({
     // Changes suggested to the approved plan (1 Dec 2026), waiting for the TA: nothing
     // moves until they approve. `change` is a planRules Change; `key` stops repeats.
     pending: v.optional(v.array(v.object({ change: v.any(), said: v.string(), at: v.number(), key: v.optional(v.string()) }))),
+    // The last change written (3 Dec 2026), so "undo" / the Undo button puts it back.
+    undo: v.optional(v.object({ tasks: v.array(v.object({ key: v.string(), existed: v.boolean(), startMin: v.number(), minutes: v.number(), state: v.string(), reason: v.optional(v.string()) })), finishMin: v.number(), said: v.string(), at: v.number() })),
   }).index("by_user_date", ["userId", "date"]),
   /* One task of a day plan. Never deleted: skipped and carried keep their reason, and
    * every change is a line in `history`. */
