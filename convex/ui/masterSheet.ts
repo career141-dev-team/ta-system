@@ -7,10 +7,12 @@ import { v } from "convex/values";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { NotSignedIn, uiUser } from "./me";
-import { hasWords, hide, matchOf, overviewOf, pageOf } from "./masterSheetRules";
+import { isGone } from "../../src/lib/bin";
+import { isDeskWideUser } from "../ta/guard";
+import { cleanDetails, colomboDayStart, hasWords, hide, outcomeOf, overviewOf, pageOf, USES_A_DAY, whyOf, type Outcome } from "./masterSheetRules";
 
 const LISTS_A_PAGE = 6;
-const PEOPLE_A_PAGE = 7;
+const PEOPLE_A_PAGE = 10;
 const FOUND_A_PAGE = 6;
 const SAVED_MAX = 100;
 
@@ -55,9 +57,9 @@ export const search = query({
     const { no } = await who(ctx, args.as);
     if (no) return refused(no);
     const hits = (await allLists(ctx))
-      .map((a) => ({ a, match: matchOf(args.q.slice(0, 100), a.position ?? a.fileName, a.client) }))
+      .map((a) => ({ a, ...whyOf(args.q.slice(0, 100), a.position ?? a.fileName, a.client) }))
       .filter((h) => h.match)
-      .sort((x, y) => y.match - x.match || (y.a.year ?? 0) - (x.a.year ?? 0) || y.a.peopleCount - x.a.peopleCount);
+      .sort((x, y) => y.rank - x.rank || (y.a.year ?? 0) - (x.a.year ?? 0) || y.a.peopleCount - x.a.peopleCount);
     const years = [...new Set(hits.map((h) => h.a.year).filter((y): y is number => !!y))].sort((a, b) => b - a);
     const kept = args.year ? hits.filter((h) => h.a.year === args.year) : hits;
     const { rows, ...paging } = pageOf(kept, args.page, LISTS_A_PAGE);
@@ -67,14 +69,29 @@ export const search = query({
       people: kept.reduce((n, h) => n + h.a.peopleCount, 0),
       similar: kept.filter((h) => h.match === 1).length,
       years,
-      lists: rows.map(({ a, match }) => ({ ...card(a), similar: match === 1 })),
+      // What happened on each list shown: read from its people's old comments (one page only).
+      lists: await Promise.all(
+        rows.map(async ({ a, match, why }) => {
+          const people = await ctx.db.query("pastProfiles").withIndex("by_assignment", (q) => q.eq("assignmentId", a._id)).take(1500);
+          const outcomes: Record<Outcome, number> = { interested: 0, cv: 0, not: 0, noAnswer: 0, unknown: 0 };
+          for (const p of people) outcomes[outcomeOf(p.comment, p.extra)] += 1;
+          return { ...card(a), similar: match === 1, why, outcomes };
+        }),
+      ),
     };
   },
 });
 
 /** One old list: its tabs and a page of its people, without their link or number. */
 export const list = query({
-  args: { id: v.string(), q: v.optional(v.string()), tab: v.optional(v.string()), page: v.optional(v.number()), as: v.optional(v.string()) },
+  args: {
+    id: v.string(),
+    q: v.optional(v.string()),
+    tab: v.optional(v.string()),
+    outcome: v.optional(v.union(v.literal("interested"), v.literal("cv"), v.literal("not"), v.literal("noAnswer"), v.literal("unknown"))),
+    page: v.optional(v.number()),
+    as: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const { no } = await who(ctx, args.as);
     if (no) return refused(no);
@@ -84,10 +101,19 @@ export const list = query({
     const rows = await ctx.db.query("pastProfiles").withIndex("by_assignment", (q) => q.eq("assignmentId", id)).take(1500);
     const tabs = await ctx.db.query("pastTabs").withIndex("by_assignment", (q) => q.eq("assignmentId", id)).take(40);
     const asked = (args.q ?? "").slice(0, 100);
-    const kept = rows.filter(
-      (p) => (!args.tab || p.tabs?.includes(args.tab)) && hasWords(asked, [p.name, p.title, p.company, p.comment].join(" ")),
-    );
+    const read = rows.map((p) => ({ p, outcome: outcomeOf(p.comment, p.extra) }));
+    const inTab = read.filter(({ p }) => (!args.tab || p.tabs?.includes(args.tab)) && hasWords(asked, [p.name, p.title, p.company, p.comment].join(" ")));
+    const outcomes: Record<Outcome, number> = { interested: 0, cv: 0, not: 0, noAnswer: 0, unknown: 0 };
+    for (const r of inTab) outcomes[r.outcome] += 1;
+    const kept = args.outcome ? inTab.filter((r) => r.outcome === args.outcome) : inTab;
     const { rows: shown, ...paging } = pageOf(kept, args.page, PEOPLE_A_PAGE);
+    // Who already took each person shown, by first name (others are told, never blocked).
+    const usedBy = new Map<string, string>();
+    for (const { p } of shown) {
+      const use = await ctx.db.query("pastUses").withIndex("by_profile", (q) => q.eq("profileId", p._id)).order("desc").first();
+      const user = use ? await ctx.db.get(use.userId) : null;
+      if (user) usedBy.set(p._id, user.fullName.split(" ")[0]);
+    }
     return {
       ok: true as const,
       list: card(a),
@@ -100,16 +126,17 @@ export const list = query({
         }))
         .filter((t) => t.people),
       ...paging,
-      people: shown.map((p) => ({
+      outcomes,
+      people: shown.map(({ p, outcome }) => ({
         id: p._id as string,
         name: hide(p.name),
         title: hide(p.title),
         company: hide(p.company),
         comment: hide(p.comment),
         tabs: p.tabs ?? [],
-        details: (p.extra ?? [])
-          .map((c) => ({ tab: c.tab, k: hide(c.k) ?? "Note", v: hide(c.v) }))
-          .filter((c): c is { tab: string; k: string; v: string } => !!c.v && c.v !== "…"),
+        details: cleanDetails(p.extra),
+        outcome,
+        usedBy: usedBy.get(p._id),
         hasLink: Boolean(p.url),
         hasPhone: Boolean(p.phone),
       })),
@@ -208,5 +235,42 @@ export const unsave = mutation({
     const row = id ? await ctx.db.get(id) : null;
     if (row && row.userId === me!._id) await ctx.db.delete(row._id);
     return { ok: true as const };
+  },
+});
+
+/**
+ * Take a person from an old list for one of my openings (3 Dec, stage D of the 30 Nov plan:
+ * "a person must be marked before details are taken"). Kept for good - who, which opening,
+ * when - and only here do the link and phone leave the backend. The screen then adds the
+ * link to the opening's Excel Table through the old rules (duplicates, L sheet, workday).
+ */
+export const use = mutation({
+  args: { profileId: v.string(), openingId: v.string() },
+  handler: async (ctx, args) => {
+    const { me, no } = await who(ctx);
+    if (no !== undefined) return refused(no);
+    const profileId = ctx.db.normalizeId("pastProfiles", args.profileId);
+    const p = profileId ? await ctx.db.get(profileId) : null;
+    if (!profileId || !p) return refused("That person is not on the list any more.");
+    if (!p.url && !p.phone) return refused("No LinkedIn link or number was kept for this person.");
+    const openingId = ctx.db.normalizeId("jobs", args.openingId);
+    const job = openingId ? await ctx.db.get(openingId) : null;
+    if (!openingId || !job || isGone(job)) return refused("That opening is not open any more.");
+    if (!isDeskWideUser(me!)) {
+      const seat = await ctx.db
+        .query("jobAssignments")
+        .withIndex("by_userId_isActive", (q) => q.eq("userId", me!._id).eq("isActive", true))
+        .filter((q) => q.eq(q.field("jobId"), openingId))
+        .first();
+      if (!seat) return refused(`You are not on ${job.title}. Ask its TA Lead to add you.`);
+    }
+    const mine = await ctx.db.query("pastUses").withIndex("by_user", (q) => q.eq("userId", me!._id)).order("desc").take(USES_A_DAY + 50);
+    const again = mine.some((u) => u.profileId === profileId && u.openingId === openingId);
+    if (!again) {
+      if (mine.filter((u) => u._creationTime >= colomboDayStart(Date.now())).length >= USES_A_DAY)
+        return refused(`You have taken ${USES_A_DAY} people today. Work on those first.`);
+      await ctx.db.insert("pastUses", { profileId, userId: me!._id, openingId });
+    }
+    return { ok: true as const, url: p.url, phone: p.phone, name: p.name, opening: job.title };
   },
 });

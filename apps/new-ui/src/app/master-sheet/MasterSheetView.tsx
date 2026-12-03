@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import AuraBarGlow from "../AuraBarGlow";
 import MicButton from "../MicButton";
 import { useSwap, useTabGlide } from "@/lib/gsap";
-import { Answer, Examples, Insights, ListRow } from "./Answers";
+import { Answer, Examples, Insights, ListRow, Tiles } from "./Answers";
 import ListView from "./ListView";
 import { readAsk, type Ask } from "./ask";
-import { lists, Orb, people, pill, rows, RowsSkeleton } from "./bits";
-import { useOverview, useShelf, type Shelf } from "./data";
-import type { PastList } from "./types";
+import { Orb, pill, rows, RowsSkeleton } from "./bits";
+import { useMyOpenings, useOverview, useShelf, type Shelf } from "./data";
+import type { MyOpening, PastList } from "./types";
 
 // Master Sheet (3 Dec 2026, owner): the desk's data warehouse, worked by talking to it.
 // One tab with three places - Chat, Saved, Insights. The AURA light sits behind the
@@ -24,11 +24,17 @@ type Turn = { id: number; text: string; ask: Ask };
 const SIDE = "px-[max(1.5rem,12px)]";
 const COL = "mx-auto w-full max-w-[56rem]";
 const SCROLL = "min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] " + SIDE;
+// Saved and Insights start a little way under the switch, not against it.
+const UNDER = "pt-7 pb-3 short:pt-5";
+// Insights is a dashboard like TA Track: the whole board, and no typing bar over it.
+const BOARD = "min-h-0 flex-1 overflow-y-auto px-[max(1.25rem,10px)]";
 
 export default function MasterSheetView() {
   const [tab, setTab] = useState<Tab>("Chat");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [list, setList] = useState<PastList>();
+  // The opening I am working on today: its title is asked, and people are taken for it.
+  const [working, setWorking] = useState<MyOpening>();
   const shelf = useShelf();
   const count = useRef(0);
   const row = useRef<HTMLDivElement>(null);
@@ -42,6 +48,7 @@ export default function MasterSheetView() {
     const ask = readAsk(text);
     setList(undefined);
     if (ask.kind === "saved") return setTab("Saved");
+    if (ask.kind === "insights") return setTab("Insights");
     setTab("Chat");
     const turn = { id: ++count.current, text: text.trim(), ask };
     setTurns((all) => [...all.slice(-11), turn]);
@@ -58,8 +65,8 @@ export default function MasterSheetView() {
   const inChat = !list && tab === "Chat";
   return (
     <div className="relative isolate flex min-h-0 w-full flex-1 flex-col overflow-clip">
-      <div className={SIDE + " pt-[max(1.25rem,10px)] max-md:pt-12"}>
-        {/* The switch sits under the board's own tab, in the middle. */}
+      <div className={SIDE + " pt-[max(2.75rem,26px)] max-md:pt-14"}>
+        {/* The switch sits clearly under the board's own tab, in the middle. */}
         <div className={COL + " grid grid-cols-[1fr_auto_1fr] items-center gap-2"}>
           <p role="alert" className="min-w-0 truncate text-caption text-warn">{shelf.said}</p>
           <div ref={row} role="tablist" aria-label="Master Sheet" className="relative flex rounded-full bg-surface-2 p-1">
@@ -83,20 +90,20 @@ export default function MasterSheetView() {
 
       <div ref={body} className="relative flex min-h-0 flex-1 flex-col pt-1">
         {list && (
-          <div className={SIDE + " flex min-h-0 flex-1 flex-col pt-2"}>
-            <div className={COL + " flex min-h-0 flex-1 flex-col"}>
-              <ListView key={list.id} list={list} shelf={shelf} onBack={() => setList(undefined)} />
+          <div className={SIDE + " flex min-h-0 flex-1 flex-col pt-4"}>
+            <div className="mx-auto flex min-h-0 w-full max-w-[max(78rem,1100px)] flex-1 flex-col">
+              <ListView key={list.id} list={list} shelf={shelf} working={working} onWorking={setWorking} onBack={() => setList(undefined)} />
             </div>
           </div>
         )}
-        {!list && tab === "Insights" && <div className={SCROLL + " py-3"}><div className={COL}><Insights onAsk={say} /></div></div>}
-        {!list && tab === "Saved" && <div className={SCROLL + " py-3"}><div className={COL}><SavedShelf shelf={shelf} onOpen={setList} /></div></div>}
+        {!list && tab === "Insights" && <div className={BOARD + " " + UNDER}><Insights onAsk={say} /></div>}
+        {!list && tab === "Saved" && <div className={SCROLL + " " + UNDER}><div className={COL}><SavedShelf shelf={shelf} onOpen={setList} /></div></div>}
         {/* The talk stays mounted while a list or another tab is open, so its pages and filters are kept. */}
         {inChat && turns.length > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1 z-10 h-4 bg-linear-to-b from-surface to-transparent" />}
         <div ref={talk} className={SCROLL + " pb-3 pt-4 short:pt-2 " + (inChat ? "" : "hidden")}>
           <div className={COL + " h-full"}>
             {turns.length === 0 ? (
-              <Welcome onAsk={say} />
+              <Welcome onAsk={say} onPick={(o) => { setWorking(o); say(o.title); }} />
             ) : (
               <ol className="flex flex-col gap-5 pb-1">
                 {turns.map((t) => (
@@ -111,7 +118,16 @@ export default function MasterSheetView() {
         </div>
       </div>
 
-      {!list && <Composer onSend={say} />}
+      {!list && tab === "Chat" && working && (
+        <div className={SIDE}>
+          <p className={COL + " flex items-center gap-2 pb-2 text-small text-ink-2"}>
+            Working on <span className="truncate font-medium text-ink">{working.title}</span>
+            <span className="truncate text-ink-3">{working.client}</span>
+            <button type="button" onClick={() => setWorking(undefined)} aria-label="Stop working on this opening" className="rounded-full px-2 text-ink-3 hover:bg-surface-2 hover:text-ink">✕</button>
+          </p>
+        </div>
+      )}
+      {!list && tab !== "Insights" && <Composer onSend={say} />}
     </div>
   );
 }
@@ -140,18 +156,31 @@ function Composer({ onSend }: { onSend: (text: string) => void }) {
   );
 }
 
-function Welcome({ onAsk }: { onAsk: (text: string) => void }) {
+function Welcome({ onAsk, onPick }: { onAsk: (text: string) => void; onPick: (o: MyOpening) => void }) {
   const got = useOverview();
+  const mine = useMyOpenings();
   return (
-    <div className="flex min-h-full flex-col items-center justify-center gap-3 text-center">
+    <div className="flex min-h-full flex-col items-center justify-center gap-4 text-center">
       <Orb busy={!got} />
-      <h1 className="text-h2 text-ink">Ask the Master Sheet</h1>
-      {!got ? (
-        <span role="status" aria-label="Counting" className="shimmer h-4 w-56 rounded-sm" />
-      ) : (
-        <p className={"text-small " + (got.ok ? "text-ink-3" : "text-warn")}>{got.ok ? `${people(got.people)} on ${lists(got.lists)}` : got.message}</p>
-      )}
-      <div className="pt-2"><Examples onAsk={onAsk} /></div>
+      <span className="flex flex-col gap-1">
+        <h1 className="text-h2 text-ink">Which position are you working on?</h1>
+        <p className="text-small text-ink-3">See who was headhunted for it before, and what happened.</p>
+      </span>
+      {!mine ? (
+        <span role="status" aria-label="Reading your openings" className="shimmer h-9 w-80 rounded-full" />
+      ) : mine.length > 0 ? (
+        <p className="flex max-w-full flex-wrap justify-center gap-2">
+          {mine.slice(0, 6).map((o) => (
+            <button key={o.id} type="button" onClick={() => onPick(o)} className="max-w-full truncate rounded-full bg-brand-soft px-4 py-2 text-small text-brand hover:bg-brand hover:text-white">
+              {o.title} <span className="opacity-70">· {o.client}</span>
+            </button>
+          ))}
+        </p>
+      ) : null}
+      <span className="flex items-center gap-2 text-caption text-ink-3">or try <Examples onAsk={onAsk} /></span>
+      <div className="w-full pt-3">
+        {!got ? <span role="status" aria-label="Counting" className="shimmer block h-16 w-full rounded-lg" /> : got.ok ? <Tiles got={got} /> : <p className="text-small text-warn">{got.message}</p>}
+      </div>
     </div>
   );
 }
@@ -161,7 +190,7 @@ function SavedShelf({ shelf, onOpen }: { shelf: Shelf; onOpen: (l: PastList) => 
   if (!got) return <RowsSkeleton />;
   if (!got.ok) return <p role="alert" className="text-small text-warn">{got.message}</p>;
   const kept = got.saved.filter((s) => s.list);
-  if (!kept.length) return <p className="pt-8 text-center text-small text-ink-3">Nothing saved yet. Open a list and press ☆ Save.</p>;
+  if (!kept.length) return <p className="pt-6 text-center text-small text-ink-3">Nothing saved yet. Open a list and press ☆ Save.</p>;
   return (
     <ul className={rows}>
       {kept.map((s) => (

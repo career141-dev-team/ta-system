@@ -3110,6 +3110,12 @@ export default defineSchema({
     assignmentId: v.optional(v.id("pastAssignments")), ask: v.optional(v.string()),
   }).index("by_user", ["userId"]),
 
+  /** A person on an old list taken for an opening (3 Dec, stage D): only this opens their
+   *  link and phone, and it is kept - who, for which opening, when. */
+  pastUses: defineTable({
+    profileId: v.id("pastProfiles"), userId: v.id("users"), openingId: v.id("jobs"),
+  }).index("by_profile", ["profileId"]).index("by_user", ["userId"]),
+
   /** A tab of an old list ("L1"), with what is written above its table. Its own table
    *  so that reading the lists stays small. */
   pastTabs: defineTable({
