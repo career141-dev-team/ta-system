@@ -8,7 +8,7 @@
 // Start workday (Decision 2). Signed out (the sample), the same flow runs in this tab.
 // Reminders come in phase 2, changing the plan by chat in phase 3.
 
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { door, useDoorAction, useDoorMutation, useDoorQuery } from "@/lib/backend";
 import { useSignedInPerson } from "@/lib/role";
@@ -20,7 +20,7 @@ import MicButton from "../MicButton";
 
 type TaskState = "planned" | "doing" | "done" | "skipped" | "carried";
 type Task = { key: string; title: string; kind: string; jobId: string | null; startMin: number; minutes: number; priority: string; state: TaskState; reason: string | null; doneBy?: "system" | "ta" | null };
-type DayPlanView = { state: "draft" | "approved" | "closed"; finishMin: number; tasks: Task[]; tally: { done: number; of: number; open: number }; summary?: string | null; pending?: string[] };
+type DayPlanView = { state: "draft" | "approved" | "closed"; finishMin: number; tasks: Task[]; tally: { done: number; of: number; open: number }; summary?: string | null; pending?: string[]; canUndo?: boolean };
 /** What the last plan left open (phase 5), offered first in today's draft. */
 type Carried = { key: string; title: string; detail: string | null; kind: string; jobId: string | null; minutes: number; priority: string; when?: string };
 // Signed out: the two tasks the design shows as still pending.
@@ -104,6 +104,8 @@ export function useDayPlan() {
   const snoozeIt = useDoorMutation(door.planSnooze);
   const approveUpdate = useDoorMutation(door.planApproveChanges);
   const keepIt = useDoorMutation(door.planKeep);
+  const undoIt = useDoorMutation(door.planUndo);
+  const undo = async (): Promise<Answer> => (live ? ((await undoIt({})) as Answer) : { ok: false, message: "Undo works when you are signed in." });
   const decide = async (take: boolean): Promise<Answer> => (await (take ? approveUpdate({}) : keepIt({}))) as Answer;
   const plan = live ? (read?.ok ? read.plan : null) : local;
 
@@ -151,7 +153,13 @@ export function useDayPlan() {
   // Reminders run in the backend, so quieting them is for a signed-in plan only.
   const snooze = async (key: string | undefined, minutes: number): Promise<Answer> =>
     live ? ((await snoozeIt({ key, minutes })) as Answer) : { ok: true, message: "Reminders run when you are signed in." };
-  return { live, plan, carried, loading: live && read === undefined, approve, setTask, close, snooze, decide };
+  // AURA's plan kept as today's draft as soon as it is shown (3 Dec 2026): before, nothing
+  // was saved until Approve, so the "not approved yet" nudge an hour after Start never came
+  // and a reload lost the plan. Only while there is no approved plan; never overwrites one.
+  const keepDraft = async (planned: ReturnType<typeof toTasks>) => {
+    if (live && (!plan || plan.state === "draft")) await saveDraft({ tasks: planned }).catch(() => undefined);
+  };
+  return { live, plan, carried, loading: live && read === undefined, approve, setTask, close, snooze, decide, keepDraft, undo };
 }
 
 const BTN_DARK = "flex h-[max(2.75rem,36px)] items-center gap-2 rounded-full bg-ink px-[max(1.25rem,14px)] text-[14.5px] font-medium text-white transition-colors hover:bg-black disabled:opacity-50";
@@ -170,8 +178,16 @@ const ACT = "flex items-center rounded-full px-[max(0.946rem,12px)] py-[max(0.52
  *  still pending, the day in three parts, Approve / Change something. Once approved,
  *  the ticking card takes its place. Sizes are the 1920 frame's px in rem. */
 export default function PlanApproval({ plan, positions, latest, onChange }: { plan: Plan; positions: DayPosition[]; latest: boolean; onChange: () => void }) {
-  const { live, plan: day, carried, loading, approve } = useDayPlan();
+  const { live, plan: day, carried, loading, approve, keepDraft } = useDayPlan();
   const [busy, setBusy] = useState(false);
+  // The latest plan AURA wrote is saved as the draft once, when it first shows.
+  const kept = useRef(false);
+  const draftable = latest && live && !loading && (!day || day.state === "draft");
+  useEffect(() => {
+    if (!draftable || kept.current) return;
+    kept.current = true;
+    void keepDraft(toTasks(plan, positions, true));
+  }, [draftable, keepDraft, plan, positions]);
   const [said, setSaid] = useState<string | null>(null);
   const [dropped, setDropped] = useState<Set<string>>(() => new Set());
   const [flipped, setFlipped] = useState<Set<string>>(() => new Set());
@@ -184,7 +200,7 @@ export default function PlanApproval({ plan, positions, latest, onChange }: { pl
     <div className={"rounded-[max(1.625rem,18px)] border border-border bg-surface px-[max(1.5rem,12px)] py-[max(1.25rem,12px)] " + (latest ? "" : "opacity-60")}>
       <div className="flex flex-wrap items-center gap-x-3 pb-[max(0.5rem,6px)]">
         <div className="flex min-w-0 flex-1 flex-col gap-[max(0.25rem,3px)]">
-          <h2 className="text-[21px] font-medium leading-[1.4545] text-ink">One-day planner</h2>
+          <h2 className="text-[17px] font-medium leading-[1.444] tracking-[-0.006em] text-ink">One-day planner</h2>
           <p className="text-[13.5px] leading-[1.5] text-ink-3">Pending tasks and today&rsquo;s activities, together.</p>
         </div>
         <p className="text-[12.5px] leading-[1.615] text-ink">
@@ -225,8 +241,8 @@ export default function PlanApproval({ plan, positions, latest, onChange }: { pl
       )}
 
       <div className="rounded-md border border-border bg-planner px-[max(1.75rem,12px)] py-[max(1rem,10px)]">
-        {parts.map((p, i) => {
-          const open = (i === 0) !== flipped.has(p.name);
+        {parts.map((p) => {
+          const open = !flipped.has(p.name);
           return (
             <section key={p.name}>
               <button
@@ -238,7 +254,7 @@ export default function PlanApproval({ plan, positions, latest, onChange }: { pl
                 <span aria-hidden="true" className="flex size-[max(1.375rem,18px)] shrink-0 items-center justify-center rounded-full bg-brand text-white">
                   <svg {...ICON} className="size-1/2"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
                 </span>
-                <span className="min-w-[86px] shrink-0 text-[15.5px] font-medium text-ink">{p.name}</span>
+                <span className="min-w-[86px] shrink-0 text-[14.5px] font-medium text-ink">{p.name}</span>
                 <span aria-hidden="true" className="h-px flex-1 bg-border" />
                 <span aria-hidden="true" className="ml-[max(0.5rem,4px)] flex size-[max(1.9375rem,24px)] shrink-0 items-center justify-center rounded-full border border-border bg-surface text-ink-2">
                   <svg {...ICON} className={"size-[45%] " + (open ? "rotate-180" : "")}><path d="m6 9 6 6 6-6" /></svg>
@@ -253,10 +269,10 @@ export default function PlanApproval({ plan, positions, latest, onChange }: { pl
                         {left.some((c) => c.title === s.what) && (
                           <span className="shrink-0 rounded-full bg-success-soft px-[max(0.704rem,8px)] py-[max(0.293rem,3px)] text-[12px] font-medium text-success">Yesterday Pending</span>
                         )}
-                        <span className="shrink-0 text-[15.5px] text-ink-3">{ampm(s.start)}</span>
+                        <span className="shrink-0 text-[13.5px] tabular-nums text-ink-3">{ampm(s.start)}</span>
                       </>
                     );
-                    const cls = "flex items-center gap-3 py-[max(0.8125rem,8px)] text-[15.5px] leading-[1.5] text-ink";
+                    const cls = "flex items-center gap-3 py-[max(0.625rem,7px)] text-[14.5px] leading-[1.5] text-ink";
                     return (
                       <li key={s.at + s.what} data-step className="border-b border-border">
                         {s.href ? (
@@ -313,15 +329,20 @@ export function TodaysPlan() {
 }
 
 function DayPlanCard() {
-  const { live, plan: day, setTask, close, snooze } = useDayPlan();
+  const { live, plan: day, setTask, close, snooze, undo } = useDayPlan();
   const [skipping, setSkipping] = useState<string | null>(null);
   const [why, setWhy] = useState("");
   const [closing, setClosing] = useState(false);
+  // The row whose extra buttons (quiet, skip) are open; one at a time, so rows stay plain.
+  const [more, setMore] = useState<string | null>(null);
   const card = useRef<HTMLDivElement>(null);
   if (!day) return null;
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const closed = day.state === "closed";
+  // Every task ticked (by hand or by the system): the to-do shows itself complete. It
+  // stays open, so a task can still be unticked until the EOD closes the day.
+  const allDone = !closed && day.tally.of > 0 && day.tally.open === 0;
 
   const flip = async (t: Task) => {
     const a = await setTask(t.key, t.state === "done" ? "planned" : "done");
@@ -336,8 +357,8 @@ function DayPlanCard() {
   return (
     <div ref={card} className="rounded-lg border border-border bg-white px-[max(1.5rem,14px)] py-[max(1.25rem,12px)]">
       <div className="mb-[max(0.5rem,6px)] flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className={"rounded-full px-[max(0.625rem,7px)] py-0.5 text-[12.5px] font-medium " + (closed ? "bg-surface-2 text-ink-2" : "bg-brand-soft text-brand")}>
-          {closed ? "Day closed" : "Approved"}
+        <span className={"rounded-full px-[max(0.625rem,7px)] py-0.5 text-[12.5px] font-medium " + (closed ? "bg-surface-2 text-ink-2" : allDone ? "bg-success-soft text-success" : "bg-brand-soft text-brand")}>
+          {closed ? "Day closed" : allDone ? "All done" : "Approved"}
         </span>
         <span className="text-[13.5px] text-ink-3">
           {day.tally.done} of {day.tally.of} done{day.tally.open ? ` · ${day.tally.open} open` : ""}
@@ -376,7 +397,12 @@ function DayPlanCard() {
                 <span className="w-[max(5.5rem,74px)] shrink-0 text-[12.5px] tabular-nums text-ink-3">
                   {hm(t.startMin)}–{hm(end)}
                 </span>
-                <span className={"min-w-0 flex-1 text-[15.5px] " + (done || gone ? "text-ink-3 line-through" : "text-ink")}>{t.title}</span>
+                {t.jobId ? (
+                  <Link href={`/openings/demo?job=${t.jobId}`} title="Open the position" className={"min-w-0 flex-1 text-[14.5px] hover:text-brand " + (done || gone ? "text-ink-3 line-through" : "text-ink")}>{t.title}</Link>
+                ) : (
+                  <span className={"min-w-0 flex-1 text-[14.5px] " + (done || gone ? "text-ink-3 line-through" : "text-ink")}>{t.title}</span>
+                )}
+                {t.state === "doing" && !late && <span className="shrink-0 rounded-full bg-info-soft px-2 py-0.5 text-[12px] font-medium text-info">Doing</span>}
                 {late && <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[12px] font-medium text-warn">Running over</span>}
                 {done && t.doneBy === "system" && <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-[12px] font-medium text-brand-strong">Sent</span>}
                 {t.state === "carried" && <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[12px] font-medium text-ink-2">Tomorrow</span>}
@@ -385,17 +411,34 @@ function DayPlanCard() {
                     Bring back
                   </button>
                 )}
-                {!closed && !gone && !done && live && (
-                  <button type="button" onClick={async () => petSay("done", (await snooze(t.key, 30)).message)} title="No reminders for this task for 30 minutes" className="shrink-0 text-[12.5px] text-ink-3 hover:text-ink">
-                    Quiet 30 min
-                  </button>
-                )}
                 {!closed && !gone && !done && (
-                  <button type="button" onClick={() => (setSkipping(skipping === t.key ? null : t.key), setWhy(""))} className="shrink-0 text-[12.5px] text-ink-3 hover:text-ink">
-                    Skip
+                  <button type="button" onClick={() => setMore(more === t.key ? null : t.key)} aria-expanded={more === t.key} aria-label={`More for “${t.title}”`} title="Quiet or skip" className="flex size-6 shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-surface-2 hover:text-ink">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="size-4"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
                   </button>
                 )}
               </div>
+              {more === t.key && !closed && !gone && !done && skipping !== t.key && (
+                <div className="ml-[max(2.5rem,30px)] mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px]">
+                  {t.state === "planned" && (
+                    <button type="button" onClick={async () => { setMore(null); const a = await setTask(t.key, "doing"); if (!a.ok) petSay("failed", a.message); }} className="font-medium text-brand hover:underline">
+                      Start
+                    </button>
+                  )}
+                  {live && (
+                    <button type="button" onClick={async () => (setMore(null), petSay("done", (await snooze(t.key, 30)).message))} title="No reminders for this task for 30 minutes" className="text-ink-3 hover:text-ink">
+                      Quiet 30 min
+                    </button>
+                  )}
+                  {t.state === "doing" && (
+                    <button type="button" onClick={async () => { setMore(null); await setTask(t.key, "planned"); }} className="text-ink-3 hover:text-ink">
+                      Not started
+                    </button>
+                  )}
+                  <button type="button" onClick={() => (setSkipping(t.key), setWhy(""))} className="text-ink-3 hover:text-ink">
+                    Skip
+                  </button>
+                </div>
+              )}
               {t.state === "skipped" && t.reason && <p className="ml-[max(2.5rem,30px)] mt-0.5 text-[12.5px] text-ink-3">Skipped: {t.reason}</p>}
               {skipping === t.key && (
                 <form
@@ -404,6 +447,7 @@ function DayPlanCard() {
                     const a = await setTask(t.key, "skipped", why);
                     if (!a.ok) return petSay("failed", a.message);
                     setSkipping(null);
+                    setMore(null);
                   }}
                   className="ml-[max(2.5rem,30px)] mt-2 flex items-center gap-2"
                 >
@@ -418,6 +462,11 @@ function DayPlanCard() {
         })}
       </ol>
       {!closed && <TalkBox live={live} />}
+      {!closed && day.canUndo && (
+        <button type="button" onClick={async () => { const a = await undo(); petSay(a.ok ? "done" : "failed", a.message); }} className="mt-2 text-[12.5px] text-ink-3 hover:text-ink">
+          Undo last change
+        </button>
+      )}
       {!closed && (
         <div className="mt-[max(0.9rem,10px)] flex flex-wrap items-center gap-[max(0.75rem,8px)]">
           <button
@@ -451,6 +500,7 @@ function TalkBox({ live }: { live: boolean }) {
   const talk = useDoorAction(door.planChange);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [focus, setFocus] = useState(false);
   const [said, setSaid] = useState<{ text: string; ok: boolean; options?: string[]; asked?: string } | null>(null);
   const send = async (words: string) => {
     const t = words.trim();
@@ -481,6 +531,8 @@ function TalkBox({ live }: { live: boolean }) {
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onFocus={() => setFocus(true)}
+          onBlur={() => setTimeout(() => setFocus(false), 150)}
           placeholder="Tell AURA what changed — “I need another 15 minutes”"
           aria-label="Tell AURA what changed in your plan"
           maxLength={500}
@@ -491,7 +543,7 @@ function TalkBox({ live }: { live: boolean }) {
           {busy ? "Changing…" : "Change"}
         </button>
       </form>
-      {!said && (
+      {!said && focus && !text && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {TRY.map((t) => (
             <button key={t} type="button" onClick={() => setText(t)} className="rounded-full bg-surface-2 px-3 py-1 text-[12.5px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">

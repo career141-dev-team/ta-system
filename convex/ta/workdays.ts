@@ -40,6 +40,7 @@ import {
 import { isEodCandidateEligible } from "../../src/lib/eodEligibility";
 import { activeWorkLocationIds, inWorkLocation, requireWorkLocation } from "../../src/lib/workLocations";
 import { acceptedEod, jobEodComplete } from "../lib/workLocationEmails";
+import { tickFromChecks } from "../ui/planEvidence";
 
 type Ctx = QueryCtx | MutationCtx;
 const workType = v.union(
@@ -1108,6 +1109,8 @@ export const recomputeChecklist = internalMutation({
     // Mutations are serialised: a mark that lands after this one commits sets
     // pendingAt again and schedules its own recompute.
     await ctx.db.patch(row._id, { view, computedAt: started, staleAt: undefined, pendingAt: undefined, actorId: undefined });
+    // AURA's day plan: a task whose check just turned green ticks itself (3 Dec 2026).
+    await tickFromChecks(ctx, day.userId, day.date, args.jobId, view.checks ?? [], started);
   },
 });
 

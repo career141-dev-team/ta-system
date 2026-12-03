@@ -328,6 +328,7 @@ export const door = {
   removePosition: makeFunctionReference<"mutation">("ui/day:removePosition"),
   planApproveChanges: makeFunctionReference<"mutation">("ui/plan:approveChanges"),
   planKeep: makeFunctionReference<"mutation">("ui/plan:keepPlan"),
+  planUndo: makeFunctionReference<"mutation">("ui/plan:undo"),
   setWorkType: makeFunctionReference<"mutation">("ui/day:setWorkType"),
   excuseCheck: makeFunctionReference<"mutation">("ui/day:excuseCheck"),
   saveCheck: makeFunctionReference<"mutation">("ui/day:saveCheck"),
@@ -499,7 +500,8 @@ function LiveBell() {
   const all = useMutation(door.markAllRead);
   useEffect(() => {
     if (!got?.ok) return;
-    const alert = (n: DoorNote) => ({ id: n.id, title: n.title, body: n.body, icon: ICON[n.type] ?? "bell", href: bellHref(n.type, n.jobId, n.title) });
+    // A plan reminder's bell row is titled just "AURA" (ui/planRemind): show its words instead (3 Dec 2026).
+    const alert = (n: DoorNote) => ({ id: n.id, title: n.type === "aura_reminder" && n.title === "AURA" ? n.body : n.title, body: n.type === "aura_reminder" && n.title === "AURA" ? "Day plan" : n.body, icon: ICON[n.type] ?? "bell", href: bellHref(n.type, n.jobId, n.title) });
     setLiveAlerts(
       [
         ...got.rows.notifications.map((n) => ({ ...alert(n), unread: !n.read, needs: NEEDS.has(n.type), scoop: n.type === "scoop_received" })),

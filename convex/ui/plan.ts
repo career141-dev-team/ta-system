@@ -46,6 +46,7 @@ const shape = (plan: Doc<"auraDayPlans">, tasks: Doc<"auraPlanTasks">[]) => ({
   quietUntil: plan.quietUntil ?? null,
   lastReminder: plan.lastReminder ?? null,
   summary: plan.summary ?? null,
+  canUndo: plan.state === "approved" && !!plan.undo,
   // The suggested update in words; empty = nothing waiting.
   pending: plan.state === "approved" && plan.pending?.length
     ? preview(talkTasks(tasks), plan.pending.map((p) => p.change as Change), plan.finishMin, minuteOf(plan.date, Date.now())).lines
@@ -193,7 +194,8 @@ export const setTask = mutation({
     const reason = args.reason?.trim().slice(0, 300);
     const why = taskMoveRefusal(task.state as TaskState, args.state, plan.state, reason);
     if (why) return refused(why);
-    const words = { planned: "Back to planned", doing: "Started", done: "Done", skipped: `Skipped: ${reason}` }[args.state];
+    // "Unticked" marks the TA taking a tick back: a green check never ticks that task again (planEvidence).
+    const words = args.state === "planned" && task.state === "done" ? "Unticked" : { planned: "Back to planned", doing: "Started", done: "Done", skipped: `Skipped: ${reason}` }[args.state];
     await ctx.db.patch(task._id, {
       state: args.state,
       doneBy: args.state === "done" ? "ta" : undefined,
@@ -248,7 +250,7 @@ export const snooze = mutation({
 /** One change written to the approved plan: the times worked out by applyChange, each
  *  touched task given a history line with the words behind it, moved tasks' reminders
  *  re-armed (docs/AURA-DAY-AGENT.md section 7). */
-async function writeChange(ctx: MutationCtx, plan: Doc<"auraDayPlans">, change: Change, words: string, now: number) {
+async function writeChange(ctx: MutationCtx, plan: Doc<"auraDayPlans">, change: Change, words: string, now: number, batch?: Snap[]) {
   const userId = plan.userId;
   const rows = await tasksOf(ctx, plan._id);
   const nowMin = minuteOf(plan.date, now);
@@ -260,6 +262,13 @@ async function writeChange(ctx: MutationCtx, plan: Doc<"auraDayPlans">, change: 
   );
   if ("refused" in result) return refused(result.refused);
   const said = words;
+  // What the tasks were before, for Undo (one step; an approved batch undoes as one).
+  const snap: Snap[] = batch ?? [];
+  for (const key of result.changed) {
+    if (snap.some((x) => x.key === key)) continue;
+    const row = rows.find((t) => t.key === key);
+    snap.push(row ? { key, existed: true, startMin: row.startMin, minutes: row.minutes, state: row.state, reason: row.reason } : { key, existed: false, startMin: 0, minutes: 0, state: "planned" });
+  }
 
   if (change.op === "snooze" && change.all) await ctx.db.patch(plan._id, { quietUntil: now + (change.minutes ?? 30) * 60_000 });
   for (const key of result.changed) {
@@ -288,7 +297,7 @@ async function writeChange(ctx: MutationCtx, plan: Doc<"auraDayPlans">, change: 
       minutes: next.minutes,
       state: next.state,
       ...(next.state === "done" ? { doneBy: "ta" as const, doneAt: now } : {}),
-      ...(next.state === "skipped" ? { reason: next.reason } : {}),
+      ...(next.state === "skipped" || next.state === "carried" ? { reason: next.reason } : {}),
       ...(next.snoozeMin ? { snoozedUntil: now + next.snoozeMin * 60_000 } : {}),
       // A task at a new time gets its reminders again, at the new times.
       ...(moved ? { reminded: [] } : {}),
@@ -297,13 +306,36 @@ async function writeChange(ctx: MutationCtx, plan: Doc<"auraDayPlans">, change: 
   }
   // A new finish means a new time for the lead to hear about a missing EOD (phase 4).
   const newFinish = result.finishMin !== plan.finishMin ? { leadTold: undefined } : {};
-  await ctx.db.patch(plan._id, { finishMin: result.finishMin, ...newFinish, version: plan.version + 1, updatedAt: now });
+  const undo = { tasks: snap, finishMin: plan.finishMin, said: words, at: now };
+  await ctx.db.patch(plan._id, { finishMin: result.finishMin, ...newFinish, undo, version: plan.version + 1, updatedAt: now });
   await arm(ctx, plan._id);
   return { ok: true as const, message: [result.say, ...result.clashes].join(" ") };
 }
 
-/** Changes the TA makes at once: they tick or quiet, they do not re-plan. */
-const AT_ONCE = new Set(["snooze", "done"]);
+/** Changes that apply at once (3 Dec 2026, owner: small changes need no second approve):
+ *  tick, quiet, more time, an end time, skip, tomorrow, the finish. Moves, adds, swaps and
+ *  "pending to the afternoon" re-plan the day, so they wait under Suggested update. */
+const AT_ONCE = new Set(["snooze", "done", "extend", "set_end", "skip", "tomorrow", "set_finish"]);
+
+type Snap = { key: string; existed: boolean; startMin: number; minutes: number; state: string; reason?: string };
+/** Undo the last change written to the plan: each task it touched back as it was (an
+ *  added task is skipped - nothing is ever deleted), and the finish. */
+async function undoLast(ctx: MutationCtx, plan: Doc<"auraDayPlans">, now: number) {
+  const undo = plan.undo;
+  if (!undo) return refused("There is nothing to undo.");
+  const rows = await tasksOf(ctx, plan._id);
+  for (const s of undo.tasks as Snap[]) {
+    const row = rows.find((t) => t.key === s.key);
+    if (!row) continue;
+    const back = s.existed
+      ? { startMin: s.startMin, minutes: s.minutes, state: s.state as TaskState, reason: s.reason, ...(s.state === "done" ? {} : { doneBy: undefined, doneAt: undefined }) }
+      : { state: "skipped" as const, reason: "Undone" };
+    await ctx.db.patch(row._id, { ...back, reminded: [], history: historyOf(row.history, { at: now, by: "ta", what: "Undone" }) });
+  }
+  await ctx.db.patch(plan._id, { finishMin: undo.finishMin, undo: undefined, version: plan.version + 1, updatedAt: now });
+  await arm(ctx, plan._id);
+  return { ok: true as const, message: `Undone: ${undo.said.replace(/^Chat: /, "")}` };
+}
 
 /** One change read from the TA's words (ui/planTalk). Ticking and quieting happen at
  *  once; anything that re-plans the day is kept as a suggestion until the TA approves
@@ -314,7 +346,8 @@ export const applyTalk = internalMutation({
     userId: v.id("users"),
     said: v.string(),
     change: v.object({
-      op: v.union(v.literal("extend"), v.literal("move"), v.literal("set_end"), v.literal("snooze"), v.literal("shift_pending"), v.literal("add"), v.literal("skip"), v.literal("set_finish"), v.literal("done")),
+      op: v.union(v.literal("extend"), v.literal("move"), v.literal("set_end"), v.literal("snooze"), v.literal("shift_pending"), v.literal("add"), v.literal("skip"), v.literal("set_finish"), v.literal("done"), v.literal("swap"), v.literal("tomorrow"), v.literal("undo")),
+      with: v.optional(v.string()),
       key: v.optional(v.string()),
       minutes: v.optional(v.number()),
       atMin: v.optional(v.number()),
@@ -329,6 +362,15 @@ export const applyTalk = internalMutation({
     if (!plan || plan.state !== "approved") return refused(plan?.state === "closed" ? "Today's plan is closed." : "Approve today's plan first, then I can change it.");
     const change = args.change as Change;
     const said = `Chat: “${args.said.trim().slice(0, 120)}”`;
+    if (change.op === "undo") {
+      // A suggestion still waiting is taken back first; else the last change written.
+      if (plan.pending?.length) {
+        const left = plan.pending.slice(0, -1);
+        await ctx.db.patch(plan._id, { pending: left.length ? left : undefined, updatedAt: now });
+        return { ok: true as const, message: "Took back the last suggested change." };
+      }
+      return undoLast(ctx, plan, now);
+    }
     if (AT_ONCE.has(change.op)) return writeChange(ctx, plan, change, said, now);
     // Checked against the plan as it would be with what is already waiting.
     const waiting = plan.pending ?? [];
@@ -355,11 +397,29 @@ export const approveChanges = mutation({
     const waiting = plan.pending;
     await ctx.db.patch(plan._id, { pending: undefined });
     let left = 0;
+    // One undo for the whole update: every task it touched, as it was before.
+    const batch: Snap[] = [];
+    const startFinish = plan.finishMin;
     for (const item of waiting) {
       plan = (await ctx.db.get(plan._id))!;
-      if (!(await writeChange(ctx, plan, item.change as Change, item.said, now)).ok) left++;
+      if (!(await writeChange(ctx, plan, item.change as Change, item.said, now, batch)).ok) left++;
     }
+    const after = (await ctx.db.get(plan._id))!;
+    if (after.undo) await ctx.db.patch(after._id, { undo: { ...after.undo, finishMin: startFinish, said: "the suggested update" } });
     return { ok: true as const, message: left ? `Plan updated. ${left} change${left === 1 ? "" : "s"} no longer fitted.` : "Plan updated." };
+  },
+});
+
+/** Undo the last change (the button under the plan's chat box). */
+export const undo = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const w = await who(ctx);
+    if (!w.ok) return w;
+    const now = Date.now();
+    const plan = await planOf(ctx, w.user._id, workdayDate(now));
+    if (!plan || plan.state !== "approved") return refused("There is no approved plan to undo.");
+    return undoLast(ctx, plan, now);
   },
 });
 

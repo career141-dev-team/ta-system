@@ -100,8 +100,9 @@ export function momentsOf(t: RemTask, dayStart: number): { moment: Moment; at: n
   const start = dayStart + t.startMin * MIN;
   const end = start + t.minutes * MIN;
   const out: { moment: Moment; at: number }[] = [];
-  if (t.state === "planned") out.push({ moment: "start", at: start });
-  if (t.minutes >= 10) out.push({ moment: "near", at: Math.min(start + 0.8 * t.minutes * MIN, end - 5 * MIN) });
+  // 3 Dec 2026 (owner): only what needs the TA - a task that ran over, and one still open
+  // 35 minutes later. "Starting" stays only for the Midday and EOD emails; no "nearly due".
+  if (t.state === "planned" && (t.kind === "midday_email" || t.kind === "eod_email")) out.push({ moment: "start", at: start });
   out.push({ moment: "over", at: end + 5 * MIN }, { moment: "still", at: end + 35 * MIN });
   return out;
 }
@@ -163,8 +164,8 @@ export const NUDGE_AFTER_MS = 60 * MIN;
 // tasks after, and the clashes are worked out here, so the same request always gives
 // the same plan. A task AURA cannot pick for sure is asked about, never guessed.
 
-export type ChangeOp = "extend" | "move" | "set_end" | "snooze" | "shift_pending" | "add" | "skip" | "set_finish" | "done";
-export type Change = { op: ChangeOp; key?: string; minutes?: number; atMin?: number; title?: string; reason?: string; all?: boolean };
+export type ChangeOp = "extend" | "move" | "set_end" | "snooze" | "shift_pending" | "add" | "skip" | "set_finish" | "done" | "swap" | "tomorrow" | "undo";
+export type Change = { op: ChangeOp; key?: string; minutes?: number; atMin?: number; title?: string; reason?: string; all?: boolean; /** swap: the other task. */ with?: string };
 export type TalkTask = { key: string; title: string; startMin: number; minutes: number; state: TaskState; kind?: string };
 export type Read = { change: Change } | { ask: string; options?: string[] } | null;
 
@@ -193,9 +194,9 @@ export function timeOf(text: string): number | null {
 export function minutesOf(text: string): number | null {
   if (/\bhalf an hour\b/i.test(text)) return 30;
   if (/\ban hour\b/i.test(text)) return 60;
-  const h = text.match(/\b(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\b/i);
+  const h = text.match(/\b(\d+(?:\.\d+)?)\s*(?:more\s+|extra\s+)?(?:h|hr|hrs|hours?)\b/i);
   if (h) return Math.round(Number(h[1]) * 60);
-  const m = text.match(/\b(\d{1,3})\s*(?:m|min|mins|minutes?)\b/i);
+  const m = text.match(/\b(\d{1,3})\s*(?:more\s+|extra\s+)?(?:m|min|mins|minutes?)\b/i);
   return m ? Number(m[1]) : null;
 }
 
@@ -223,6 +224,26 @@ export function pickTask(text: string, tasks: TalkTask[], nowMin: number): { tas
   return inHand ? { task: inHand } : null;
 }
 
+/** A task named by its words only (no "task in hand" fallback); null when unclear. */
+function named(text: string, tasks: TalkTask[]): TalkTask | null {
+  const said = new Set(words(text));
+  const scored = tasks.filter(OPEN).map((t) => ({ t, n: words(t.title).filter((w) => said.has(w)).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+  return scored.length && (scored.length === 1 || scored[0].n > scored[1].n) ? scored[0].t : null;
+}
+
+/** "1 to 2", "12:30-1:15", "from 3 till 4pm" -> start and length in minutes. */
+export function rangeOf(text: string): { atMin: number; minutes: number } | null {
+  const x = text.match(/\b(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)\s*(?:-|–|to|till|until)\s*(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)\b/i);
+  if (!x) return null;
+  const a = timeOf(`at ${x[1]}`);
+  let b = timeOf(`at ${x[2]}`);
+  if (a === null || b === null) return null;
+  if (b <= a && b + 12 * 60 > a) b += 12 * 60;
+  return b > a ? { atMin: a, minutes: b - a } : null;
+}
+
+const EMAIL = (t: { kind?: string }) => t.kind === "midday_email" || t.kind === "eod_email";
+
 /** The common sentences, read with no model. Null = ask the model. */
 export function readChange(text: string, tasks: TalkTask[], nowMin: number): Read {
   const t = text.trim();
@@ -235,15 +256,21 @@ export function readChange(text: string, tasks: TalkTask[], nowMin: number): Rea
     return "ask" in p ? p : { change: f(p.task) };
   };
 
-  if (/\b(stop|pause|quiet|no) (reminding|reminders?)\b|\bdon.?t remind\b/.test(low)) {
+  // 3 Dec 2026: undo the last change (or drop the last suggestion still waiting).
+  if (/^\s*(undo|revert)\b|\b(undo|take back|revert) (that|it|the last( change)?)\b/.test(low)) return { change: { op: "undo" } };
+  if (/\b(stop|pause|quiet|no)\s+(?:all\s+|the\s+|my\s+|any\s+)*(reminding|reminders?)\b|\bdon.?t remind\b/.test(low)) {
     if (/\b(all|everything|the plan|any)\b/.test(low)) return { change: { op: "snooze", minutes: mins ?? 30, all: true } };
     return withTask((task) => ({ op: "snooze", key: task.key, minutes: mins ?? 30 }));
   }
   if (/\b(work|working|stay|leave)\b.*\b(till|until|at|to)\b/.test(low) && at !== null) return { change: { op: "set_finish", atMin: at } };
   if (/\b(finish|end) (my|the) (day|work)\b/.test(low) && at !== null) return { change: { op: "set_finish", atMin: at } };
+  // "I have to leave early", "I'm sick, going home": the finish moves; with no time, ask for it.
+  if (/\b(leave|leaving|go(?:ing)? home|sick|half.?day)\b/.test(low) && !/\bleave\b.*\b(email|message|note)\b/.test(low))
+    return at !== null ? { change: { op: "set_finish", atMin: at } } : { ask: "What time will you finish today?", options: ["3:00 pm", "4:00 pm", "4:30 pm"] };
   if (/\b(pending|remaining|rest of|all my)\b/.test(low) && /\b(afternoon|after lunch)\b/.test(low)) return { change: { op: "shift_pending", atMin: 13 * 60 } };
   if (/\b(pending|remaining|rest of)\b/.test(low) && at !== null) return { change: { op: "shift_pending", atMin: at } };
   if ((/\b(another|more|extra|additional)\b/.test(low) || /\bneed\b.*\bmore\b/.test(low)) && mins) return withTask((task) => ({ op: "extend", key: task.key, minutes: mins }));
+  if (/\btomorrow\b/.test(low)) return withTask((task) => ({ op: "tomorrow", key: task.key }));
   if (/\b(skip|drop|cancel)\b|\bwon.?t do\b/.test(low)) {
     const reason = t.match(/\b(?:because|as|since)\b\s*(.+)$/i)?.[1]?.trim();
     return withTask((task) => ({ op: "skip", key: task.key, reason: reason || "Changed in chat" }));
@@ -255,11 +282,42 @@ export function readChange(text: string, tasks: TalkTask[], nowMin: number): Rea
   const email = /\bmid\s*-?\s*day\b/.test(low) ? "midday_email" : /\b(eod|end\s+of\s+(the\s+)?day)\b/.test(low) ? "eod_email" : null;
   const emailTask = email && at !== null ? tasks.find((x) => x.kind === email && OPEN(x)) : undefined;
   if (emailTask && at !== null) return { change: { op: "move", key: emailTask.key, atMin: at } };
+  // "swap the InMail and the suggestions": two tasks named by their own words.
+  if (/\b(swap|switch)\b/.test(low)) {
+    const [a, b] = t.replace(/^.*?\b(?:swap|switch)\b/i, "").split(/\band\b|\bwith\b|,/i);
+    const x = a ? named(a, tasks) : null;
+    const y = b ? named(b, tasks) : null;
+    return x && y && x.key !== y.key ? { change: { op: "swap", key: x.key, with: y.key } } : { ask: "Which two tasks should swap?" };
+  }
   if (/^(please\s+)?add\b|\burgent\b|\bcame up\b/.test(low)) {
     const title = /^(please\s+)?add\b/.test(low)
       ? t.replace(/^(please\s+)?add\s+(a|an)?\s*/i, "").replace(/\s+(at|for|by)\s+\d.*$/i, "").trim()
-      : "Urgent work";
+      : `Urgent: ${t.replace(/\b(an?|i have|i've got|there is|there's|urgent(ly)?|came up|just|has|have)\b/gi, " ").replace(/\s+/g, " ").trim() || "work"}`;
     return { change: { op: "add", title: title.slice(0, 120) || "New task", atMin: at ?? nowMin, minutes: mins ?? 30 } };
+  }
+  // Lunch or a break, with its time ("lunch 1 to 2"); lunch 13:00 for an hour by default.
+  const moving = /\b(move|shift|push|reschedule|change|put)\b/.test(low);
+  // "Push the director review to after lunch": a move, at 14:00.
+  if (moving && /\bafter lunch\b/.test(low) && at === null) return withTask((task) => ({ op: "move", key: task.key, atMin: 14 * 60 }));
+  const rest = moving ? null : /\blunch\b/.test(low) ? "Lunch" : /\b(break|tea)\b/.test(low) ? "Break" : null;
+  if (rest) {
+    const r = rangeOf(t);
+    return { change: { op: "add", title: rest, atMin: r?.atMin ?? at ?? (rest === "Lunch" ? 13 * 60 : nowMin), minutes: r?.minutes ?? mins ?? (rest === "Lunch" ? 60 : 15) } };
+  }
+  // "I have an interview at 2", "client meeting 3 to 4": a new task at that time.
+  const thing = low.match(/\b(interview|meeting|call)\b/)?.[1];
+  if (thing && (at !== null || rangeOf(t)) && !/\b(move|shift|push|reschedule|change|put)\b/.test(low)) {
+    const r = rangeOf(t);
+    return { change: { op: "add", title: thing[0].toUpperCase() + thing.slice(1), atMin: r?.atMin ?? at!, minutes: r?.minutes ?? mins ?? (thing === "interview" ? 60 : 30) } };
+  }
+  // "Finance first": that task moves to where the first not-started work task is.
+  if (/\bfirst\b/.test(low) && !/\bwhat\b/.test(low)) {
+    const before = t.replace(/\bfirst\b.*$/i, "");
+    const task = named(before, tasks);
+    const unsure = task ? null : pickTask(before, tasks, nowMin);
+    if (unsure && "ask" in unsure) return unsure;
+    const firstAt = Math.min(...tasks.filter((x) => x.state === "planned" && !EMAIL(x)).map((x) => x.startMin));
+    if (task && Number.isFinite(firstAt) && task.startMin > firstAt) return { change: { op: "move", key: task.key, atMin: Math.max(firstAt, nowMin) } };
   }
   if (/\b(move|shift|push|reschedule|change|put)\b/.test(low) && at !== null) return withTask((task) => ({ op: "move", key: task.key, atMin: at }));
   return null;
@@ -270,16 +328,20 @@ export type Applied = { tasks: AppliedTask[]; finishMin: number; say: string; cl
 
 const endOf = (t: { startMin: number; minutes: number }) => t.startMin + t.minutes;
 
-/** Push open tasks that now overlap later, in time order, keeping their length. */
+/** Push open tasks that now overlap later, keeping their length (the Midday and EOD never move). The task just changed
+ *  (`first`) keeps the time asked for (3 Dec 2026: "move the InMail to 3" landed at 3:30,
+ *  and a task added now went behind the one in hand); anything it lands on moves after it. */
 function slide(list: AppliedTask[], first: string): string[] {
   const moved: string[] = [];
-  const order = list.filter(OPEN).sort((a, b) => a.startMin - b.startMin || (a.key === first ? -1 : b.key === first ? 1 : 0));
-  for (let i = 1; i < order.length; i++) {
-    const prevEnd = endOf(order[i - 1]);
-    if (order[i].startMin < prevEnd) {
-      order[i].startMin = prevEnd;
-      moved.push(order[i].key);
-    }
+  const anchor = list.find((t) => t.key === first && OPEN(t));
+  // The Midday and EOD keep their times too (3 Dec 2026, owner): work slides around them.
+  const placed: AppliedTask[] = [...(anchor ? [anchor] : []), ...list.filter((x) => OPEN(x) && EMAIL(x) && x !== anchor)];
+  for (const t of list.filter((x) => OPEN(x) && !placed.includes(x)).sort((a, b) => a.startMin - b.startMin)) {
+    const was = t.startMin;
+    for (let hit = placed.filter((p) => t.startMin < endOf(p) && p.startMin < endOf(t)); hit.length; hit = placed.filter((p) => t.startMin < endOf(p) && p.startMin < endOf(t)))
+      t.startMin = Math.max(...hit.map(endOf));
+    placed.push(t);
+    if (t.startMin !== was) moved.push(t.key);
   }
   return moved;
 }
@@ -330,14 +392,16 @@ export function applyChange(tasks: TalkTask[], change: Change, finishMin: number
     case "shift_pending": {
       const from = Math.max(change.atMin ?? 13 * 60, nowMin);
       let at = from;
-      for (const t of list.filter((x) => x.state === "planned").sort((a, b) => a.startMin - b.startMin)) {
+      // The Midday and EOD keep their own times (3 Dec 2026: "pending to the afternoon" moved the Midday too).
+      for (const t of list.filter((x) => x.state === "planned" && x.kind !== "midday_email" && x.kind !== "eod_email").sort((a, b) => a.startMin - b.startMin)) {
         if (t.startMin >= from) continue;
         t.startMin = at;
         at = endOf(t);
         changed.push(t.key);
       }
-      if (changed.length) changed.push(...slide(list, changed[0]));
-      say = changed.length ? `${changed.length} pending ${changed.length === 1 ? "task moves" : "tasks move"} to start from ${hm(from)}.` : "Nothing pending was before then.";
+      const shifted = changed.length;
+      if (shifted) changed.push(...slide(list, changed[0]));
+      say = shifted ? `${shifted} pending ${shifted === 1 ? "task moves" : "tasks move"} to start from ${hm(from)}.` : "Nothing pending was before then.";
       break;
     }
     case "add": {
@@ -366,6 +430,25 @@ export function applyChange(tasks: TalkTask[], change: Change, finishMin: number
       say = `${task.title} done.`;
       break;
     }
+    case "swap": {
+      const other = change.with ? list.find((t) => t.key === change.with) : undefined;
+      if (!task || !other || !OPEN(other) || other === task) return { refused: "Say which two open tasks should swap." };
+      [task.startMin, other.startMin] = [other.startMin, task.startMin];
+      const [early, late] = task.startMin <= other.startMin ? [task, other] : [other, task];
+      changed = [early.key, late.key, ...slide(list, early.key)];
+      say = `Swapped: ${early.title} at ${hm(early.startMin)}, ${late.title} at ${hm(late.startMin)}.`;
+      break;
+    }
+    case "tomorrow": {
+      if (!task) return { refused: "Which task moves to tomorrow?" };
+      task.state = "carried";
+      task.reason = "Moved to tomorrow";
+      changed = [task.key];
+      say = `${task.title} moves to tomorrow's plan.`;
+      break;
+    }
+    case "undo":
+      return { refused: "Undo is handled by the plan itself." };
     case "set_finish": {
       if (change.atMin === undefined || change.atMin < 6 * 60 || change.atMin > 23 * 60 + 59) return { refused: "The finish time must be between 6:00 and 23:59." };
       finish = change.atMin;
@@ -388,7 +471,7 @@ export function applyChange(tasks: TalkTask[], change: Change, finishMin: number
   for (const t of open) if (endOf(t) > finish) clashes.push(`${t.title} now ends after your finish (${hm(finish)}).`);
   for (let i = 1; i < open.length; i++) if (open[i].startMin < endOf(open[i - 1])) clashes.push(`${open[i - 1].title} and ${open[i].title} overlap.`);
   const slid = changed.slice(1).map((k) => list.find((t) => t.key === k)!).filter(Boolean);
-  if (slid.length && change.op !== "shift_pending") say += ` ${slid.map((t) => `${t.title} moves to ${hm(t.startMin)}`).join("; ")}.`;
+  if (slid.length && change.op !== "shift_pending" && change.op !== "swap") say += ` ${slid.map((t) => `${t.title} moves to ${hm(t.startMin)}`).join("; ")}.`;
   return { tasks: list, finishMin: finish, say, clashes: clashes.slice(0, 3), changed: [...new Set(changed)] };
 }
 
@@ -430,6 +513,22 @@ export function ticksFor(tasks: { key: string; kind: string; jobId?: string | nu
 }
 
 /** The EOD "ready check" said before the EOD: how many checks are done and what is open. */
+/** A plan task done by a check turning green (3 Dec 2026, owner): the task's own words
+ *  name the check, on the same position. Only these; anything less clear stays manual. */
+const CHECK_WORDS: [RegExp, string][] = [
+  [/suggestion/i, "suggestions"],
+  [/\bjd\b|job description/i, "jd_review"],
+  [/linkedin post|post on linkedin|\bpost\b/i, "linkedin_post"],
+  [/excel|profiles?\b/i, "excel_profiles"],
+  [/chatgpt/i, "chatgpt"],
+];
+export function checkTicks(tasks: { key: string; title: string; kind: string; jobId?: string | null; state: TaskState }[], jobId: string, complete: Set<string>): string[] {
+  return tasks
+    .filter((t) => OPEN(t) && t.jobId === jobId && !EMAIL(t))
+    .filter((t) => CHECK_WORDS.some(([re, key]) => re.test(t.title) && complete.has(key)))
+    .map((t) => t.key);
+}
+
 export function readyText(checks: { label: string; done: boolean }[]): string {
   if (!checks.length) return "Time to prepare your end-of-day email.";
   const open = checks.filter((c) => !c.done);

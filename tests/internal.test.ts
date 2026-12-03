@@ -149,6 +149,7 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/day:removePosition",
   "ui/plan:approveChanges",
   "ui/plan:keepPlan",
+  "ui/plan:undo",
   "ui/day:setWorkType",
   "ui/day:excuseCheck",
   "ui/day:carry",

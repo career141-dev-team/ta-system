@@ -24,14 +24,14 @@ import { dayStartOf, hm, pickTask, readChange, type Change, type ChangeOp, type 
 type Answer = { ok: false; message: string } | { ok: true; message: string; ask?: false } | { ok: true; ask: true; message: string; options?: string[] };
 const refused = (message: string): Answer => ({ ok: false, message });
 const TIMEOUT_MS = 20_000;
-const OPS: ChangeOp[] = ["extend", "move", "set_end", "snooze", "shift_pending", "add", "skip", "set_finish", "done"];
+const OPS: ChangeOp[] = ["extend", "move", "set_end", "snooze", "shift_pending", "add", "skip", "set_finish", "done", "swap", "tomorrow", "undo"];
 
 const applyRef = makeFunctionReference<"mutation", { userId: Id<"users">; said: string; change: Change }, { ok: boolean; message: string }>("ui/plan:applyTalk");
 
 type PlanRead = { ok: true; plan: { date: string; state: string; finishMin: number; tasks: TalkTask[] } | null } | { ok: false; message: string };
 
 const SYSTEM = `You turn ONE sentence from a recruiter about today's plan into ONE change, as JSON.
-Allowed "op": extend (more minutes on a task), move (a task to a new start), set_end (a task ends at a time), snooze (no reminders for N minutes; "all": true for the whole plan), shift_pending (move every not-started task to start from a time), add (a new task: "title", "atMin", "minutes"), skip (a task, with "reason"), set_finish (the day's planned finish), done (a task is finished).
+Allowed "op": extend (more minutes on a task), move (a task to a new start), set_end (a task ends at a time), snooze (no reminders for N minutes; "all": true for the whole plan), shift_pending (move every not-started task to start from a time), add (a new task: "title", "atMin", "minutes"), skip (a task, with "reason"), set_finish (the day's planned finish), done (a task is finished), swap (two tasks change places: "key" and "with"), tomorrow (a task moves to tomorrow's plan), undo (take back the last change).
 Use only task keys from the list. Times are minutes after midnight (14:30 = 870). If the sentence does not ask to change the plan, or you are not sure which task, answer {"ask": "<one short question>"}.
 Answer JSON only, e.g. {"op":"move","key":"t3","atMin":870}.`;
 
@@ -44,6 +44,8 @@ function checked(raw: unknown, keys: Set<string>): Change | { ask: string } | nu
   const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? Math.round(x) : undefined);
   const key = typeof r.key === "string" && keys.has(r.key) ? r.key : undefined;
   if (typeof r.key === "string" && !key) return null;
+  const other = typeof r.with === "string" && keys.has(r.with) ? r.with : undefined;
+  if (typeof r.with === "string" && !other) return null;
   return {
     op: r.op as ChangeOp,
     key,
@@ -52,6 +54,7 @@ function checked(raw: unknown, keys: Set<string>): Change | { ask: string } | nu
     title: typeof r.title === "string" ? r.title.slice(0, 120) : undefined,
     reason: typeof r.reason === "string" ? r.reason.slice(0, 300) : undefined,
     all: r.all === true ? true : undefined,
+    with: other,
   };
 }
 
