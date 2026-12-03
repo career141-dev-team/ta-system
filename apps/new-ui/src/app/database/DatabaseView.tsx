@@ -1724,7 +1724,7 @@ function Results({
   return (
     <div className="@container">
       {/* As wide as the tiles, so the buttons above end where the tiles end. */}
-      <div className="flex max-w-[calc(2*max(12.3rem,160px)+max(0.75rem,8px))] flex-col gap-[max(0.75rem,8px)] @min-[430px]:max-w-[calc(4*max(12.3rem,160px)+max(5.5rem,72px)+4*max(0.75rem,8px))]">
+      <div className="flex max-w-[calc(2*max(13.6rem,176px)+max(0.75rem,8px))] flex-col gap-[max(0.75rem,8px)] @min-[430px]:max-w-[calc(4*max(13.6rem,176px)+max(5.5rem,72px)+4*max(0.75rem,8px))]">
       <div className="flex flex-wrap items-center gap-3 text-small">
         <label className="flex items-center gap-2 text-ink-2">
           <input type="checkbox" checked={all} onChange={() => setTicked(all ? [] : people.map((p) => p.id))} className="size-[max(1.3rem,20px)] cursor-pointer accent-[var(--color-brand)]" />
@@ -1749,8 +1749,9 @@ function Results({
         </button>
       </div>
       {/* The four in one line, beside an open CV too (owner, 2 Dec 2026), "see all" after them; only a phone goes two by two.
-          A tile is the Figma one (1271:21087), 188.4 × 197.4 at 1920×950 (1rem = 15.32px), and narrows when the chat does. */}
-      <ul className={"grid grid-cols-2 gap-[max(0.75rem,8px)] " + (people.length > 4 ? "@min-[430px]:grid-cols-[repeat(4,minmax(0,1fr))_max(5.5rem,72px)]" : "@min-[430px]:grid-cols-[repeat(4,minmax(0,max(12.3rem,160px)))]")} aria-label="People found">
+          A tile is the Figma one (1271:21087), 188.4 × 197.4 at 1920×950 (1rem = 15.32px), and narrows when the chat does. Slightly wider since 3 Dec 2026, and the name, job and reason wrap
+          instead of being cut off, so they can be read (owner, 3 Dec 2026). */}
+      <ul className={"grid grid-cols-2 gap-[max(0.75rem,8px)] " + (people.length > 4 ? "@min-[430px]:grid-cols-[repeat(4,minmax(0,1fr))_max(5.5rem,72px)]" : "@min-[430px]:grid-cols-[repeat(4,minmax(0,max(13.6rem,176px)))]")} aria-label="People found">
         {people.slice(0, 4).map((p, i) => {
           const on = picked === p.id;
           // The line under the rule (Figma 1271:21075): the search's own reasons, years and notice among them.
@@ -1780,10 +1781,10 @@ function Results({
                     </span>
                   )}
                 </span>
-                <span className="w-full truncate text-body font-medium text-ink @max-[860px]:text-small">{p.name}</span>
-                <span className="line-clamp-2 min-h-[2lh] text-small leading-[1.3125rem] text-ink-3 @max-[860px]:leading-[1.55]">{[p.title, p.company].filter(Boolean).join(" · ")}</span>
+                <span className="line-clamp-2 w-full text-body font-medium text-ink @max-[860px]:text-small">{p.name}</span>
+                <span className="line-clamp-3 min-h-[2lh] text-small leading-[1.3125rem] text-ink-2 @max-[860px]:leading-[1.55]">{[p.title, p.company].filter(Boolean).join(" · ")}</span>
                 <span className="mt-auto w-full border-t border-border pt-[max(0.45rem,5px)]">
-                  <span className="line-clamp-2 min-h-[2lh] text-caption leading-4 text-ink-2 @max-[860px]:leading-[1.55]">
+                  <span className="line-clamp-3 min-h-[2lh] text-small leading-[1.3125rem] text-ink-2 @max-[860px]:leading-[1.55]">
                   <b className="font-medium">{p.unsure ? "Near match" : fitOf(p.score)}</b>
                   {about && ` · ${about}`}
                   </span>
