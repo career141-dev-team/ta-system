@@ -292,7 +292,16 @@ const outcomeArg = v.optional(v.union(v.literal("interested"), v.literal("cv"), 
  * desk holds one. Same position first, then the most promising.
  */
 export const hunted = query({
-  args: { q: v.string(), year: v.optional(v.number()), outcome: outcomeArg, page: v.optional(v.number()), all: v.optional(v.boolean()), as: v.optional(v.string()) },
+  args: {
+    q: v.string(),
+    year: v.optional(v.number()),
+    outcome: outcomeArg,
+    /** "only people with a phone / a LinkedIn link": a follow-up in the chat. */
+    has: v.optional(v.union(v.literal("phone"), v.literal("link"))),
+    page: v.optional(v.number()),
+    all: v.optional(v.boolean()),
+    as: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const { no } = await who(ctx, args.as);
     if (no) return refused(no);
@@ -325,39 +334,88 @@ export const hunted = query({
         }
       }
     }
-    const everyone = [...people.values()].sort((x, y) => Number(y.same) - Number(x.same) || FIRST[x.outcome] - FIRST[y.outcome]);
+    const everyone = [...people.values()].filter(({ p }) => !args.has || (args.has === "phone" ? p.phone : p.url)).sort((x, y) => Number(y.same) - Number(x.same) || FIRST[x.outcome] - FIRST[y.outcome]);
     const outcomes: Record<Outcome, number> = { interested: 0, cv: 0, not: 0, noAnswer: 0, unknown: 0 };
     for (const o of everyone) outcomes[o.outcome] += 1;
     const kept = args.outcome ? everyone.filter((o) => o.outcome === args.outcome) : everyone;
     const { rows, ...paging } = args.all ? { rows: kept.slice(0, EXPORT_MAX), page: 1, pages: 1, total: kept.length } : pageOf(kept, args.page, HUNTED_A_PAGE);
     const out = [];
-    for (const { p, outcome, lists } of rows) {
-      // The desk's own record of the person, by their LinkedIn link: their CV opens from it.
-      let candidateId: string | undefined;
-      const slug = !args.all ? profileSlug(p.url) : null;
-      if (slug)
-        for (const url of [`https://www.linkedin.com/in/${slug}`, `https://www.linkedin.com/in/${slug}/`, `https://lk.linkedin.com/in/${slug}`, `https://lk.linkedin.com/in/${slug}/`, `https://linkedin.com/in/${slug}`]) {
-          const c = await ctx.db.query("candidates").withIndex("by_linkedinUrl", (q) => q.eq("linkedinUrl", url)).first();
-          if (c && !c.mergedInto && !c.isDuplicateOf) {
-            candidateId = c._id;
-            break;
-          }
-        }
-      out.push({
-        id: p._id as string,
-        name: p.name?.trim() || undefined,
-        title: p.title?.trim() || undefined,
-        company: p.company?.trim() || undefined,
-        url: p.url,
-        phone: p.phone,
-        comment: p.comment?.trim() || undefined,
-        details: cleanDetails(p.extra),
-        outcome,
-        lists,
-        candidateId,
-      });
-    }
+    for (const { p, outcome, lists } of rows) out.push(await personCard(ctx, p, outcome, lists, !args.all));
     return { ok: true as const, ...paging, lists: hits.length, similar: hits.filter((h) => h.match === 1).length, outcomes, people: out };
+  },
+});
+
+type OnList = { id: string; position: string; client?: string; year?: number; tabs: string[]; why: string };
+
+/** The desk's own record of the person, by their LinkedIn link: their CV opens from it. */
+async function cvOf(ctx: QueryCtx, link?: string) {
+  const slug = profileSlug(link);
+  if (!slug) return undefined;
+  for (const url of [`https://www.linkedin.com/in/${slug}`, `https://www.linkedin.com/in/${slug}/`, `https://lk.linkedin.com/in/${slug}`, `https://lk.linkedin.com/in/${slug}/`, `https://linkedin.com/in/${slug}`]) {
+    const c = await ctx.db.query("candidates").withIndex("by_linkedinUrl", (q) => q.eq("linkedinUrl", url)).first();
+    if (c && !c.mergedInto && !c.isDuplicateOf) return c._id as string;
+  }
+  return undefined;
+}
+
+/** One person as a card: everything a TA works from, at a glance. */
+async function personCard(ctx: QueryCtx, p: Doc<"pastProfiles">, outcome: Outcome, lists: OnList[], withCv: boolean) {
+  return {
+    id: p._id as string,
+    name: p.name?.trim() || undefined,
+    title: p.title?.trim() || undefined,
+    company: p.company?.trim() || undefined,
+    url: p.url,
+    phone: p.phone,
+    comment: p.comment?.trim() || undefined,
+    details: cleanDetails(p.extra),
+    outcome,
+    lists,
+    candidateId: withCv ? await cvOf(ctx, p.url) : undefined,
+  };
+}
+
+const BROWSE_MAX = 600;
+
+/**
+ * Open the warehouse's numbers (3 Dec, owner: "click 452 lists and see them all, click 51
+ * clients and see the clients, click the people and page through them, load more when
+ * needed"). `take` grows by a page each time "Load more" is pressed.
+ */
+export const browse = query({
+  args: {
+    kind: v.union(v.literal("lists"), v.literal("clients"), v.literal("people")),
+    client: v.optional(v.string()),
+    check: v.optional(v.boolean()),
+    take: v.optional(v.number()),
+    as: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { no } = await who(ctx, args.as);
+    if (no) return refused(no);
+    const take = Math.min(BROWSE_MAX, Math.max(1, Math.floor(args.take ?? 24)));
+    const all = await allLists(ctx);
+    if (args.kind === "clients") {
+      const clients = overviewOf(all).allClients;
+      return { ok: true as const, kind: "clients" as const, total: clients.length, clients: clients.slice(0, take) };
+    }
+    if (args.kind === "lists") {
+      const kept = all
+        .filter((a) => (!args.client || hide(a.client)?.toLowerCase() === args.client.toLowerCase()) && (!args.check || a.status === "check"))
+        .sort((x, y) => (y.year ?? 0) - (x.year ?? 0) || y.peopleCount - x.peopleCount);
+      return { ok: true as const, kind: "lists" as const, total: kept.length, lists: kept.slice(0, take).map(card) };
+    }
+    // ponytail: people come newest-saved first, one row per list they were on (27k rows have
+    // no cheap "each person once" order); the searches above show each person once.
+    const lists = new Map(all.map((a) => [a._id as string, a]));
+    const rows = await ctx.db.query("pastProfiles").order("desc").take(take);
+    const people = [];
+    for (const p of rows) {
+      const a = lists.get(p.assignmentId);
+      const on = a ? [{ id: a._id as string, position: positionOf(a), client: hide(a.client), year: a.year, tabs: p.tabs ?? [], why: "" }] : [];
+      people.push(await personCard(ctx, p, outcomeOf(p.comment, p.extra), on, true));
+    }
+    return { ok: true as const, kind: "people" as const, total: all.reduce((n, a) => n + a.peopleCount, 0), people };
   },
 });
 

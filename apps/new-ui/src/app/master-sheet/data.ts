@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { door, queryOnce, useDoorMutation, useDoorQuery, useLive, type DoorOpenings } from "@/lib/backend";
 import { sendLink } from "../openings/[id]/excelLive";
-import { sampleAddIdea, sampleCard, sampleHunted, sampleIdeas, sampleList, sampleOpenings, sampleOverview, samplePeople, sampleSaved, sampleSearch, sampleUse } from "./sample";
-import type { Hunted, Ideas, MyOpening, OneList, Outcome, Overview, People, Refused, Saved, Search, Used } from "./types";
+import { sampleAddIdea, sampleBrowse, sampleCard, sampleHunted, sampleIdeas, sampleList, sampleOpenings, sampleOverview, samplePeople, sampleSaved, sampleSearch, sampleUse } from "./sample";
+import type { Browse, BrowseKind, Hunted, Ideas, MyOpening, OneList, Outcome, Overview, People, Refused, Saved, Search, Used } from "./types";
 
 export function useOverview() {
   const live = useLive();
@@ -140,16 +140,24 @@ export function useChats() {
 }
 
 /** Everyone hunted for a position before, a page of cards at a time. */
-export function useHunted(q: string, year: number | undefined, outcome: Outcome | undefined, page: number) {
+export type Has = "phone" | "link";
+export function useHunted(q: string, year: number | undefined, outcome: Outcome | undefined, page: number, has?: Has) {
   const live = useLive();
-  const read = useDoorQuery(door.masterHunted, live ? { q, year, outcome, page } : "skip") as Hunted | Refused | undefined;
-  return live ? read : sampleHunted(q, outcome, page);
+  const read = useDoorQuery(door.masterHunted, live ? { q, year, outcome, has, page } : "skip") as Hunted | Refused | undefined;
+  return live ? read : sampleHunted(q, outcome, page, false, has);
+}
+
+/** A number on the warehouse, opened: lists, clients or people, more as asked for. */
+export function useBrowse(kind: BrowseKind, take: number, client?: string, check?: boolean) {
+  const live = useLive();
+  const read = useDoorQuery(door.masterBrowse, live ? { kind, take, client, check } : "skip") as Browse | Refused | undefined;
+  return live ? read : sampleBrowse(kind, take, client, check);
 }
 
 /** Every person for the export (up to 2,000), read once when Export is pressed. */
-export async function allHunted(live: boolean, q: string, year: number | undefined, outcome: Outcome | undefined): Promise<Hunted | Refused> {
-  if (!live) return sampleHunted(q, outcome, 1, true);
-  return ((await queryOnce(door.masterHunted, { q, year, outcome, all: true }).catch(() => null)) as Hunted | Refused | null) ?? { ok: false, message: "Could not read the list. Try again." };
+export async function allHunted(live: boolean, q: string, year: number | undefined, outcome: Outcome | undefined, has?: Has): Promise<Hunted | Refused> {
+  if (!live) return sampleHunted(q, outcome, 1, true, has);
+  return ((await queryOnce(door.masterHunted, { q, year, outcome, has, all: true }).catch(() => null)) as Hunted | Refused | null) ?? { ok: false, message: "Could not read the list. Try again." };
 }
 
 /** The Idea Hub for a position: read, add, "this helped". */

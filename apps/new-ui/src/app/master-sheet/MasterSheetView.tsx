@@ -7,7 +7,7 @@ import { gsap, useGSAP, useSwap } from "@/lib/gsap";
 import { Answer, Examples, Insights, Tiles } from "./Answers";
 import { IdeasBox } from "./People";
 import ListView from "./ListView";
-import { readAsk } from "./ask";
+import { readAsk, readTurns } from "./ask";
 import { Orb, RowsSkeleton } from "./bits";
 import { useChats, useMyOpenings, useOverview, useShelf, type Chat } from "./data";
 import type { MyOpening, PastList } from "./types";
@@ -72,6 +72,8 @@ export default function MasterSheetView() {
     if (box && el) box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 24, behavior: "smooth" });
   }, [newest]);
 
+  // Each line is read with the search before it: "only interested" narrows, it does not restart.
+  const asks = readTurns(chat?.turns.map((t) => t.text) ?? []);
   const today = dayStart();
   const mine = chats.filter((c) => modeOf(c.id) === mode);
   const groups = [
@@ -149,7 +151,7 @@ export default function MasterSheetView() {
           </div>
         ) : place.kind === "insights" ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-[max(1.5rem,12px)] pb-6 pt-[max(2.25rem,20px)]">
-            <Insights onAsk={(t) => say(t)} />
+            <Insights onAsk={(t) => say(t)} onOpenList={(list) => setPlace({ kind: "list", list })} />
           </div>
         ) : (
           <>
@@ -159,15 +161,15 @@ export default function MasterSheetView() {
                 {chat && !chat.loaded && !chat.turns.length ? (
                   <RowsSkeleton />
                 ) : !chat ? (
-                  <Welcome mode={mode} onAsk={(t) => say(t)} onPick={(o) => say(o.title, o)} />
+                  <Welcome mode={mode} onAsk={(t) => say(t)} onPick={(o) => say(o.title, o)} onOpenList={(list) => setPlace({ kind: "list", list })} />
                 ) : (
-                  chat.turns.map((t) => (
+                  chat.turns.map((t, i, all) => (
                     <div key={t.id} data-turn className="flex flex-col gap-3">
                       <p className="max-w-[80%] self-end break-words rounded-lg rounded-br-xs bg-surface-2 px-[max(1.25rem,14px)] py-[max(0.75rem,9px)] text-body text-ink">{t.text}</p>
                       {modeOf(chat.id) === "ideas" ? (
                         <IdeasBox q={/^(all|ideas?|all ideas|newest)$/i.test(t.text) ? "" : t.text} />
                       ) : (
-                        <Answer ask={readAsk(t.text)} working={chat.working} onOpen={(list) => setPlace({ kind: "list", list })} onAsk={(x) => say(x)} />
+                        <Answer ask={asks[i]} folded={i < all.length - 1} working={chat.working} onOpen={(list) => setPlace({ kind: "list", list })} onAsk={(x) => say(x)} />
                       )}
                     </div>
                   ))
@@ -291,7 +293,7 @@ function Composer({ mode, onSend }: { mode: Mode; onSend: (text: string) => void
   );
 }
 
-function Welcome({ mode, onAsk, onPick }: { mode: Mode; onAsk: (text: string) => void; onPick: (o: MyOpening) => void }) {
+function Welcome({ mode, onAsk, onPick, onOpenList }: { mode: Mode; onAsk: (text: string) => void; onPick: (o: MyOpening) => void; onOpenList: (l: PastList) => void }) {
   const got = useOverview();
   const mine = useMyOpenings();
   return (
@@ -318,7 +320,7 @@ function Welcome({ mode, onAsk, onPick }: { mode: Mode; onAsk: (text: string) =>
         <>
           <span className="flex flex-wrap items-center justify-center gap-2 text-caption text-ink-3">or try <Examples onAsk={onAsk} /></span>
           <div className="w-full pt-3">
-            {!got ? <RowsSkeleton /> : got.ok ? <Tiles got={got} /> : <p className="text-small text-warn">{got.message}</p>}
+            {!got ? <RowsSkeleton /> : got.ok ? <Tiles got={got} onOpenList={onOpenList} /> : <p className="text-small text-warn">{got.message}</p>}
           </div>
         </>
       )}

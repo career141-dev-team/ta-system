@@ -10,7 +10,7 @@ import { useSwap } from "@/lib/gsap";
 import { xlsx } from "@/lib/xlsx";
 import { sendLink } from "../openings/[id]/excelLive";
 import { filterPill, Pager } from "./bits";
-import { allHunted, useHunted, useIdeas } from "./data";
+import { allHunted, useHunted, useIdeas, type Has } from "./data";
 import { chipCls, OUTCOME } from "./ListView";
 import type { HuntedPerson, MyOpening, Outcome } from "./types";
 
@@ -35,16 +35,15 @@ function save(rows: HuntedPerson[], about: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function HuntedPeople({ q, year, working }: { q: string; year?: number; working?: MyOpening }) {
+export function HuntedPeople({ q, year, working, start, has }: { q: string; year?: number; working?: MyOpening; start?: Outcome; has?: Has }) {
   const live = useLive();
-  const [outcome, setOutcome] = useState<Outcome>();
+  const [outcome, setOutcome] = useState<Outcome | undefined>(start);
   const [page, setPage] = useState(1);
   const [ticked, setTicked] = useState<HuntedPerson[]>([]);
-  const [open, setOpen] = useState("");
   const [cv, setCv] = useState<HuntedPerson>();
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
-  const got = useHunted(q, year, outcome, page);
+  const got = useHunted(q, year, outcome, page, has);
   const body = useRef<HTMLDivElement>(null);
   useSwap(body, `${outcome}-${page}-${got?.ok}`);
   if (!got)
@@ -59,7 +58,7 @@ export function HuntedPeople({ q, year, working }: { q: string; year?: number; w
   const total = Object.values(got.outcomes).reduce((n, x) => n + x, 0);
   const exportAll = async () => {
     setBusy(true);
-    const every = await allHunted(live, q, year, outcome);
+    const every = await allHunted(live, q, year, outcome, has);
     setBusy(false);
     if (every.ok) save(every.people, q);
     else setSaid(every.message);
@@ -124,7 +123,7 @@ export function HuntedPeople({ q, year, working }: { q: string; year?: number; w
             ) : (
               <ul className="grid grid-cols-1 gap-3 @min-[560px]:grid-cols-2 @min-[860px]:grid-cols-3">
                 {got.people.map((p) => (
-                  <Card key={p.id} p={p} ticked={isTicked(p)} open={open === p.id} onTick={() => setTicked(isTicked(p) ? ticked.filter((t) => t.id !== p.id) : [...ticked, p])} onOpen={() => setOpen(open === p.id ? "" : p.id)} onCv={() => setCv(p)} />
+                  <Card key={p.id} p={p} ticked={isTicked(p)} onTick={() => setTicked(isTicked(p) ? ticked.filter((t) => t.id !== p.id) : [...ticked, p])} onCv={() => setCv(p)} />
                 ))}
               </ul>
             )}
@@ -137,15 +136,21 @@ export function HuntedPeople({ q, year, working }: { q: string; year?: number; w
   );
 }
 
-function Card({ p, ticked, open, onTick, onOpen, onCv }: { p: HuntedPerson; ticked: boolean; open: boolean; onTick: () => void; onOpen: () => void; onCv: () => void }) {
-  const first = p.lists[0];
+/** One person, everything at a glance (3 Dec 2026, owner: "important details hidden under
+ *  More - show them as the Database CVs tab does"): who, what happened, every list they
+ *  were hunted on, the old notes (calls, mutuals, notice, salary), then the link, phone, CV. */
+export function Card({ p, ticked, onTick, onCv }: { p: HuntedPerson; ticked: boolean; onTick: () => void; onCv: () => void }) {
+  const [all, setAll] = useState(false);
+  const lists = all ? p.lists : p.lists.slice(0, 2);
+  const details = all ? p.details : p.details.slice(0, 6);
+  const hidden = p.lists.length - lists.length + p.details.length - details.length;
   return (
     <li className={"flex min-w-0 flex-col gap-2 rounded-lg border p-[max(1rem,12px)] transition-colors " + (ticked ? "border-brand bg-brand-tint" : "border-transparent bg-canvas hover:border-border-strong")}>
       <div className="flex items-start gap-3">
         <span aria-hidden="true" className="flex size-[max(2.5rem,32px)] shrink-0 items-center justify-center rounded-full bg-brand-soft text-small font-medium text-brand">{initials(p.name)}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body font-medium text-ink" title={p.name}>{p.name ?? "Name not written"}</span>
-          <span className="line-clamp-2 text-small text-ink-3">{[p.title, p.company].filter(Boolean).join(" · ") || "Title not on the old sheet"}</span>
+          <span className="line-clamp-2 text-small text-ink-2">{[p.title, p.company].filter(Boolean).join(" · ") || "Title not on the old sheet"}</span>
         </span>
         <input type="checkbox" checked={ticked} onChange={onTick} aria-label={`Tick ${p.name ?? "this person"}`} className="mt-1 size-[max(1.15rem,16px)] shrink-0 cursor-pointer accent-[var(--color-brand)]" />
       </div>
@@ -153,12 +158,21 @@ function Card({ p, ticked, open, onTick, onOpen, onCv }: { p: HuntedPerson; tick
         <span className={chipCls + OUTCOME[p.outcome].tone}>{OUTCOME[p.outcome].label}</span>
         {p.candidateId && <span className={chipCls + "bg-violet-soft text-violet"}>CV on file</span>}
       </p>
-      {p.comment && <p className="line-clamp-2 text-small text-ink-2" title={p.comment}>“{p.comment}”</p>}
-      {first && (
-        <p className="truncate text-caption text-ink-3" title={p.lists.map(huntedOn).join("\n")}>
-          Hunted for {huntedOn(first)}
-          {p.lists.length > 1 && ` · +${p.lists.length - 1} more`}
-        </p>
+      {p.comment && <p className="text-small text-ink" title={p.comment}>“{p.comment}”</p>}
+      {lists.length > 0 && (
+        <ul className="flex flex-col gap-0.5">
+          {lists.map((l, i) => <li key={l.id + i} className="truncate text-caption text-ink-2" title={huntedOn(l)}><span className="text-ink-3">Hunted for</span> {huntedOn(l)}</li>)}
+        </ul>
+      )}
+      {details.length > 0 && (
+        <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5 rounded-md bg-surface px-3 py-2">
+          {details.map((d, i) => (
+            <div key={i} className="contents">
+              <dt className="truncate text-caption text-ink-3" title={d.k}>{d.k}</dt>
+              <dd className="truncate text-caption text-ink" title={d.v}>{d.v}</dd>
+            </div>
+          ))}
+        </dl>
       )}
       <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-border pt-2">
         {p.url ? (
@@ -170,27 +184,12 @@ function Card({ p, ticked, open, onTick, onOpen, onCv }: { p: HuntedPerson; tick
         {p.candidateId && (
           <button type="button" onClick={onCv} className="rounded-full bg-surface px-3 py-1 text-caption font-medium text-brand shadow-card hover:bg-brand-soft">CV</button>
         )}
-        <button type="button" onClick={onOpen} aria-expanded={open} className="ml-auto rounded-full px-2.5 py-1 text-caption text-ink-2 hover:bg-surface-2 hover:text-ink">
-          {open ? "Less" : "More"}
-        </button>
+        {(hidden > 0 || all) && (
+          <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className="ml-auto rounded-full px-2.5 py-1 text-caption text-ink-2 hover:bg-surface-2 hover:text-ink">
+            {all ? "Less" : `+${hidden} more`}
+          </button>
+        )}
       </div>
-      {open && (
-        <div className="flex flex-col gap-2 border-t border-border pt-2">
-          <ul className="flex flex-col gap-0.5">
-            {p.lists.map((l) => <li key={l.id} className="text-caption text-ink-2">{huntedOn(l)}</li>)}
-          </ul>
-          {p.details.length > 0 && (
-            <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-3 gap-y-1">
-              {p.details.map((d, i) => (
-                <div key={i} className="contents">
-                  <dt className="truncate text-caption text-ink-3" title={d.k}>{d.k}</dt>
-                  <dd className="break-words text-caption text-ink">{d.v}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </div>
-      )}
     </li>
   );
 }
