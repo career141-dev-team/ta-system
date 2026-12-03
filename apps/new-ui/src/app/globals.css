@@ -320,7 +320,25 @@ body {
   background-size: 250% 100%;
   animation: shimmer 1.6s ease-in-out infinite;
 }
+/* The Requests chip's own outline lights up and a soft light runs round it until it is opened
+   (owner, 3 Dec 2026: on the button's edge, not a second ring outside it; light, not hard).
+   The outer span carries the faint glow; the inner one is the 1.5px edge. */
+@property --ring-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes ring-spin { to { --ring-a: 360deg; } }
+.ring-glow { position: absolute; inset: 0; border-radius: 9999px; pointer-events: none; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--color-warn) 35%, transparent)); }
+.ring-spin {
+  position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
+  background: conic-gradient(from var(--ring-a),
+    color-mix(in srgb, var(--color-warn) 18%, transparent) 0 55%,
+    color-mix(in srgb, var(--color-warn) 70%, transparent) 80%,
+    color-mix(in srgb, var(--color-warn) 18%, transparent));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: ring-spin 3s linear infinite;
+}
 @media (prefers-reduced-motion: reduce) {
   .enter-nav, .enter-board { animation-duration: 0.01s; animation-delay: 0s; }
   .shimmer { animation: none; }
+  .ring-spin { animation: none; background: color-mix(in srgb, var(--color-warn) 45%, transparent); }
 }
