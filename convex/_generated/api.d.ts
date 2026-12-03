@@ -322,6 +322,8 @@ import type * as ui_eodDraftRead from "../ui/eodDraftRead.js";
 import type * as ui_eodDraftRules from "../ui/eodDraftRules.js";
 import type * as ui_feedbackNumbers from "../ui/feedbackNumbers.js";
 import type * as ui_feedbackRules from "../ui/feedbackRules.js";
+import type * as ui_masterSheet from "../ui/masterSheet.js";
+import type * as ui_masterSheetRules from "../ui/masterSheetRules.js";
 import type * as ui_homeAsk from "../ui/homeAsk.js";
 import type * as ui_homeAskRules from "../ui/homeAskRules.js";
 import type * as ui_day from "../ui/day.js";
@@ -677,6 +679,8 @@ declare const fullApi: ApiFromModules<{
   "ui/eodDraftRules": typeof ui_eodDraftRules;
   "ui/feedbackNumbers": typeof ui_feedbackNumbers;
   "ui/feedbackRules": typeof ui_feedbackRules;
+  "ui/masterSheet": typeof ui_masterSheet;
+  "ui/masterSheetRules": typeof ui_masterSheetRules;
   "ui/homeAsk": typeof ui_homeAsk;
   "ui/homeAskRules": typeof ui_homeAskRules;
   "ui/day": typeof ui_day;
@@ -967,6 +971,8 @@ declare const fullApi: ApiFromModules<{
   "ui/eodDraftRules": typeof ui_eodDraftRules;
   "ui/feedbackNumbers": typeof ui_feedbackNumbers;
   "ui/feedbackRules": typeof ui_feedbackRules;
+  "ui/masterSheet": typeof ui_masterSheet;
+  "ui/masterSheetRules": typeof ui_masterSheetRules;
   "ui/homeAsk": typeof ui_homeAsk;
   "ui/homeAskRules": typeof ui_homeAskRules;
   "ui/day": typeof ui_day;

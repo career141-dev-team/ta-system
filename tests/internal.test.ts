@@ -70,6 +70,9 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/track:report",
   // Profile Feedback numbers (30 Nov): own numbers, or any TA's for a lead; read only.
   "ui/feedbackNumbers:month",
+  // Master Sheet (2 Dec, stage C): the old lists for the desk; no link or number leaves. Read only.
+  "ui/masterSheet:search",
+  "ui/masterSheet:list",
   "ui/followUp:chat",
   "ui/followUp:act",
   // The opening page rings (21 Nov, R5): the old Overview targets, read only.
