@@ -29,6 +29,21 @@ export type AgentModelCaller = (req: {
   finish?: string;
 }) => Promise<AgentModelResponse | null>;
 
+/**
+ * A copy of the messages with a cache point on the last block (3 Dec 2026, prompt caching): each
+ * round of one search re-sends every earlier round, so the next round reads them from the cache
+ * instead of paying full price again. A copy, never the agent's own history: marks kept there would
+ * pile up past the API's limit of four and every call would be refused.
+ */
+export function cacheLast(messages: AgentMessage[]): AgentMessage[] {
+  if (!messages.length) return messages;
+  const last = messages[messages.length - 1];
+  const blocks: AgentContentBlock[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...last.content];
+  if (!blocks.length) return messages;
+  blocks[blocks.length - 1] = { ...blocks[blocks.length - 1], cache_control: { type: "ephemeral" } };
+  return [...messages.slice(0, -1), { ...last, content: blocks }];
+}
+
 export type AgentCandidate = {
   id: string;
   tier: "confirmed" | "unconfirmed";
