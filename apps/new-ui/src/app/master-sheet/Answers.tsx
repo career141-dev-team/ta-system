@@ -10,7 +10,8 @@ import type { Ask } from "./ask";
 import { lists, Orb, Pager, people, Row, rows, RowsSkeleton } from "./bits";
 import { chipCls } from "./ListView";
 import { useOverview, usePeople, useSearch } from "./data";
-import type { Overview, PastList, Row as Count_ } from "./types";
+import { HuntedPeople } from "./People";
+import type { MyOpening, Overview, PastList, Row as Count_ } from "./types";
 
 type Open = (l: PastList) => void;
 type Say = (text: string) => void;
@@ -60,27 +61,32 @@ function Reply({ busy, say, children }: { busy?: boolean; say: string; children?
   );
 }
 
-function Lists({ ask, onOpen }: { ask: Extract<Ask, { kind: "lists" }>; onOpen: Open }) {
+function Lists({ ask, onOpen, working }: { ask: Extract<Ask, { kind: "lists" }>; onOpen: Open; working?: MyOpening }) {
   const [page, setPage] = useState(1);
   const got = useSearch(ask.q, ask.year, page);
   const body = useRef<HTMLDivElement>(null);
   useSwap(body, `${page}-${got?.ok}`);
   const about = (ask.q ? ` on “${ask.q}”` : "") + (ask.year ? ` in ${ask.year}` : "");
-  const say = !got ? "Looking through the old lists…" : !got.ok ? got.message : got.total ? `Worked before${about}: ${lists(got.total)}, ${people(got.people)}.${got.similar ? ` ${got.similar} similar.` : ""}` : `Nothing${about}. Try fewer words.`;
+  const say = !got ? "Looking through the old lists…" : !got.ok ? got.message : got.total ? `Hunted before${about}, from ${lists(got.total)}${got.similar ? ` (${got.similar} similar positions)` : ""}:` : `Nothing${about}. Try fewer words.`;
   return (
     <Reply busy={!got} say={say}>
-      {(!got || (got.ok && got.total > 0)) && (
-        <div ref={body}>
-          {!got || !got.ok ? (
-            <RowsSkeleton />
-          ) : (
-            <>
+      {got?.ok && got.total > 0 && (
+        <div className="flex flex-col gap-4">
+          <HuntedPeople q={ask.q} year={ask.year} working={working} />
+          {/* The old sheets themselves, folded: open one to see it as it was kept. */}
+          <details className="group">
+            <summary className="cursor-pointer list-none text-small font-medium text-brand">
+              <span className="group-open:hidden">Show the {lists(got.total)} they came from</span>
+              <span className="hidden group-open:inline">Hide the old lists</span>
+            </summary>
+            <div ref={body} className="pt-2">
               <ul className={rows}>{got.lists.map((l) => <li key={l.id}><ListRow list={l} onOpen={onOpen} /></li>)}</ul>
               <Pager page={got.page} pages={got.pages} onPage={setPage} />
-            </>
-          )}
+            </div>
+          </details>
         </div>
       )}
+      {!got && <RowsSkeleton />}
     </Reply>
   );
 }
@@ -202,8 +208,8 @@ export function Examples({ onAsk }: { onAsk: Say }) {
   );
 }
 
-export function Answer({ ask, onOpen, onAsk }: { ask: Ask; onOpen: Open; onAsk: Say }) {
-  if (ask.kind === "lists") return <Lists ask={ask} onOpen={onOpen} />;
+export function Answer({ ask, onOpen, onAsk, working }: { ask: Ask; onOpen: Open; onAsk: Say; working?: MyOpening }) {
+  if (ask.kind === "lists") return <Lists ask={ask} onOpen={onOpen} working={working} />;
   if (ask.kind === "people") return <FoundPeople ask={ask} onOpen={onOpen} />;
   return (
     <Reply say="Ask me for a position, a company, a title or a name.">

@@ -1,5 +1,5 @@
 // Made-up rows for the signed-out look. Nobody here is real.
-import type { Found, MyOpening, OneList, Outcome, Outcomes, Overview, PastList, People, Person, Saved, Search, Used } from "./types";
+import type { Found, Hunted, HuntedPerson, Idea, MyOpening, OneList, Outcome, Outcomes, Overview, PastList, People, Person, Saved, Search, Used } from "./types";
 
 const TITLES = ["Finance Manager", "Financial Controller", "HR Manager", "Accountant", "Brand Manager", "Head of Supply Chain", "IT Manager", "Sales Manager"];
 const CLIENTS = ["Sample Holdings", "Example Apparel", "Demo Foods", "Test Logistics", "Placeholder Bank"];
@@ -125,3 +125,27 @@ export const sampleUse = (personId: string, opening: MyOpening): Used => {
 
 export const sampleSaved = (rows: Saved["saved"]): Saved => ({ ok: true, saved: rows });
 export const sampleCard = (id: string) => LISTS.find((l) => l.id === id);
+
+const HUNTED: HuntedPerson[] = PEOPLE.map((p, i) => ({
+  id: p.id, name: p.name, title: p.title, company: p.company, comment: p.comment, details: p.details, outcome: p.outcome,
+  url: p.hasLink ? `https://www.linkedin.com/in/sample-person-${i + 1}` : undefined,
+  phone: p.hasPhone ? "+94 77 000 0000" : undefined,
+  candidateId: i % 4 === 0 ? `sample-${i}` : undefined,
+  lists: LISTS.slice(i % 5, (i % 5) + (i % 3) + 1).map((l) => ({ id: l.id, position: l.position, client: l.client, year: l.year, tabs: p.tabs, why: "Same position" })),
+}));
+
+export function sampleHunted(q: string, outcome: Outcome | undefined, at: number, all = false): Hunted {
+  const hit = LISTS.filter((l) => has(q, `${l.position} ${l.client}`));
+  const everyone = hit.length || !q.trim() ? HUNTED : [];
+  const kept = outcome ? everyone.filter((p) => p.outcome === outcome) : everyone;
+  const { rows, ...paging } = all ? { rows: kept, page: 1, pages: 1, total: kept.length } : page(kept, at, 24);
+  return { ok: true, ...paging, lists: hit.length, similar: 0, outcomes: count(everyone), people: rows };
+}
+
+let ideas: Idea[] = [
+  { id: "i1", position: "Finance Manager", text: "Search CIMA members' LinkedIn group first; most good ones are in apparel groups.", by: "Hasini", at: 0, helped: 3, mine: false },
+];
+export const sampleIdeas = (q: string) => ({ ok: true as const, ideas: ideas.filter((i) => has(q.split(/\s+/)[0] ?? "", i.position)) });
+export const sampleAddIdea = (position: string, text: string) => {
+  ideas = [{ id: `i${ideas.length + 1}`, position, text, by: "You", at: 0, helped: 0, mine: false }, ...ideas];
+};

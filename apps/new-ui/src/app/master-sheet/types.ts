@@ -16,3 +16,12 @@ export type Used = { ok: true; url?: string; phone?: string; name?: string; open
 export type Found = { id: string; name?: string; title?: string; company?: string; comment?: string; lists: PastList[]; hasLink: boolean; hasPhone: boolean };
 export type People = { ok: true; capped: boolean; people: Found[] } & Paging;
 export type Saved = { ok: true; saved: { id: string; label: string; ask?: string; list?: PastList; at: number }[] };
+/** One person headhunted before, with every old list they were on. */
+export type HuntedPerson = {
+  id: string; name?: string; title?: string; company?: string; url?: string; phone?: string; comment?: string;
+  details: Detail[]; outcome: Outcome; candidateId?: string;
+  lists: { id: string; position: string; client?: string; year?: number; tabs: string[]; why: string }[];
+};
+export type Hunted = { ok: true; lists: number; similar: number; outcomes: Outcomes; people: HuntedPerson[] } & Paging;
+export type Idea = { id: string; position: string; text: string; by: string; at: number; helped: number; mine: boolean };
+export type Ideas = { ok: true; ideas: Idea[] };

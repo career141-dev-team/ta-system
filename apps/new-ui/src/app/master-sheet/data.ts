@@ -1,10 +1,10 @@
 "use client";
 // Where the Master Sheet reads from: the door when signed in, made-up rows when not.
 import { useState } from "react";
-import { door, useDoorMutation, useDoorQuery, useLive, type DoorOpenings } from "@/lib/backend";
+import { door, queryOnce, useDoorMutation, useDoorQuery, useLive, type DoorOpenings } from "@/lib/backend";
 import { sendLink } from "../openings/[id]/excelLive";
-import { sampleCard, sampleList, sampleOpenings, sampleOverview, samplePeople, sampleSaved, sampleSearch, sampleUse } from "./sample";
-import type { MyOpening, OneList, Outcome, Overview, People, Refused, Saved, Search, Used } from "./types";
+import { sampleAddIdea, sampleCard, sampleHunted, sampleIdeas, sampleList, sampleOpenings, sampleOverview, samplePeople, sampleSaved, sampleSearch, sampleUse } from "./sample";
+import type { Hunted, Ideas, MyOpening, OneList, Outcome, Overview, People, Refused, Saved, Search, Used } from "./types";
 
 export function useOverview() {
   const live = useLive();
@@ -91,3 +91,85 @@ export function useShelf() {
   return { shelf, said, has: (k: Keep) => !!find(k), toggle };
 }
 export type Shelf = ReturnType<typeof useShelf>;
+
+/** A Master Sheet chat: what was asked, and the opening it was for. */
+export type Chat = { id: string; title: string; at: number; turns: { id: number; text: string }[]; working?: MyOpening; loaded?: boolean };
+type Recent = { ok: true; searches: { chatId?: string | null; title?: string | null; query: string; at: number }[] } | { ok: false; message: string };
+
+/**
+ * The person's Master Sheet chats, kept on the server like the Database chats (same table,
+ * ids start "m_"), so they follow the person to any computer. Signed out: this page only.
+ */
+export function useChats() {
+  const live = useLive();
+  const recent = useDoorQuery(door.searchRecent, live ? {} : "skip") as Recent | undefined;
+  const record = useDoorMutation(door.searchRecord);
+  const remove = useDoorMutation(door.searchRemove);
+  const [held, setHeld] = useState<Record<string, Chat>>({});
+  const [gone, setGone] = useState<string[]>([]);
+  const fromServer: Chat[] = recent?.ok
+    ? recent.searches.filter((r) => r.chatId?.startsWith("m_")).map((r) => ({ id: r.chatId!, title: r.title ?? r.query, at: r.at, turns: [] }))
+    : [];
+  const seen = new Set<string>();
+  const chats = [...Object.values(held), ...fromServer]
+    .filter((c) => !gone.includes(c.id) && !seen.has(c.id) && !!seen.add(c.id))
+    .sort((a, b) => b.at - a.at);
+  const put = (c: Chat) => {
+    setHeld((all) => ({ ...all, [c.id]: { ...c, loaded: true } }));
+    if (live)
+      void record({ query: c.turns.at(-1)?.text ?? c.title, count: 0, chatId: c.id, title: c.title, turnsJson: JSON.stringify({ turns: c.turns, working: c.working }) }).catch(() => undefined);
+  };
+  /** Read a chat's turns the first time it is opened. */
+  const load = async (id: string) => {
+    const c = chats.find((x) => x.id === id);
+    if (!live || !c || held[id]?.loaded) return;
+    const got = (await queryOnce(door.searchTurns, { chatId: id }).catch(() => null)) as { ok: boolean; turnsJson?: string | null } | null;
+    let saved: Pick<Chat, "turns" | "working"> = { turns: [] };
+    try {
+      if (got?.turnsJson) saved = JSON.parse(got.turnsJson) as Pick<Chat, "turns" | "working">;
+    } catch {
+      // A broken saved chat opens empty rather than breaking the page.
+    }
+    setHeld((all) => ({ ...all, [id]: { ...c, ...saved, loaded: true } }));
+  };
+  const drop = (id: string) => {
+    setGone((g) => [...g, id]);
+    if (live) void remove({ query: "", chatId: id }).catch(() => undefined);
+  };
+  return { chats, put, load, drop };
+}
+
+/** Everyone hunted for a position before, a page of cards at a time. */
+export function useHunted(q: string, year: number | undefined, outcome: Outcome | undefined, page: number) {
+  const live = useLive();
+  const read = useDoorQuery(door.masterHunted, live ? { q, year, outcome, page } : "skip") as Hunted | Refused | undefined;
+  return live ? read : sampleHunted(q, outcome, page);
+}
+
+/** Every person for the export (up to 2,000), read once when Export is pressed. */
+export async function allHunted(live: boolean, q: string, year: number | undefined, outcome: Outcome | undefined): Promise<Hunted | Refused> {
+  if (!live) return sampleHunted(q, outcome, 1, true);
+  return ((await queryOnce(door.masterHunted, { q, year, outcome, all: true }).catch(() => null)) as Hunted | Refused | null) ?? { ok: false, message: "Could not read the list. Try again." };
+}
+
+/** The Idea Hub for a position: read, add, "this helped". */
+export function useIdeas(q: string) {
+  const live = useLive();
+  const read = useDoorQuery(door.masterIdeas, live ? { q } : "skip") as Ideas | Refused | undefined;
+  const add = useDoorMutation(door.masterAddIdea);
+  const help = useDoorMutation(door.masterHelped);
+  const [, redraw] = useState(0);
+  return {
+    got: live ? read : sampleIdeas(q),
+    add: async (position: string, text: string) => {
+      if (!live) {
+        sampleAddIdea(position, text);
+        redraw((n) => n + 1);
+        return "";
+      }
+      const r = (await add({ position, text }).catch(() => null)) as { ok: boolean; message?: string } | null;
+      return r?.ok ? "" : (r?.message ?? "Could not save the idea. Try again.");
+    },
+    help: (id: string) => (live ? void help({ id }).catch(() => undefined) : undefined),
+  };
+}

@@ -8,6 +8,7 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { NotSignedIn, uiUser } from "./me";
 import { isGone } from "../../src/lib/bin";
+import { profileSlug } from "../lib/samePerson";
 import { isDeskWideUser } from "../ta/guard";
 import { cleanDetails, colomboDayStart, hasWords, hide, outcomeOf, overviewOf, pageOf, USES_A_DAY, whyOf, type Outcome } from "./masterSheetRules";
 
@@ -272,5 +273,140 @@ export const use = mutation({
       await ctx.db.insert("pastUses", { profileId, userId: me!._id, openingId });
     }
     return { ok: true as const, url: p.url, phone: p.phone, name: p.name, opening: job.title };
+  },
+});
+
+const HUNTED_A_PAGE = 24;
+const EXPORT_MAX = 2000;
+// ponytail: up to 40 matching lists and 8,000 old rows are read per search; page by list if
+// a position ever has more.
+const LISTS_READ = 40;
+const ROWS_READ = 8000;
+const FIRST: Record<Outcome, number> = { interested: 0, cv: 1, noAnswer: 2, unknown: 3, not: 4 };
+const outcomeArg = v.optional(v.union(v.literal("interested"), v.literal("cv"), v.literal("not"), v.literal("noAnswer"), v.literal("unknown")));
+
+/**
+ * Everyone headhunted for a position before (3 Dec, owner: "show them as profile cards, see
+ * at one glance, export"): across every matching old list, each person once, with their
+ * LinkedIn link, phone, what happened, every list they were on, and their CV when the
+ * desk holds one. Same position first, then the most promising.
+ */
+export const hunted = query({
+  args: { q: v.string(), year: v.optional(v.number()), outcome: outcomeArg, page: v.optional(v.number()), all: v.optional(v.boolean()), as: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { no } = await who(ctx, args.as);
+    if (no) return refused(no);
+    const asked = args.q.slice(0, 100);
+    const hits = (await allLists(ctx))
+      .map((a) => ({ a, ...whyOf(asked, a.position ?? a.fileName, a.client) }))
+      .filter((h) => h.match && (!args.year || h.a.year === args.year))
+      .sort((x, y) => y.rank - x.rank || (y.a.year ?? 0) - (x.a.year ?? 0))
+      .slice(0, LISTS_READ);
+    type One = { p: Doc<"pastProfiles">; outcome: Outcome; same: boolean; lists: { id: string; position: string; client?: string; year?: number; tabs: string[]; why: string }[] };
+    const people = new Map<string, One>();
+    let read = 0;
+    for (const h of hits) {
+      if (read >= ROWS_READ) break;
+      const rows = await ctx.db.query("pastProfiles").withIndex("by_assignment", (q) => q.eq("assignmentId", h.a._id)).take(ROWS_READ - read);
+      read += rows.length;
+      for (const p of rows) {
+        const key = p.linkKey ?? (p.name ? `${p.name.toLowerCase()}|${h.a._id}` : (p._id as string));
+        const on = { id: h.a._id as string, position: positionOf(h.a), client: hide(h.a.client), year: h.a.year, tabs: p.tabs ?? [], why: h.why };
+        const had = people.get(key);
+        const outcome = outcomeOf(p.comment, p.extra);
+        if (!had) people.set(key, { p, outcome, same: h.match === 2, lists: [on] });
+        else {
+          had.lists.push(on);
+          had.same ||= h.match === 2;
+          // The newest list read first holds the newest word; a known outcome beats "not written".
+          if (had.outcome === "unknown" && outcome !== "unknown") had.outcome = outcome;
+          if (!had.p.url && p.url) had.p = { ...had.p, url: p.url };
+          if (!had.p.phone && p.phone) had.p = { ...had.p, phone: p.phone };
+        }
+      }
+    }
+    const everyone = [...people.values()].sort((x, y) => Number(y.same) - Number(x.same) || FIRST[x.outcome] - FIRST[y.outcome]);
+    const outcomes: Record<Outcome, number> = { interested: 0, cv: 0, not: 0, noAnswer: 0, unknown: 0 };
+    for (const o of everyone) outcomes[o.outcome] += 1;
+    const kept = args.outcome ? everyone.filter((o) => o.outcome === args.outcome) : everyone;
+    const { rows, ...paging } = args.all ? { rows: kept.slice(0, EXPORT_MAX), page: 1, pages: 1, total: kept.length } : pageOf(kept, args.page, HUNTED_A_PAGE);
+    const out = [];
+    for (const { p, outcome, lists } of rows) {
+      // The desk's own record of the person, by their LinkedIn link: their CV opens from it.
+      let candidateId: string | undefined;
+      const slug = !args.all ? profileSlug(p.url) : null;
+      if (slug)
+        for (const url of [`https://www.linkedin.com/in/${slug}`, `https://www.linkedin.com/in/${slug}/`, `https://lk.linkedin.com/in/${slug}`, `https://lk.linkedin.com/in/${slug}/`, `https://linkedin.com/in/${slug}`]) {
+          const c = await ctx.db.query("candidates").withIndex("by_linkedinUrl", (q) => q.eq("linkedinUrl", url)).first();
+          if (c && !c.mergedInto && !c.isDuplicateOf) {
+            candidateId = c._id;
+            break;
+          }
+        }
+      out.push({
+        id: p._id as string,
+        name: p.name?.trim() || undefined,
+        title: p.title?.trim() || undefined,
+        company: p.company?.trim() || undefined,
+        url: p.url,
+        phone: p.phone,
+        comment: p.comment?.trim() || undefined,
+        details: cleanDetails(p.extra),
+        outcome,
+        lists,
+        candidateId,
+      });
+    }
+    return { ok: true as const, ...paging, lists: hits.length, similar: hits.filter((h) => h.match === 1).length, outcomes, people: out };
+  },
+});
+
+/** Ideas the desk wrote down for a kind of position (Idea Hub, 30 Nov decision: inside the Master Sheet). */
+export const ideas = query({
+  args: { q: v.string(), as: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { me, no } = await who(ctx, args.as);
+    if (no !== undefined) return refused(no);
+    // ponytail: every idea read and matched by words; add a search index past a few thousand.
+    const all = await ctx.db.query("pastIdeas").order("desc").take(2000);
+    const asked = args.q.slice(0, 100);
+    const hits = all.filter((i) => !asked.trim() || whyOf(asked, i.position, undefined).match).slice(0, 30);
+    const names = new Map<string, string>();
+    for (const i of hits) if (!names.has(i.userId)) names.set(i.userId, (await ctx.db.get(i.userId))?.fullName.split(" ")[0] ?? "Someone");
+    return {
+      ok: true as const,
+      ideas: hits
+        .map((i) => ({ id: i._id as string, position: i.position, text: i.text, by: names.get(i.userId)!, at: i._creationTime, helped: i.helped.length, mine: i.helped.includes(me!._id) }))
+        .sort((a, b) => b.helped - a.helped || b.at - a.at),
+    };
+  },
+});
+
+/** Write an idea down for a position, for whoever works it next. */
+export const addIdea = mutation({
+  args: { position: v.string(), text: v.string() },
+  handler: async (ctx, args) => {
+    const { me, no } = await who(ctx);
+    if (no !== undefined) return refused(no);
+    const position = args.position.trim().slice(0, 120);
+    const text = args.text.trim().slice(0, 1000);
+    if (!position || text.length < 5) return refused("Write the position and the idea.");
+    await ctx.db.insert("pastIdeas", { userId: me!._id, position, text, helped: [] });
+    return { ok: true as const };
+  },
+});
+
+/** "This helped me" on an idea, or take it back. Helpful ideas come first. */
+export const helped = mutation({
+  args: { id: v.string() },
+  handler: async (ctx, args) => {
+    const { me, no } = await who(ctx);
+    if (no !== undefined) return refused(no);
+    const id = ctx.db.normalizeId("pastIdeas", args.id);
+    const idea = id ? await ctx.db.get(id) : null;
+    if (!idea) return refused("That idea is not here any more.");
+    const on = idea.helped.includes(me!._id);
+    await ctx.db.patch(idea._id, { helped: on ? idea.helped.filter((u) => u !== me!._id) : [...idea.helped, me!._id] });
+    return { ok: true as const };
   },
 });
