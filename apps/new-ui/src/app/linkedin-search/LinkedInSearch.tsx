@@ -496,13 +496,13 @@ export default function LinkedInSearch() {
                         onClick={() => void open(p)}
                         aria-current={on ? "true" : undefined}
                         className={
-                          "grid w-full grid-cols-[minmax(0,1.2fr)_minmax(0,0.3fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-[max(1rem,10px)] rounded-md py-4 pl-7 pr-[max(11rem,120px)] text-left transition-colors max-xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] max-xl:[&>:nth-child(2)]:hidden max-xl:[&>:nth-child(4)]:hidden max-md:grid-cols-1 " +
+                          "grid w-full grid-cols-[minmax(0,1.2fr)_minmax(0,0.3fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-[max(1rem,10px)] rounded-lg pt-[max(2.375rem,20px)] pb-[max(1.75rem,16px)] pl-7 pr-[max(11rem,120px)] text-left transition-colors max-xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] max-xl:[&>:nth-child(2)]:hidden max-xl:[&>:nth-child(4)]:hidden max-md:grid-cols-1 " +
                           (on ? "bg-canvas" : "hover:bg-canvas/60")
                         }
                       >
-                        <span className="flex min-w-0 items-center gap-4">
+                        <span className="mt-1.5 flex min-w-0 items-start gap-[1.125rem]">
                           <span className={"flex size-[max(3.25rem,40px)] shrink-0 items-center justify-center rounded-full text-small font-medium " + TINTS[n % TINTS.length]}>{initials(p.name)}</span>
-                          <span className="flex min-w-0 flex-col">
+                          <span className="flex min-w-0 flex-col gap-0.5">
                             <span className="flex items-center gap-2">
                               <span className="truncate text-h3 font-medium text-ink">{p.name}</span>
                               <LinkedInIcon className="size-4" />
@@ -510,21 +510,21 @@ export default function LinkedInSearch() {
                             <span className="truncate text-small text-ink-3">{[p.years !== undefined ? `${p.years} years` : "", p.place].filter(Boolean).join(" · ")}</span>
                           </span>
                         </span>
-                        <span className="flex flex-col gap-1.5 text-small max-md:hidden">
+                        <span className="flex flex-col gap-3 text-small max-md:hidden">
                           {career(p).map((c, i) => (
                             <span key={i} className={"truncate " + (i === 0 ? "font-medium text-brand" : "text-ink-3")}>
                               {c.period}
                             </span>
                           ))}
                         </span>
-                        <span className="flex min-w-0 flex-col gap-1.5 text-small max-md:mt-2">
+                        <span className="flex min-w-0 flex-col gap-3 text-small max-md:mt-2">
                           {career(p).map((c, i) => (
-                            <span key={i} className="truncate text-ink">
-                              {c.title} <span className="ml-1 text-ink-3">{c.company}</span>
+                            <span key={i} className="truncate font-medium text-ink">
+                              {c.title} <span className="ml-1 font-normal text-ink-3">{c.company}</span>
                             </span>
                           ))}
                         </span>
-                        <span className="flex min-w-0 flex-col gap-1.5 text-small text-ink-2 max-md:hidden">
+                        <span className="flex min-w-0 flex-col gap-2 text-small text-ink-2 max-md:hidden">
                           {p.checks.slice(0, 3).map((c) => (
                             <span key={c.text} className="flex items-center gap-2">
                               <span aria-hidden="true" className={"flex size-[1.05rem] shrink-0 items-center justify-center rounded-full " + (c.ok ? "bg-success-soft text-success" : "bg-warn-soft text-warn")}>
@@ -532,12 +532,12 @@ export default function LinkedInSearch() {
                                   <path d={c.ok ? "m2.5 6.2 2.3 2.3 4.7-4.9" : "M3 6h6"} />
                                 </svg>
                               </span>
-                              <span className="truncate">{c.text}</span>
+                              <span className={"truncate " + (c.ok ? "text-ink" : "")}>{c.text}</span>
                             </span>
                           ))}
                         </span>
                       </button>
-                      <div className={"absolute right-7 top-1/2 flex -translate-y-1/2 items-center gap-2 " + (on ? "" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100")}>
+                      <div className={"absolute right-7 top-[calc(max(2.375rem,20px)+2.6875rem)] flex -translate-y-1/2 items-center gap-2 " + (on ? "" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100")}>
                         <button type="button" onClick={() => notFit(p)} aria-label="Not a fit" title="Not a fit (X)" className="flex size-[max(2.6rem,34px)] items-center justify-center rounded-full border border-border-strong bg-surface text-ink-2 hover:bg-surface-2">
                           <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.33" strokeLinecap="round" aria-hidden="true">
                             <path d="M12 4 4 12M4 4l8 8" />

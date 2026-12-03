@@ -41,12 +41,19 @@ export type Person = {
   gender?: string;
   education?: string;
   quals?: string[];
+  /** Filter tags from the record (Database CVs, 2 Dec 2026). */
+  industries?: string[];
+  school?: string;
+  nationality?: string;
   noticeDays?: number;
 };
 
 export const POOL: Person[] = [
   {
     id: "p1",
+    industries: ["IT services","Manufacturing"],
+    school: "University of Moratuwa",
+    nationality: "Sri Lankan",
     name: "Kasun Perera",
     title: "SAP S/4HANA Lead",
     company: "Virtusa",
@@ -60,6 +67,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p2",
+    industries: ["IT services","Banking"],
+    school: "University of Colombo",
+    nationality: "Sri Lankan",
     name: "Ishara Silva",
     title: "Solution Architect",
     company: "Virtusa",
@@ -73,6 +83,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p3",
+    industries: ["Manufacturing"],
+    school: "SLIIT",
+    nationality: "Sri Lankan",
     name: "Chamara Weerasinghe",
     title: "ERP Programme Director",
     company: "Hayleys",
@@ -86,6 +99,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p4",
+    industries: ["Apparel","Manufacturing"],
+    school: "University of Kelaniya",
+    nationality: "Sri Lankan",
     name: "Nimali Abeysekara",
     title: "SAP MM Lead",
     company: "IFS",
@@ -99,6 +115,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p5",
+    industries: ["Banking"],
+    school: "CIMA",
+    nationality: "Indian",
     name: "Priya Nair",
     title: "SAP Delivery Lead",
     company: "Accenture",
@@ -111,6 +130,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p6",
+    industries: ["Telecom","IT services"],
+    school: "University of Moratuwa",
+    nationality: "Sri Lankan",
     name: "Tharindu Jay",
     title: "SAP FICO Manager",
     company: "Brandix",
@@ -124,6 +146,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p7",
+    industries: ["FMCG"],
+    school: "University of Sri Jayewardenepura",
+    nationality: "Sri Lankan",
     name: "Amal Gunasekara",
     title: "SAP PM",
     company: "Hemas",
@@ -136,6 +161,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p8",
+    industries: ["IT services"],
+    school: "SLIIT",
+    nationality: "Sri Lankan",
     name: "Shehan Dias",
     title: "Head of ERP",
     company: "Cargills",
@@ -148,6 +176,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p9",
+    industries: ["IT services","Manufacturing"],
+    school: "University of Moratuwa",
+    nationality: "Sri Lankan",
     name: "Dilani Fernando",
     title: "SAP Consultant",
     company: "Dialog",
@@ -159,6 +190,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p10",
+    industries: ["IT services","Banking"],
+    school: "University of Colombo",
+    nationality: "Indian",
     name: "Ruwan Silva",
     title: "Plant Engineer",
     company: "Lanka Tiles",
@@ -170,6 +204,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p11",
+    industries: ["Manufacturing"],
+    school: "SLIIT",
+    nationality: "Sri Lankan",
     name: "Sachini Herath",
     title: "Finance Manager",
     company: "MAS",
@@ -181,6 +218,9 @@ export const POOL: Person[] = [
   },
   {
     id: "p12",
+    industries: ["Apparel","Manufacturing"],
+    school: "University of Kelaniya",
+    nationality: "Sri Lankan",
     name: "Nadeeka Dilshan",
     title: "Finance Manager",
     company: "Hemas",

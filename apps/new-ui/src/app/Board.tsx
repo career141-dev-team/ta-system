@@ -53,6 +53,27 @@ export default function Board({ children }: { children: ReactNode }) {
   const body = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLElement | null>(null);
 
+  // A search's "see all" page and the chat hang the tab in different places: it glides
+  // across instead of jumping (owner, 2 Dec 2026). The tab's room changes width with it,
+  // and the tab sits in the middle of that room, so half the change is how far it moved.
+  useEffect(() => {
+    const el = tab.current;
+    if (!el || path !== "/database") return;
+    const wide = () => !!el.parentElement?.querySelector("[data-no-rail]");
+    let was = wide();
+    let width = el.offsetWidth;
+    const watch = new ResizeObserver(() => {
+      const now = wide();
+      const w = el.offsetWidth;
+      if (now !== was && el.firstElementChild)
+        gsap.fromTo(el.firstElementChild, { x: (w - width) / 2 }, { x: 0, duration: DUR.slow, ease: EASE.inOut, overwrite: true, clearProps: "transform" });
+      was = now;
+      width = w;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [path]);
+
   // The tab hangs from the board's top edge. Scrolling down (the page or any scroll
   // container inside it) lifts it away so it never covers content; scrolling up, the
   // top, or the pointer near the top-centre brings it back.
@@ -223,10 +244,11 @@ export default function Board({ children }: { children: ReactNode }) {
   if (i < 0) return children;
   // Database and LinkedIn Search have a 23.4% left chat sidebar on desktop; centering the
   // top notch over the chat workspace aligns it directly above the AURA orb and search bar.
+  // A search's "see all" page has no sidebar (data-no-rail), so there the notch sits mid-board.
   const hasChatRail = path === "/database" || path === "/linkedin-search";
   return (
     <main className="enter-board relative mx-11 mb-[max(2.125rem,14px)] mt-[max(1rem,12px)] flex min-h-0 flex-1 flex-col rounded-lg bg-white shadow-card max-md:mx-3 max-md:mt-3">
-      <div ref={tab} className={"pointer-events-none absolute right-0 top-0 z-20 h-0 [&>h2]:pointer-events-auto " + (hasChatRail ? "left-[max(23.4%,15rem,200px)] max-md:left-0" : "left-0")}>
+      <div ref={tab} className={"pointer-events-none absolute right-0 top-0 z-20 h-0 [&>h2]:pointer-events-auto " + (hasChatRail ? "left-[max(23.4%,15rem,200px)] max-md:left-0" : "left-0") + (path === "/database" ? " [main:has([data-no-rail])_&]:left-0" : "")}>
         <Notch big label={path === "/strategy/submissions" && unread ? `${PAGES[i][1]} · ${unread}` : PAGES[i][1]} labelRef={label}>
           {/* The loading bar lives inside the tab, shown while the next page loads. */}
           <LoadingBar on={turning || waiting} className="inset-x-[22%] bottom-[max(0.55rem,6px)]" />
