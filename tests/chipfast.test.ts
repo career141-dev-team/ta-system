@@ -4,7 +4,7 @@
  * current GM") showed 4 people of the 1,943 who fit; here the same shape on made-up cards.
  */
 import { buildTable, runQuery } from "../services/chip-search/table";
-import { CHECK, cleanReading, createFast, selfCheck, type Cond } from "../services/chip-search/fast";
+import { CHECK, cleanReading, companyIndex, createFast, selfCheck, type Cond } from "../services/chip-search/fast";
 
 // Nine cards, not 96,000: "too few left" scaled down with them.
 CHECK.few = 3;
@@ -95,6 +95,41 @@ console.log("routing and reading");
   ok("unknown kinds and bad genders are dropped", c!.conds.length === 1 && c!.conds[0].kind === "employer");
   const quoted = await createFast({ ask: asks({ list: true, job: "x", conds: [{ kind: "employer", values: ["O'Brien"], must: true }] }), query })({ turns: ["O'Brien"] });
   ok("a quote in a value cannot break the query", quoted !== null && quoted.total === 0, JSON.stringify(quoted?.reply));
+}
+
+console.log("company names from the cards");
+{
+  const rep = (n: string, k: number) => Array(k).fill(n);
+  const expand = companyIndex([
+    ...rep("Hirdaramani Group", 20), ...rep("Hirdramani (Pvt) Ltd", 2), ...rep("Kenpark Bangladesh (Hirdaramani Group)", 2),
+    ...rep("Fashion Garments Ltd", 6), ...rep("Brandix", 10), ...rep("Brandex", 8), ...rep("Once (Hirdaramani Group)", 1),
+  ]);
+  const h = expand(["Hirdaramani"]);
+  ok("a rare misspelling joins the name", h.spell.includes("hirdramani"), JSON.stringify(h));
+  ok("a unit the cards name with its group is linked", h.linked.includes("kenpark bangladesh"), JSON.stringify(h));
+  ok("a unit seen once is not", !h.linked.includes("once"), JSON.stringify(h));
+  ok("a short form finds the full name", expand(["FGL"]).linked.includes("fashion garments"), JSON.stringify(expand(["FGL"])));
+  ok("two common near names stay apart", expand(["Brandix"]).spell.length === 0, JSON.stringify(expand(["Brandix"])));
+
+  const cs = [
+    card("direct", "Plant Manager", "Hirdaramani Group", 12),
+    card("typo", "Plant Manager", "Hirdramani (Pvt) Ltd", 12),
+    card("unit", "Plant Manager", "Kenpark Bangladesh", 12),
+    card("cv-only", "Plant Manager", "Lanka Mills", 12),
+    card("referee-only", "Plant Manager", "Lanka Mills", 12),
+    card("nobody", "Plant Manager", "MAS Holdings", 12),
+  ];
+  const extra = [
+    { id: "cv-only", t: "Experience: production manager at Hirdaramani Group 2010-2018. References: Mr A" },
+    { id: "referee-only", t: "Experience: Lanka Mills. Referees: Mr B, General Manager, Hirdaramani Group" },
+  ];
+  const tdb = buildTable(cs, ":memory:", extra);
+  const r = await createFast({ ask: asks({ list: true, job: "plant manager", conds: [{ kind: "employer", values: ["Hirdaramani"], must: true }] }), query: async (sql, max) => runQuery(tdb, sql, max), employers: expand, cvText: true })({ turns: ["plant managers from Hirdaramani"] });
+  const got = ids(r);
+  ok("the name and its spelling come first", got.slice(0, 2).sort().join() === "direct,typo", got.join());
+  ok("the unit and the CV-text mention come after, marked", got.slice(2).sort().join() === "cv-only,unit" && r!.candidates.slice(2).every((c: any) => /group company or the CV text/.test(c.reason) && c.tier === "unconfirmed"), JSON.stringify(r!.candidates));
+  ok("a referee's employer is not where they worked", !got.includes("referee-only") && !got.includes("nobody"), got.join());
+  ok("the reply says how many came that way", /2 more were found through/.test(r!.reply), r!.reply);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

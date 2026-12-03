@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { cacheLast, createAgent, type AgentModelCaller, type AgentModelResponse, type AgentResult } from "./agent";
 import { createQueryAgent, type LastSearch } from "./agent2";
-import { createFast, type Reading } from "./fast";
+import { companyIndex, createFast, type Reading } from "./fast";
 import { createQuerier } from "./query";
 import { createSimilar } from "./vectors";
 import { agentOpenRouter } from "./openrouter";
@@ -389,7 +389,8 @@ async function load(): Promise<void> {
       const hits = (r.all as any[]).filter((h) => ids.has(h.card.id));
       return { placed: hits.length, hits: hits.slice(0, max).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
     };
-    fast = createFast({ ask, query: querier.query, rank });
+    const employers = companyIndex(list.flatMap((c) => (Array.isArray(c.jobs) ? c.jobs.map((j: any) => String(j?.company ?? "")) : [])));
+    fast = createFast({ ask, query: querier.query, rank, employers, cvText: built.cvRows > 0 });
     agent2 = createQueryAgent(list, querier.query, built.tables, callAgent2Model, {
       rank,
       ...(similar ? { similar } : {}),

@@ -34,6 +34,8 @@ export type Cond = {
   current?: boolean;
   /** years: the max is a stated ceiling ("not more than 8"): a hard gate. */
   ceiling?: boolean;
+  /** employer, set by code (companyIndex): group units and short forms. Found only through these = tier 3. */
+  linked?: string[];
 };
 export type Reading = { list: boolean; job: string; conds: Cond[] };
 
@@ -59,6 +61,70 @@ export const READER_SYSTEM = `You read a recruiter's request to search a candida
 const esc = (s: string) => s.replace(/'/g, "''").toLowerCase();
 const like = (col: string, v: string) => `lower(coalesce(${col},'')) like '%${esc(v)}%'`;
 const anyOf = (vals: string[], f: (v: string) => string) => (vals.length ? `(${vals.map(f).join(" or ")})` : "0");
+
+/**
+ * Company names learned from the cards (plan v2 rule 4, 3 Dec 2026). "FGL" is on 3 cards and "Fashion Garments"
+ * on ~160; "Hirdaramani" is also written "Hirdramani". Built from the cards when they load: no AI, no job of its own.
+ *   spell   another spelling of a one-word name: one or two letters off and at least 5x rarer (a typo), so two
+ *           real companies with near names (both common) are never joined. Matched as the name itself (tier 1).
+ *   linked  units the cards name with their group ("Kenpark Bangladesh (Hirdaramani Group)", on 2+ cards) and
+ *           names whose first letters are the short form ("FGL" -> "Fashion Garments Ltd", on 5+ cards). Tier 3.
+ * ponytail: "X Group - Unit" and "a unit of X" written outside brackets are not read; add when a search misses them.
+ */
+const SUFFIX = /\b(pvt|private|ltd|limited|plc|pte|llc|inc|co|company|corporation|corp|group|holdings|the|a|an|member|of|part|subsidiary)\b/g;
+const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const core = (s: string) => words(s.replace(/\(.*?\)/g, " ")).replace(SUFFIX, " ").replace(/\s+/g, " ").trim();
+/** Edit distance, stopped once past max. */
+function near(a: string, b: string, max: number): boolean {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (Math.min(...cur) > max) return false;
+    prev = cur;
+  }
+  return prev[b.length] <= max;
+}
+
+export function companyIndex(names: Iterable<string>) {
+  const count = new Map<string, number>();
+  for (const n of names) if (n && n.trim()) count.set(n.trim(), (count.get(n.trim()) ?? 0) + 1);
+  const word = new Map<string, number>();
+  const units = new Map<string, Map<string, number>>();
+  const short = new Map<string, Map<string, number>>();
+  for (const [name, k] of count) {
+    for (const w of core(name).split(" ")) if (w.length >= 5) word.set(w, (word.get(w) ?? 0) + k);
+    const g = /^(.+?)\s*\(([^)]*\bgroup\b[^)]*)\)/i.exec(name);
+    if (g && core(g[1]) && core(g[2])) {
+      const m = units.get(core(g[2])) ?? new Map<string, number>();
+      m.set(core(g[1]), (m.get(core(g[1])) ?? 0) + k);
+      units.set(core(g[2]), m);
+    }
+    const plain = words(name.replace(/\(.*?\)/g, " ")).split(" ").filter(Boolean);
+    for (const ws of [plain, core(name).split(" ").filter(Boolean)]) {
+      if (ws.length < 2) continue;
+      const m = short.get(ws.map((w) => w[0]).join("")) ?? new Map<string, number>();
+      m.set(core(name), (m.get(core(name)) ?? 0) + k);
+      short.set(ws.map((w) => w[0]).join(""), m);
+    }
+  }
+  return function expand(values: string[]): { spell: string[]; linked: string[] } {
+    const spell = new Set<string>(), linked = new Set<string>();
+    for (const v of values) {
+      const key = core(v);
+      if (!key) continue;
+      if (!key.includes(" ") && key.length >= 5) {
+        const mine = word.get(key) ?? 0;
+        for (const [w, k] of word) if (w !== key && w[0] === key[0] && (k * 5 <= mine || mine * 5 <= k) && near(w, key, key.length >= 9 ? 2 : 1)) spell.add(w);
+      }
+      for (const name of [key, ...spell]) for (const [u, k] of units.get(name) ?? []) if (k >= 2) linked.add(u);
+      if (/^[a-z]{2,5}$/i.test(v.trim())) for (const [n, k] of short.get(v.trim().toLowerCase()) ?? []) if (k >= 5) linked.add(n);
+    }
+    const direct = [...values.map(core), ...spell];
+    return { spell: [...spell].slice(0, 10), linked: [...linked].filter((l) => !direct.some((d) => d && l.includes(d))).slice(0, 20) };
+  };
+}
 
 /** Only what the reader may give: known kinds, short values, numbers as numbers. */
 export function cleanReading(raw: unknown): Reading | null {
@@ -95,6 +161,28 @@ export function predicate(c: Cond): string {
     case "level": return `(coalesce(p.level, -1) >= ${Number(c.min ?? 0)})`;
     case "word": return anyOf(c.values, (v) => like("p.search_text", v));
   }
+}
+
+/**
+ * The employer found the second way (tier 3): a group unit or short form in the jobs, or the name in the CV text
+ * before any "referee", "reference", "customers" or "clients" (a referee's employer or a client list is not
+ * where they worked - half of the CV-text-only hits read by hand on 2 Dec 2026 were those). "0" when none.
+ * ponytail: "before the first such word", not "near a job line"; tighten if CV-text hits read wrong.
+ */
+export function linkedPredicate(c: Cond, cvText = false): string {
+  const parts: string[] = [];
+  if (c.linked?.length) {
+    const job = `exists(select 1 from jobs j where j.person_id = p.id${c.current ? ` and (j.n = 0 or j."end" = 'present')` : ""} and ${anyOf(c.linked, (v) => like("j.company", v))})`;
+    parts.push(c.current ? job : `${job} or ${anyOf(c.linked, (v) => like("p.current_company", v))}`);
+  }
+  const vals = c.values.filter((v) => /[a-z0-9]/i.test(v));
+  if (cvText && !c.current && vals.length) {
+    const cut = `min(${["referee", "reference", "customers", "clients"].map((w) => `coalesce(nullif(instr(lower(body), '${w}'), 0), 1e9)`).join(", ")})`;
+    const at = (v: string) => `nullif(instr(lower(body), '${esc(v)}'), 0)`;
+    const match = vals.map((v) => `"${v.replace(/"/g, "").replace(/'/g, "''")}"`).join(" OR ");
+    parts.push(`p.id in (select person_id from cv_text where cv_text match '${match}' and (${vals.map((v) => `${at(v)} < ${cut}`).join(" or ")}))`);
+  }
+  return parts.length ? `(${parts.join(" or ")})` : "0";
 }
 
 const isHard = (c: Cond) => c.not || c.only || c.kind === "gender" || (c.kind === "years" && !!c.ceiling);
@@ -148,6 +236,10 @@ export type FastDeps = {
   query: Query;
   /** The chip scoring on these people, best first (the agent's rank tool). */
   rank?: (ids: Set<string>, job: string, max?: number) => Promise<{ placed: number; hits: { id: string; score: number; why: string[] }[] }>;
+  /** Company spellings, group units, short forms (companyIndex). */
+  employers?: (values: string[]) => { spell: string[]; linked: string[] };
+  /** The table has its cv_text word index. */
+  cvText?: boolean;
 };
 export type FastInput = { turns: string[]; wantGender?: "female" | "male" | null; limit?: number | null; last?: Reading | null };
 export type FastResult = QueryAgentResult & { reading: Reading };
@@ -166,11 +258,17 @@ export function createFast(deps: FastDeps) {
     if (!reading || !reading.list || !reading.conds.length) return null;
     if (input.wantGender && !reading.conds.some((c) => c.kind === "gender")) reading.conds.push({ kind: "gender", values: [input.wantGender], must: true });
 
-    const hard = reading.conds.filter(isHard);
-    const musts = reading.conds.filter((c) => !isHard(c) && c.must).slice(0, MAX_MUSTS);
-    const prefs = reading.conds.filter((c) => !isHard(c) && !c.must);
+    // Other spellings join the names asked (tier 1); group units, short forms and CV text are found after (tier 3).
+    const asked = reading.conds.map((c) => c.kind === "employer" && deps.employers ? (() => { const e = deps.employers!(c.values); return { ...c, values: [...new Set([...c.values, ...e.spell])], linked: e.linked }; })() : c);
+    const hard = asked.filter(isHard);
+    const musts = asked.filter((c) => !isHard(c) && c.must).slice(0, MAX_MUSTS);
+    const prefs = asked.filter((c) => !isHard(c) && !c.must);
     const where = hard.length ? hard.map(gate).join(" and ") : "1";
-    const bits = musts.length ? musts.map((c, i) => `(case when ${predicate(c)} then ${1 << i} else 0 end)`).join(" + ") : "0";
+    const second = musts.map((c) => (c.kind === "employer" ? linkedPredicate(c, deps.cvText) : "0"));
+    const met = (c: Cond, i: number) => (second[i] === "0" ? predicate(c) : `(${predicate(c)} or ${second[i]})`);
+    const bits = musts.length ? musts.map((c, i) => `(case when ${met(c, i)} then ${1 << i} else 0 end)`).join(" + ") : "0";
+    // How many employer musts were met only the second way.
+    const lk = musts.map((c, i) => (second[i] === "0" ? "" : `(case when not ${predicate(c)} and ${second[i]} then 1 else 0 end)`)).filter(Boolean).join(" + ") || "0";
 
     // 2. COUNT: one query, every mix of musts.
     const counted = await deps.query(`select ${bits} as m, count(*) from people p where ${where} group by m`, 1 << MAX_MUSTS);
@@ -186,11 +284,12 @@ export function createFast(deps: FastDeps) {
     const gender = input.wantGender ?? reading.conds.find((c) => c.kind === "gender")?.values[0] ?? null;
     // ponytail: past 5,000 the most experienced are kept; a list that long is narrowed by the next message.
     const rows = await deps.query(
-      `select p.id, ${bits} as m, ${prefBits} as pf, p.gender from people p where ${where} and ((${bits}) & ${keptMask}) = ${keptMask} order by ((${bits}) & ${looseMask}) desc, pf desc, p.years desc limit ${LIST_MAX}`,
+      `select p.id, ${bits} as m, ${prefBits} as pf, p.gender, ${lk} as lk from people p where ${where} and ((${bits}) & ${keptMask}) = ${keptMask} order by lk, ((${bits}) & ${looseMask}) desc, pf desc, p.years desc limit ${LIST_MAX}`,
       LIST_MAX,
     );
     if (!rows.ok) return null;
-    const people = rows.rows.map((r) => ({ id: String(r[0]), m: Number(r[1]), pf: Number(r[2]), g: r[3] as string | null }));
+    const people = rows.rows.map((r) => ({ id: String(r[0]), m: Number(r[1]), pf: Number(r[2]), g: r[3] as string | null, lk: Number(r[4]) }));
+    const linkedOnly = people.filter((p) => p.lk).length;
     const total = people.length;
 
     // 5. RANK: the chip scoring inside each tier.
@@ -201,10 +300,11 @@ export function createFast(deps: FastDeps) {
     const missed = (p: { m: number }) => loosened.filter((i) => !(p.m & (1 << i)));
     const genderUnknown = (p: { g: string | null }) => !!gender && !p.g;
     const tierOf = (p: (typeof people)[number]) => missed(p).length + (genderUnknown(p) ? 1 : 0);
-    people.sort((a, b) => tierOf(a) - tierOf(b) || b.pf - a.pf || (score.get(b.id) ?? 0) - (score.get(a.id) ?? 0));
+    people.sort((a, b) => Math.sign(a.lk) - Math.sign(b.lk) || tierOf(a) - tierOf(b) || b.pf - a.pf || (score.get(b.id) ?? 0) - (score.get(a.id) ?? 0));
     const top = Math.max(...people.map((p) => score.get(p.id) ?? 0), 1);
     const candidates: AgentCandidate[] = people.slice(0, input.limit ? Math.max(input.limit, 20) : LIST_MAX).map((p) => {
       const miss = missed(p).map((i) => `not ${label(musts[i])}`);
+      if (p.lk) miss.push("employer found through a group company or the CV text");
       if (genderUnknown(p)) miss.push("Gender not on file");
       const fit = Math.max(1, Math.min(99, Math.round(50 + 49 * ((score.get(p.id) ?? 0) / top)) - 25 * miss.length));
       return { id: p.id, tier: miss.length ? "unconfirmed" : "confirmed", fit, reason: miss.join("; "), gender: p.g === "female" || p.g === "male" ? p.g : null };
@@ -213,6 +313,7 @@ export function createFast(deps: FastDeps) {
     const read = `${[...hard, ...musts].map(label).join(" · ")}${prefs.length ? ` · ${prefs.map(label).join(", ")} first` : ""} — ${total.toLocaleString("en")} people`;
     const lines = [total ? `Found ${total.toLocaleString("en")} people.` : "Nobody in the database matches that."];
     for (const n of notes) lines.push(`- Only ${n.kept.toLocaleString("en")} of ${n.of.toLocaleString("en")} were ${label(musts[n.i])}, so they come first and the rest follow.`);
+    if (linkedOnly) lines.push(`- ${linkedOnly.toLocaleString("en")} more were found through a group company or the CV text; they come last.`);
     if (prefs.length) lines.push(`- ${prefs.map(label).join(", ")} go first, nobody is left out for it.`);
     return {
       ok: true,
