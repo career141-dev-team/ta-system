@@ -119,7 +119,8 @@ export function overviewOf(lists: ListFacts[]) {
     positions: positions.length,
     check: lists.filter((l) => l.status === "check").length,
     byYear: group((l) => (l.year ? String(l.year) : "No year")).sort((a, b) => a.name.localeCompare(b.name)),
-    topClients: biggest(clients),
+    topClients: biggest([...clients]),
+    allClients: [...clients].sort((a, b) => b.lists - a.lists || b.people - a.people || a.name.localeCompare(b.name)),
     topPositions: biggest(positions),
   };
 }

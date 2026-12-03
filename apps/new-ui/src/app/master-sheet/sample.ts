@@ -1,5 +1,5 @@
 // Made-up rows for the signed-out look. Nobody here is real.
-import type { Found, Hunted, HuntedPerson, Idea, MyOpening, OneList, Outcome, Outcomes, Overview, PastList, People, Person, Saved, Search, Used } from "./types";
+import type { Browse, BrowseKind, Found, Hunted, HuntedPerson, Idea, MyOpening, OneList, Outcome, Outcomes, Overview, PastList, People, Person, Saved, Search, Used } from "./types";
 
 const TITLES = ["Finance Manager", "Financial Controller", "HR Manager", "Accountant", "Brand Manager", "Head of Supply Chain", "IT Manager", "Sales Manager"];
 const CLIENTS = ["Sample Holdings", "Example Apparel", "Demo Foods", "Test Logistics", "Placeholder Bank"];
@@ -134,9 +134,9 @@ const HUNTED: HuntedPerson[] = PEOPLE.map((p, i) => ({
   lists: LISTS.slice(i % 5, (i % 5) + (i % 3) + 1).map((l) => ({ id: l.id, position: l.position, client: l.client, year: l.year, tabs: p.tabs, why: "Same position" })),
 }));
 
-export function sampleHunted(q: string, outcome: Outcome | undefined, at: number, all = false): Hunted {
+export function sampleHunted(q: string, outcome: Outcome | undefined, at: number, all = false, with_?: "phone" | "link"): Hunted {
   const hit = LISTS.filter((l) => has(q, `${l.position} ${l.client}`));
-  const everyone = hit.length || !q.trim() ? HUNTED : [];
+  const everyone = (hit.length || !q.trim() ? HUNTED : []).filter((p) => !with_ || (with_ === "phone" ? p.phone : p.url));
   const kept = outcome ? everyone.filter((p) => p.outcome === outcome) : everyone;
   const { rows, ...paging } = all ? { rows: kept, page: 1, pages: 1, total: kept.length } : page(kept, at, 24);
   return { ok: true, ...paging, lists: hit.length, similar: 0, outcomes: count(everyone), people: rows };
@@ -149,3 +149,15 @@ export const sampleIdeas = (q: string) => ({ ok: true as const, ideas: ideas.fil
 export const sampleAddIdea = (position: string, text: string) => {
   ideas = [{ id: `i${ideas.length + 1}`, position, text, by: "You", at: 0, helped: 0, mine: false }, ...ideas];
 };
+
+export function sampleBrowse(kind: BrowseKind, take: number, client?: string, check?: boolean): Browse {
+  if (kind === "clients") {
+    const clients = sampleOverview().topClients;
+    return { ok: true, kind, total: clients.length, clients: clients.slice(0, take) };
+  }
+  if (kind === "lists") {
+    const kept = LISTS.filter((l) => (!client || l.client === client) && (!check || l.check));
+    return { ok: true, kind, total: kept.length, lists: kept.slice(0, take) };
+  }
+  return { ok: true, kind, total: total(LISTS), people: HUNTED.slice(0, take) };
+}

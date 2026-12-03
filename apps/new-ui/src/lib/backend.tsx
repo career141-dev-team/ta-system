@@ -241,6 +241,7 @@ export const door = {
   masterUnsave: makeFunctionReference<"mutation">("ui/masterSheet:unsave"),
   masterUse: makeFunctionReference<"mutation">("ui/masterSheet:use"),
   masterHunted: makeFunctionReference<"query">("ui/masterSheet:hunted"),
+  masterBrowse: makeFunctionReference<"query">("ui/masterSheet:browse"),
   masterIdeas: makeFunctionReference<"query">("ui/masterSheet:ideas"),
   masterAddIdea: makeFunctionReference<"mutation">("ui/masterSheet:addIdea"),
   masterHelped: makeFunctionReference<"mutation">("ui/masterSheet:helped"),

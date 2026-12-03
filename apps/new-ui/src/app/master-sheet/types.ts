@@ -25,3 +25,9 @@ export type HuntedPerson = {
 export type Hunted = { ok: true; lists: number; similar: number; outcomes: Outcomes; people: HuntedPerson[] } & Paging;
 export type Idea = { id: string; position: string; text: string; by: string; at: number; helped: number; mine: boolean };
 export type Ideas = { ok: true; ideas: Idea[] };
+/** What a number on the warehouse opens to; `take` grows with "Load more". */
+export type Browse =
+  | { ok: true; kind: "lists"; total: number; lists: PastList[] }
+  | { ok: true; kind: "clients"; total: number; clients: Row[] }
+  | { ok: true; kind: "people"; total: number; people: HuntedPerson[] };
+export type BrowseKind = Browse["kind"];

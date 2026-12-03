@@ -8,9 +8,10 @@ import { CardsSkeleton } from "../Skeleton";
 import { DUR, EASE, gsap, MOTION, useSwap } from "@/lib/gsap";
 import type { Ask } from "./ask";
 import { lists, Orb, Pager, people, Row, rows, RowsSkeleton } from "./bits";
-import { chipCls } from "./ListView";
+import { chipCls, OUTCOME } from "./ListView";
 import { useOverview, usePeople, useSearch } from "./data";
 import { HuntedPeople } from "./People";
+import { BrowsePanel, type Opened } from "./Browse";
 import type { MyOpening, Overview, PastList, Row as Count_ } from "./types";
 
 type Open = (l: PastList) => void;
@@ -61,31 +62,58 @@ function Reply({ busy, say, children }: { busy?: boolean; say: string; children?
   );
 }
 
-function Lists({ ask, onOpen, working }: { ask: Extract<Ask, { kind: "lists" }>; onOpen: Open; working?: MyOpening }) {
+function Lists({ ask, onOpen, working, folded }: { ask: Extract<Ask, { kind: "lists" }>; onOpen: Open; working?: MyOpening; folded?: boolean }) {
   const [page, setPage] = useState(1);
+  const [show, setShow] = useState(false);
   const got = useSearch(ask.q, ask.year, page);
   const body = useRef<HTMLDivElement>(null);
   useSwap(body, `${page}-${got?.ok}`);
   const about = (ask.q ? ` on “${ask.q}”` : "") + (ask.year ? ` in ${ask.year}` : "");
-  const say = !got ? "Looking through the old lists…" : !got.ok ? got.message : got.total ? `Hunted before${about}, from ${lists(got.total)}${got.similar ? ` (${got.similar} similar positions)` : ""}:` : `Nothing${about}. Try fewer words.`;
+  const sheets = ask.view === "sheets";
+  const say = !got
+    ? "Looking through the old lists…"
+    : !got.ok
+      ? got.message
+      : !got.total
+        ? `Nothing${about}. Try fewer words.`
+        : ask.changed
+          ? sheets
+            ? `The ${lists(got.total)}${about}:`
+            : ask.outcome || ask.has
+              ? `Only ${[ask.outcome && OUTCOME[ask.outcome].label.toLowerCase(), ask.has && (ask.has === "phone" ? "with a phone" : "with LinkedIn")].filter(Boolean).join(", ")}${about}:`
+              : `Everyone hunted before${about}:`
+          : `Hunted before${about}, from ${lists(got.total)}${got.similar ? ` (${got.similar} similar positions)` : ""}:`;
+  // Older answers fold to their sentence, so the chat reads like a conversation, not a pile of lists.
+  if (folded && !show)
+    return (
+      <Reply busy={!got} say={say}>
+        <button type="button" onClick={() => setShow(true)} className="self-start text-small font-medium text-brand">Show this answer again</button>
+      </Reply>
+    );
+  const sheetRows = got?.ok && (
+    <div ref={body}>
+      <ul className={rows}>{got.lists.map((l) => <li key={l.id}><ListRow list={l} onOpen={onOpen} /></li>)}</ul>
+      <Pager page={got.page} pages={got.pages} onPage={setPage} />
+    </div>
+  );
   return (
     <Reply busy={!got} say={say}>
-      {got?.ok && got.total > 0 && (
+      {got?.ok && got.total > 0 && (sheets ? (
+        sheetRows
+      ) : (
         <div className="flex flex-col gap-4">
-          <HuntedPeople q={ask.q} year={ask.year} working={working} />
-          {/* The old sheets themselves, folded: open one to see it as it was kept. */}
-          <details className="group">
-            <summary className="cursor-pointer list-none text-small font-medium text-brand">
-              <span className="group-open:hidden">Show the {lists(got.total)} they came from</span>
-              <span className="hidden group-open:inline">Hide the old lists</span>
-            </summary>
-            <div ref={body} className="pt-2">
-              <ul className={rows}>{got.lists.map((l) => <li key={l.id}><ListRow list={l} onOpen={onOpen} /></li>)}</ul>
-              <Pager page={got.page} pages={got.pages} onPage={setPage} />
-            </div>
-          </details>
+          <HuntedPeople key={`${ask.outcome}-${ask.has}`} q={ask.q} year={ask.year} working={working} start={ask.outcome} has={ask.has} />
+          {!ask.changed && (
+            <details className="group">
+              <summary className="cursor-pointer list-none text-small font-medium text-brand">
+                <span className="group-open:hidden">Show the {lists(got.total)} they came from</span>
+                <span className="hidden group-open:inline">Hide the old lists</span>
+              </summary>
+              <div className="pt-2">{sheetRows}</div>
+            </details>
+          )}
         </div>
-      )}
+      ))}
       {!got && <RowsSkeleton />}
     </Reply>
   );
@@ -130,17 +158,37 @@ function FoundPeople({ ask, onOpen }: { ask: Extract<Ask, { kind: "people" }>; o
 }
 
 /** The warehouse in four numbers, drawn as Headhunting Overview draws its numbers. */
-export function Tiles({ got }: { got: Overview }) {
-  const totals: [string, number, string][] = [["people", got.people, "text-ink"], ["old lists", got.lists, "text-info"], ["clients", got.clients, "text-brand"], ["lists to check", got.check, "text-warn"]];
+/** The warehouse in four numbers; each opens below to what it counts (3 Dec, owner). */
+export function Tiles({ got, onOpenList }: { got: Overview; onOpenList: Open }) {
+  const [open, setOpen] = useState<Opened>();
+  const totals: [string, number, string, Opened][] = [
+    ["people", got.people, "text-ink", { kind: "people" }],
+    ["old lists", got.lists, "text-info", { kind: "lists" }],
+    ["clients", got.clients, "text-brand", { kind: "clients" }],
+    ["lists to check", got.check, "text-warn", { kind: "lists", check: true }],
+  ];
+  const same = (o: Opened) => open?.kind === o.kind && !!open.check === !!o.check;
   return (
-    <dl className="grid w-full grid-cols-4 gap-[max(1.25rem,10px)] max-md:grid-cols-2">
-      {totals.map(([name, n, tone]) => (
-        <div key={name} className="flex flex-col-reverse gap-[max(0.5rem,4px)] rounded-lg bg-surface-2 px-[max(1.5rem,14px)] py-[max(1.1rem,10px)] text-left">
-          <dt className="text-small text-ink-2">{name}</dt>
-          <dd className={"text-h1 font-light leading-none " + tone}><Count n={n} /></dd>
-        </div>
-      ))}
-    </dl>
+    <div className="flex w-full flex-col gap-[max(1rem,10px)]">
+      <div className="grid w-full grid-cols-4 gap-[max(1.25rem,10px)] max-md:grid-cols-2">
+        {totals.map(([name, n, tone, o]) => (
+          <button
+            key={name}
+            type="button"
+            aria-expanded={same(o)}
+            onClick={() => setOpen(same(o) ? undefined : o)}
+            className={"flex flex-col-reverse gap-[max(0.5rem,4px)] rounded-lg px-[max(1.5rem,14px)] py-[max(1.1rem,10px)] text-left ring-brand/30 transition-colors " + (same(o) ? "bg-surface ring-2" : "bg-surface-2 hover:bg-surface-3")}
+          >
+            <span className="flex items-center gap-1.5 text-small text-ink-2">
+              {name}
+              <span aria-hidden="true" className={"transition-transform " + (same(o) ? "rotate-90" : "")}>›</span>
+            </span>
+            <span className={"text-h1 font-light leading-none " + tone}><Count n={n} /></span>
+          </button>
+        ))}
+      </div>
+      {open && <BrowsePanel open={open} onOpenList={onOpenList} />}
+    </div>
   );
 }
 
@@ -180,13 +228,13 @@ function Bars({ title, sub, rows: shown, unit, onPick }: { title: string; sub: s
   );
 }
 
-export function Insights({ onAsk }: { onAsk: Say }) {
+export function Insights({ onAsk, onOpenList }: { onAsk: Say; onOpenList: Open }) {
   const got = useOverview();
   if (!got) return <CardsSkeleton />;
   if (!got.ok) return <p role="alert" className="text-small text-warn">{got.message}</p>;
   return (
     <div className="flex flex-col gap-[max(1.25rem,10px)]">
-      <Tiles got={got} />
+      <Tiles got={got} onOpenList={onOpenList} />
       <div className="grid grid-cols-3 gap-[max(1.25rem,10px)] max-lg:grid-cols-2 max-md:grid-cols-1">
         <Bars title="People by year" sub="Headhunted, on the old lists" rows={got.byYear} unit="people" onPick={(y) => /^d/.test(y) && onAsk(`lists ${y}`)} />
         <Bars title="Positions" sub="Most worked, by lists" rows={got.topPositions} unit="lists" onPick={onAsk} />
@@ -208,8 +256,8 @@ export function Examples({ onAsk }: { onAsk: Say }) {
   );
 }
 
-export function Answer({ ask, onOpen, onAsk, working }: { ask: Ask; onOpen: Open; onAsk: Say; working?: MyOpening }) {
-  if (ask.kind === "lists") return <Lists ask={ask} onOpen={onOpen} working={working} />;
+export function Answer({ ask, onOpen, onAsk, working, folded }: { ask: Ask; onOpen: Open; onAsk: Say; working?: MyOpening; folded?: boolean }) {
+  if (ask.kind === "lists") return <Lists ask={ask} onOpen={onOpen} working={working} folded={folded} />;
   if (ask.kind === "people") return <FoundPeople ask={ask} onOpen={onOpen} />;
   return (
     <Reply say="Ask me for a position, a company, a title or a name.">
