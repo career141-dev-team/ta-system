@@ -10,6 +10,8 @@ export type Ask =
       year?: number;
       outcome?: Outcome;
       has?: "phone" | "link";
+      /** Free words a person's title, company, comment or notes must hold (set by AURA's AI). */
+      where?: string;
       /** "only the master sheet": the old lists themselves, not the people cards. */
       view?: "sheets";
       /** This line changed the search before it; says what changed. */

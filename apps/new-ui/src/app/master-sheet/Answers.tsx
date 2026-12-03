@@ -62,7 +62,7 @@ function Reply({ busy, say, children }: { busy?: boolean; say: string; children?
   );
 }
 
-function Lists({ ask, onOpen, working, folded }: { ask: Extract<Ask, { kind: "lists" }>; onOpen: Open; working?: MyOpening; folded?: boolean }) {
+function Lists({ ask, onOpen, working, folded, reply }: { ask: Extract<Ask, { kind: "lists" }>; onOpen: Open; working?: MyOpening; folded?: boolean; reply?: string }) {
   const [page, setPage] = useState(1);
   const [show, setShow] = useState(false);
   const got = useSearch(ask.q, ask.year, page);
@@ -79,14 +79,17 @@ function Lists({ ask, onOpen, working, folded }: { ask: Extract<Ask, { kind: "li
         : ask.changed
           ? sheets
             ? `The ${lists(got.total)}${about}:`
-            : ask.outcome || ask.has
-              ? `Only ${[ask.outcome && OUTCOME[ask.outcome].label.toLowerCase(), ask.has && (ask.has === "phone" ? "with a phone" : "with LinkedIn")].filter(Boolean).join(", ")}${about}:`
+            : ask.outcome || ask.has || ask.where
+              ? `Only ${[ask.outcome && OUTCOME[ask.outcome].label.toLowerCase(), ask.has && (ask.has === "phone" ? "with a phone" : "with LinkedIn"), ask.where && `mentioning “${ask.where}”`].filter(Boolean).join(", ")}${about}:`
               : `Everyone hunted before${about}:`
           : `Hunted before${about}, from ${lists(got.total)}${got.similar ? ` (${got.similar} similar positions)` : ""}:`;
+  // AURA's own words lead when its AI read the message; the counted sentence stays under them.
+  const line = reply || say;
+  const note = reply && got?.ok ? <p className="text-caption text-ink-3">{say}</p> : null;
   // Older answers fold to their sentence, so the chat reads like a conversation, not a pile of lists.
   if (folded && !show)
     return (
-      <Reply busy={!got} say={say}>
+      <Reply busy={!got} say={line}>
         <button type="button" onClick={() => setShow(true)} className="self-start text-small font-medium text-brand">Show this answer again</button>
       </Reply>
     );
@@ -97,12 +100,13 @@ function Lists({ ask, onOpen, working, folded }: { ask: Extract<Ask, { kind: "li
     </div>
   );
   return (
-    <Reply busy={!got} say={say}>
+    <Reply busy={!got} say={line}>
+      {note}
       {got?.ok && got.total > 0 && (sheets ? (
         sheetRows
       ) : (
         <div className="flex flex-col gap-4">
-          <HuntedPeople key={`${ask.outcome}-${ask.has}`} q={ask.q} year={ask.year} working={working} start={ask.outcome} has={ask.has} />
+          <HuntedPeople key={`${ask.outcome}-${ask.has}-${ask.where}`} q={ask.q} year={ask.year} working={working} start={ask.outcome} has={ask.has} where={ask.where} />
           {!ask.changed && (
             <details className="group">
               <summary className="cursor-pointer list-none text-small font-medium text-brand">
@@ -256,8 +260,14 @@ export function Examples({ onAsk }: { onAsk: Say }) {
   );
 }
 
-export function Answer({ ask, onOpen, onAsk, working, folded }: { ask: Ask; onOpen: Open; onAsk: Say; working?: MyOpening; folded?: boolean }) {
-  if (ask.kind === "lists") return <Lists ask={ask} onOpen={onOpen} working={working} folded={folded} />;
+export function Answer({ ask, onOpen, onAsk, working, folded, reply }: { ask: Ask; onOpen: Open; onAsk: Say; working?: MyOpening; folded?: boolean; reply?: string }) {
+  if (ask.kind === "lists") return <Lists ask={ask} onOpen={onOpen} working={working} folded={folded} reply={reply} />;
+  if (ask.kind === "insights")
+    return (
+      <Reply say={reply || "The old lists at a glance:"}>
+        {!folded && <Insights onAsk={onAsk} onOpenList={onOpen} />}
+      </Reply>
+    );
   if (ask.kind === "people") return <FoundPeople ask={ask} onOpen={onOpen} />;
   if (ask.kind === "chat")
     return (
