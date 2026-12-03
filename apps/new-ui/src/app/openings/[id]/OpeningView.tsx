@@ -213,10 +213,10 @@ export default function OpeningView({ overview }: { overview: ReactNode }) {
       // and waited for (a second and a half at most, until its own loading shimmer is
       // gone), so the board never shows a grey sketch where a page should be.
       // No waiting (owner, 3 Dec 2026: "when they click back, that moment show every tab...
-      // skeleton is okay"): the board opens at once with each tab as it is now - a tab
-      // still loading shows its skeleton, and it shows its data when it is picked. Tabs
-      // not drawn yet start loading now, for that pick.
-      setOpened((o) => (keys.every((k) => o.includes(k)) ? o : [...o, ...keys.filter((k) => !o.includes(k))]));
+      // skeleton is okay"): the board opens at once with each tab as it is now. A tab
+      // never opened is a light sketch and loads nothing until it is picked (owner,
+      // 4 Dec 2026: "they click only, you can show the details"); mounting them all here
+      // made Back start its zoom late.
       const r = here.getBoundingClientRect();
       const box = { left: r.left, top: r.top, width: r.width, height: r.height };
       const tiles = [
@@ -224,7 +224,10 @@ export default function OpeningView({ overview }: { overview: ReactNode }) {
         ...keys.map((k) => {
           const label = rows.find(([, v]) => v === k)?.[0] ?? viewLabel(k);
           const p = stage.querySelector<HTMLElement>(`[data-panel="${k}"]`);
-          return { key: k, label, rect: box, ...(p ? copyOf(p, here.className) : sketch(here.className)) };
+          // Yours is a real picture at once; other opened tabs start as a sketch and
+          // get their picture after the zoom lands, so Back never waits on them.
+          if (p && k === left) return { key: k, label, rect: box, ...copyOf(p, here.className) };
+          return { key: k, label, rect: box, ...sketch(here.className), ...(p ? { later: () => copyOf(p, here.className, true) } : {}) };
         }),
       ];
       const title = stage.querySelector("h1")?.textContent?.trim() || "This job";
@@ -248,8 +251,9 @@ export default function OpeningView({ overview }: { overview: ReactNode }) {
       if (current.current === "overview") return;
       // A phone is too narrow for a board of pictures: Back goes to the job page.
       if (window.innerWidth < 768) return list();
-      // Two frames, so a view that just opened has drawn before its picture is taken.
-      requestAnimationFrame(() => requestAnimationFrame(() => void board(setOf(current.current), false)));
+      // At once: the view on screen has long been drawn (two frames' wait was ~35 ms of
+      // nothing after the press).
+      void board(setOf(current.current), false);
     };
     window.addEventListener(LIST, list);
     window.addEventListener(SHOW_TABS, back);
@@ -260,20 +264,10 @@ export default function OpeningView({ overview }: { overview: ReactNode }) {
       window.removeEventListener("popstate", pop);
     };
   }, [show, go]);
-  // While someone works in a view, the other tabs of its set (and the one view the
-  // ATS | Headhunting switch would land on) are drawn quietly in the background once the
-  // screen is idle, so Back's board of real pages and the switch are instant (owner,
-  // 20 Nov 2026: the board shows the real pages, not sketches).
-  useEffect(() => {
-    if (view === "overview") return;
-    const set = setOf(view);
-    const mine: View[] = [...(set === "hh" ? (["hh-overview"] as View[]) : []), ...(set === "hh" ? HH_ROWS : ATS_ROWS).map(([, v]) => v)];
-    const keys: View[] = [...mine, landingOf(set === "hh" ? "ats" : "hh")].filter((v) => CAN_SOURCE || setOf(v) !== "hh");
-    const idle = window.requestIdleCallback?.bind(window) ?? ((f: () => void) => window.setTimeout(f, 600));
-    const cancel = window.cancelIdleCallback?.bind(window) ?? window.clearTimeout;
-    const id = idle(() => setOpened((o) => (keys.every((v) => o.includes(v)) ? o : [...o, ...keys.filter((v) => !o.includes(v))])));
-    return () => cancel(id);
-  }, [view]);
+  // Tabs are not drawn in the background any more (owner, 4 Dec 2026: "they click only,
+  // you can show the details"): every unopened tab of the set read its data while you
+  // worked in another - Database CVs, the heaviest read, included - and slowed the tab
+  // you were in. A tab loads when it is picked, showing its skeleton until its data comes.
   // One value per view, so the rows and back buttons that only need `go` do not
   // re-render on every render of this screen.
   const ctx = useMemo(() => ({ view, go, from }), [view, go, from]);
