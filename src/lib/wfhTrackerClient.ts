@@ -1,14 +1,28 @@
 import "server-only";
+import { convexQuery } from "@/lib/convexServer";
 import { currentUser } from "@/lib/session";
 import type { User } from "@/data/types";
 import { canUseTaTrack, canViewAllTaTrack } from "./wfhTrackRoles";
 
-function wfhConfig(): { baseUrl: string; token: string } {
-  const baseUrl = (process.env.WFH_TRACKER_URL ?? "").trim().replace(/\/+$/, "");
-  const token = (process.env.WFH_API_TOKEN ?? "").trim();
+let cachedWfhConfig: { baseUrl: string; token: string; at: number } | null = null;
+const CONFIG_CACHE_MS = 5 * 60 * 1000;
+
+async function wfhConfig(): Promise<{ baseUrl: string; token: string }> {
+  let baseUrl = (process.env.WFH_TRACKER_URL ?? "").trim().replace(/\/+$/, "");
+  let token = (process.env.WFH_API_TOKEN ?? "").trim();
+  if (baseUrl && token) return { baseUrl, token };
+
+  if (cachedWfhConfig && Date.now() - cachedWfhConfig.at < CONFIG_CACHE_MS) {
+    return { baseUrl: cachedWfhConfig.baseUrl, token: cachedWfhConfig.token };
+  }
+
+  const fromConvex = await convexQuery<{ url?: string; token?: string }>("ta/actor:wfhConfig").catch(() => null);
+  baseUrl = baseUrl || (fromConvex?.url ?? "").trim().replace(/\/+$/, "");
+  token = token || (fromConvex?.token ?? "").trim();
   if (!baseUrl || !token) {
     throw new Error("WFH Tracker API is not configured (WFH_TRACKER_URL, WFH_API_TOKEN).");
   }
+  cachedWfhConfig = { baseUrl, token, at: Date.now() };
   return { baseUrl, token };
 }
 
@@ -40,7 +54,7 @@ export async function proxyWfhTrack(
 
   let baseUrl: string, token: string;
   try {
-    ({ baseUrl, token } = wfhConfig());
+    ({ baseUrl, token } = await wfhConfig());
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "WFH Tracker unavailable." }, { status: 503 });
   }
@@ -85,7 +99,7 @@ export async function fetchWfhPeople(user: User): Promise<{ people: WfhPerson[];
   if (!canViewAllTaTrack(user.role)) return { people: [] };
   let baseUrl: string, token: string;
   try {
-    ({ baseUrl, token } = wfhConfig());
+    ({ baseUrl, token } = await wfhConfig());
   } catch (error) {
     return { people: [], error: error instanceof Error ? error.message : "WFH Tracker unavailable." };
   }

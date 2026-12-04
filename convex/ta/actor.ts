@@ -92,3 +92,12 @@ export const whoami = internalQuery({
     };
   },
 });
+
+/** Reads WFH_TRACKER_URL and WFH_API_TOKEN from Convex environment variables. */
+export const wfhConfig = internalQuery({
+  args: {},
+  handler: () => ({
+    url: (process.env.WFH_TRACKER_URL ?? "").trim().replace(/\/+$/, ""),
+    token: (process.env.WFH_API_TOKEN ?? "").trim(),
+  }),
+});
