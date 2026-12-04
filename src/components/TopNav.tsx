@@ -14,6 +14,7 @@ import { searchScopeFor } from "@/lib/searchScope";
 import { NotificationBell } from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
 import { allows, isTa } from "@/lib/auth";
+import { canUseTaTrack } from "@/lib/wfhTrackRoles";
 
 const NAV = [
   { href: "/clients", label: "Clients" },
@@ -86,7 +87,7 @@ export function TopNav({ user, badges }: { user: User; badges?: Promise<NavBadge
       (n.href !== "/workday" || ["ta", "ta_support", "ta_lead", "admin"].includes(user.role)) &&
       (n.href !== "/voice" || allows(user, "voice.practice")) &&
       (n.href !== "/strategy" || allows(user, "strategy.assign")) &&
-      (n.href !== "/ta-track" || user.role === "admin" || user.role === "ta_lead") &&
+      (n.href !== "/ta-track" || canUseTaTrack(user.role)) &&
       (n.href !== "/targets" || user.role === "admin" || user.role === "ta_lead") &&
       (n.href !== "/support-tables" || allows(user, "tables.readAll")) &&
       (n.href !== "/feedback" || !isTa(user)) &&
