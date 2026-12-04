@@ -68,8 +68,11 @@ export function useMyPet() {
  *  working = AURA is thinking or reading; done = something went through; failed = it was
  *  refused; waiting = something needs the person. The words go in the pet's bubble. */
 export type PetMood = "working" | "done" | "failed" | "waiting";
-export const petSay = (mood: PetMood, text: string) =>
-  typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("aura:pet", { detail: { mood, text } }));
+/** A button under the pet's words (3 Dec 2026, owner: a reminder can be acknowledged,
+ *  dismissed or acted on). Every button closes the words; `run` does the rest. */
+export type PetAction = { label: string; run?: () => void };
+export const petSay = (mood: PetMood, text: string, actions?: PetAction[]) =>
+  typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("aura:pet", { detail: { mood, text, actions } }));
 
 /** Open the picker (the name menu's "My pet" row calls this). */
 export const openPetPicker = () => window.dispatchEvent(new Event("aura:pet-picker"));

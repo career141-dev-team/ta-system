@@ -15,6 +15,7 @@ import type { Id } from "../_generated/dataModel";
 import { aiOn, getAuraClient } from "../lib/llm";
 import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
+import { zoneName } from "./planRules";
 import { AI_DAY_LIMIT_USD, costOf } from "./auraRules";
 import { personIn } from "./adminView";
 
@@ -40,7 +41,7 @@ export const ask = action({
   handler: async (ctx, args): Promise<Answer> => {
     const text = args.text.trim().slice(0, 600);
     if (!text) return refused("Type what you need.");
-    const me = (await ctx.runQuery(api.ui.me.whoAmI, {})) as { ok: true; id: string; role: string } | { ok: false; message: string };
+    const me = (await ctx.runQuery(api.ui.me.whoAmI, {})) as { ok: true; id: string; role: string; timeZone?: string | null } | { ok: false; message: string };
     if (!me.ok) return refused(me.message);
     if (me.role !== "admin") return refused("Only an admin can look into another person's work.");
     if (!aiOn()) return refused("AURA's AI is not switched on yet. Ask your admin to add an AI key.");
@@ -62,7 +63,7 @@ export const ask = action({
     const day = colomboDayStart(now);
     const spent = (await ctx.runQuery(internal.ui.auraLedger.spentToday, { day })) as number;
     if (spent >= AI_DAY_LIMIT_USD) return refused("AURA has used today's AI allowance for the desk. It is back tomorrow.");
-    const clock = new Date(now).toLocaleString("en-GB", { timeZone: "Asia/Colombo", weekday: "short", hour: "numeric", minute: "2-digit" });
+    const clock = new Date(now).toLocaleString("en-US", { timeZone: zoneName(me.timeZone), weekday: "short", hour: "numeric", minute: "2-digit", hour12: true });
     const facts = JSON.stringify({ now: clock, person: report.person, workday: report.workday, positionsToday: report.positions, notDoneYet: report.unticked, lastRecordedActions: report.actions }).slice(0, 12_000);
 
     const userId = me.id as Id<"users">;

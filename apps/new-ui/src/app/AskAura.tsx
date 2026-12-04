@@ -6,7 +6,7 @@
 // "open X" opens that screen, a search goes to the Database page with the words in its
 // box, and anything else goes to AURA's Today chat (Claude Haiku on the person's desk)
 // and is answered here, never longer than the 20 s the backend allows.
-import { SearchSteps, useSteps } from "./SearchSteps";
+import AuraThinking from "./AuraThinking";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -39,7 +39,7 @@ type Report =
     };
 type Who = { id: string; name: string; role: string };
 type AdminReply = { ok: true; say: string; rows: { main: string; meta?: string }[]; person: Who & { positions: { jobId: string; title: string }[] } } | { ok: false; message: string; code?: "no_person" };
-const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Asia/Colombo", hour: "2-digit", minute: "2-digit" });
+const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
 
 export function useAsk(onLeave?: () => void) {
   const client = useDoorClient();
@@ -230,9 +230,8 @@ export function AskReply({ answer, onLeave }: { answer: Asked; onLeave?: () => v
   );
 }
 
-/** What AURA does while it answers, as one line of steps (20 Nov 2026); the last waits. */
-const ASK_STEPS = ["Read your question", "Looking at your desk", "Writing the answer"];
+/** AURA answering a question: just its breathing mark (3 Dec 2026, owner - the step
+ *  lines are for real planning, not a short question). */
 function AskSteps() {
-  const at = useSteps(true, ASK_STEPS.length - 1, 700);
-  return <SearchSteps compact at={at} steps={ASK_STEPS.map((label) => ({ label }))} />;
+  return <AuraThinking />;
 }

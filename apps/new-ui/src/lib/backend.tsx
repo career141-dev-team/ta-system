@@ -217,6 +217,7 @@ export const door = {
   adminAsk: makeFunctionReference<"action">("ui/adminAsk:ask"),
   whoAmI: makeFunctionReference<"query">("ui/me:whoAmI"),
   setPhone: makeFunctionReference<"mutation">("ui/me:setPhone"),
+  setTimeZone: makeFunctionReference<"mutation">("ui/me:setTimeZone"),
   board: makeFunctionReference<"query">("ui/pipeline:board"),
   move: makeFunctionReference<"mutation">("ui/pipeline:move"),
   shortlist: makeFunctionReference<"mutation">("ui/pipeline:shortlist"),
@@ -407,7 +408,7 @@ export type AuraReply =
 
 export type Answer<T> = ({ ok: true } & T) | { ok: false; message: string };
 
-export type Me = Answer<{ id: string; name: string; initials: string; email: string; role: string }>;
+export type Me = Answer<{ id: string; name: string; initials: string; email: string; role: string; timeZone?: string | null }>;
 
 /** The signed-in person; undefined while loading, null in sample mode. */
 export function useSignedIn(): Me | undefined | null {
@@ -441,6 +442,17 @@ function WhoIsLooking() {
     const role = ROLE_OF[me.role] ?? "TA";
     setSignedIn({ role, name: me.name, email: me.email, title: me.role === "admin" ? "Admin" : TITLE_OF[role] });
   }, [me]);
+  // The person's own time zone, from this browser (3 Dec 2026, owner): Colombo, Karachi,
+  // Kolkata... Saved once when it differs, so the plan's times and reminders follow it.
+  const saveZone = useMutation(door.setTimeZone);
+  useEffect(() => {
+    if (!me?.ok) return;
+    let tz = "";
+    try {
+      tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    } catch {}
+    if (tz && tz !== me.timeZone) void saveZone({ timeZone: tz }).catch(() => {});
+  }, [me, saveZone]);
   return null;
 }
 

@@ -445,6 +445,11 @@ export const compose = internalQuery({
       applicationIds: rows.map(r => r.applicationId),
       workLocationId: location?.id ?? null,
       onWorkday: !!entry,
+      // 3 Dec 2026: the send's own rules, so the new UI asks for exactly what live AURA
+      // asks for - a midday first only when the policy says so; no research link when
+      // every candidate is a scoop. Advice only: begin re-checks both.
+      middayRequired: await middayRequired(ctx, late ?? today),
+      scoopsOnly: scoopsOnly(eligible),
     };
   },
 });

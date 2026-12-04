@@ -63,7 +63,8 @@ export function clockMin(at: string): number | null {
   return h * 60 + min;
 }
 /** 870 -> "2:30" (the plan card's own way of writing a time). */
-export const clockText = (min: number) => `${Math.floor(min / 60) % 12 || 12}:${String(min % 60).padStart(2, "0")}`;
+/** 12-hour with AM/PM (3 Dec 2026, owner): 870 -> "2:30 PM", 540 -> "9 AM". */
+export const clockText = (min: number) => `${Math.floor(min / 60) % 12 || 12}${min % 60 ? `:${String(min % 60).padStart(2, "0")}` : ""} ${Math.floor(min / 60) % 24 < 12 ? "AM" : "PM"}`;
 export type Row = { main: string; meta?: string; where?: string };
 export type Reply =
   | { kind: "plan"; headline: string; steps: Step[] }

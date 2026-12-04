@@ -16,7 +16,8 @@ import RailPanels from "./RailPanels";
 import { checksFor, KNOWN, progress, type Check, type CheckKey } from "./checks";
 import PillMenu, { type MenuOption } from "../openings/[id]/PillMenu";
 import { aboutTheDay, planDay, type DayPosition, type Plan } from "./plan";
-import PlanApproval, { TodaysPlan, useDayPlan } from "./PlanApproval";
+import AuraThinking from "../AuraThinking";
+import PlanApproval, { hm as hmPlan, TodaysPlan, useDayPlan } from "./PlanApproval";
 import { answer, DESK, rank, startLine, type Answer, type Desk, type Tone } from "./desk";
 import { saveRow, TAS, useRows, type Row } from "../strategy/data";
 import { petSay } from "@/lib/pet";
@@ -131,7 +132,7 @@ const minute = (cb: () => void) => {
 };
 
 /** A question, not a change to the plan: it goes to AURA's chat even after the plan is approved. */
-const QUESTION = /\?\s*$|^(what|which|who|how|why|when|where|show|list|tell me|do i|did i|is|are|can you explain)|strateg/i;
+const QUESTION = /\?\s*$|^(what|which|who|how|why|when|where|show|list|tell me|do i|did i|is|are|can you explain)b|bstrateg/i;
 
 /** An earlier plan as the model wrote it: 24-hour start, length, the step. */
 function planJson(p: Plan): string {
@@ -268,7 +269,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const accept = useDoorMutation(door.acceptStrategies);
   // What the person said, and AURA's answer: a plan, "not yet" for anything that
   // is not about the day, or nothing while it is still thinking.
-  const [chat, setChat] = useState<{ id: number; text: string; reply?: Plan | Answer | "na" }[]>([]);
+  const [chat, setChat] = useState<{ id: number; text: string; reply?: Plan | Answer | "na"; /** Real planning: the step lines show; else the small mark (3 Dec 2026). */ plan?: boolean }[]>([]);
   const [hint, setHint] = useState("");
   const said = useRef("");
   const box = useRef<HTMLInputElement>(null);
@@ -413,7 +414,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
         { role: "user" as const, text: m.text },
         ...(m.reply && m.reply !== "na" ? [{ role: "assistant" as const, text: "steps" in m.reply ? planJson(m.reply) : m.reply.say }] : []),
       ]);
-      setChat((c) => [...c, { id, text: t }]);
+      setChat((c) => [...c, { id, text: t, plan: !QUESTION.test(t) && (aboutTheDay(t) || /\bplan\b/i.test(t)) }]);
       setDraft("");
       setHint("");
       // With what is still open on each, so AURA plans around today's checks (30 Nov 2026).
@@ -443,7 +444,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
     const told = answer(t, ranked.filter((r) => picked[r.d.id]), ranked, rows, me);
     const planning = !told && (aboutTheDay(t) || !chat.some((m) => m.reply && m.reply !== "na" && "steps" in m.reply) || hint !== "");
     if (planning) said.current = `${said.current} ${t}`;
-    setChat((c) => [...c, { id, text: t }]);
+    setChat((c) => [...c, { id, text: t, plan: planning && !told }]);
     setDraft("");
     setHint("");
     // ponytail: a stand-in wait (long enough for a plan to show its steps); with the
@@ -480,15 +481,16 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
     { scope: root },
   );
 
-  const startedLabel = startedAt ? new Date(startedAt).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" }) : "";
+  const startedLabel = startedAt ? new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "";
   // The clock stops at the first 100% EOD.
   const mins = now && startedAt ? Math.max(0, (dayEnd ? Math.floor(dayEnd / 60_000) : now) - Math.floor(startedAt / 60_000)) : 0;
-  const endLabel = dayEnd ? new Date(dayEnd).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" }) : "";
+  const endLabel = dayEnd ? new Date(dayEnd).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "";
   const worked = `${Math.floor(mins / 60)}h ${mins % 60}m`;
-  // The EOD time the approved plan holds (its EOD task); before a plan, the desk's 6:00.
+  // The EOD time the approved plan holds (its EOD task). No fixed close (3 Dec 2026, owner):
+  // before a plan, the EOD goes whenever the TA finishes.
   const dayPlan = useDayPlan().plan;
   const eodTask = dayPlan?.state === "approved" ? dayPlan.tasks.find((t) => t.kind === "eod_email") : undefined;
-  const eodAt = eodTask ? `${Math.floor(eodTask.startMin / 60) % 12 || 12}:${String(eodTask.startMin % 60).padStart(2, "0")}` : "6:00";
+  const eodAt = eodTask ? hmPlan(eodTask.startMin) : null;
 
   return (
     <div ref={root} className="flex min-h-0 flex-1 max-md:flex-col">
@@ -612,7 +614,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
           </div>
         ) : (
           <div className="mt-auto rounded-[max(1.125rem,12px)] bg-warn-soft px-[max(1rem,12px)] py-[max(0.75rem,9px)] max-md:mt-0">
-            <p className="text-[13.5px] font-medium leading-[1.5] text-warn">EOD due at {eodAt}{eodTask ? " · in your plan" : ""}</p>
+            <p className="text-[13.5px] font-medium leading-[1.5] text-warn">{eodAt ? `EOD due at ${eodAt} · in your plan` : "EOD due when you finish"}</p>
             <p className="text-[12px] font-medium leading-[1.333] tracking-[0.025em] text-ink-2">The day ends with your first 100% EOD</p>
           </div>
         )}
@@ -697,7 +699,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
               <Fragment key={m.id}>
                 <p className="max-w-[80%] self-end rounded-lg rounded-br-xs bg-surface-2 px-[max(1.25rem,14px)] py-[max(0.875rem,9px)] text-[15.5px] text-ink">{m.text}</p>
                 {!m.reply ? (
-                  <Thinking />
+                  m.plan ? <Thinking /> : <AuraThinking />
                 ) : m.reply === "na" ? (
                   <Say>I&rsquo;m not connected yet &mdash; this screen is a preview, so I can&rsquo;t answer that today.</Say>
                 ) : "steps" in m.reply ? (
