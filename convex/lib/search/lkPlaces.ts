@@ -13,8 +13,16 @@ import { countryOf, resolvePlace as resolveWorld } from "./lists/places";
 export { km } from "./lkPlacesCore";
 export type { LkPlace, Resolved };
 
+// Hand fixes to the GeoNames rows (4 Dec 2026): its only Kiribathgoda sits in
+// Colombo District, south of the city, so the well-known town on the Kandy road
+// (Kelaniya, Gampaha District) read as Colombo and a "Gampaha" search missed it.
+const FIXES: [string, string][] = [
+  ["Kiribathgoda||6.7998|79.8843|4|0", "Kiribathgoda||6.9781|79.9283|6|1"],
+];
+const rows = () => FIXES.reduce((r, [from, to]) => r.replace(from, to), LK_PLACE_ROWS);
+
 let index: PlaceIndex | null = null;
-const places = () => (index ??= placeIndex({ districts: LK_DISTRICTS, provinces: LK_DISTRICT_PROVINCE, rows: LK_PLACE_ROWS }));
+const places = () => (index ??= placeIndex({ districts: LK_DISTRICTS, provinces: LK_DISTRICT_PROVINCE, rows: rows() }));
 
 export const allPlaces = () => places().all;
 export const searchPlaces = (typed: string, limit?: number) => places().searchPlaces(typed, limit);

@@ -5,7 +5,7 @@
  * inside Eastern, "female with an email" is two plain conditions, and a count
  * per district is one query. Nothing may be written through it.
  */
-import { buildTable, runQuery, describeTable, placeColumns } from "../services/chip-search/table";
+import { buildTable, runQuery, describeTable, placeColumns, placeFromText } from "../services/chip-search/table";
 import { resolvePlace } from "../convex/lib/search/lists/places";
 
 let pass = 0, fail = 0;
@@ -97,6 +97,16 @@ console.log("1 Dec 2026: places from the record, the unreachable left out, a CV 
   ok("a card with no town takes it from the record's Location line, spelling and all", q("select district, province from people where id='ras'") === '[["Colombo","Western"]]', q("select town, district, province from people where id='ras'"));
   ok("no name, no email, no phone: not in the table", q("select count(*) from people where id='gone'") === "[[0]]");
   ok("the present job is the title, the headline's role not trusted", q("select title, role from people where id='amee'") === '[["Machine Operator",null]]', q("select title, role from people where id='amee'"));
+}
+
+// 4 Dec 2026, owner: a "Gampaha" search missed people whose CV names only a small town.
+{
+  const at = (t: string) => { const p = placeFromText(t); return p ? `${p.name}|${p.district}` : "none"; };
+  ok("the CV's Address line gives the town and its district", at("Current role: Accountant\nName Nimal Address: No 12, Mabole, Wattala Mobile [number]") === "Mabole|Gampaha", at("Address: No 12, Mabole, Wattala"));
+  ok("Kiribathgoda is in Gampaha, not Colombo", at("Address - 45/2 Temple Road, Kiribathgoda. E-mail [email]") === "Kiribathgoda|Gampaha", at("Address - Kiribathgoda"));
+  ok("an employer's address is skipped, the home one read", at("Office address: 10 Galle Road, Colombo 03. Permanent address: 7, Church Road, Ragama") === "Ragama|Gampaha", at("Office address: Colombo 03. Permanent address: Ragama"));
+  ok("a town named in a job line is not the home", at("Worked at the Kandy branch for 3 years") === "none");
+  ok("the Location line still comes first", at("Location: Kadawatha\nAddress: 1, Jaffna Road, Jaffna") === "Kadawatha|Gampaha");
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

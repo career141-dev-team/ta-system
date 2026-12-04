@@ -74,6 +74,35 @@ const flag = (v: unknown) => (v === true ? 1 : v === false ? 0 : null);
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
+// Where an "Address" line in the CV's own text stops: the next contact or personal detail.
+const ADDRESS_END = /\b(?:tel|telephone|phone|mobile|mob|contact|e-?mail|nic|n\.i\.c|date of birth|d\.o\.b|dob|nationality|gender|sex|marital|religion|linkedin|\[email\]|\[number\])\b/i;
+
+/**
+ * A Sri Lankan town or district for a card that has none (4 Dec 2026, owner: a
+ * "Gampaha" search missed people whose CV says only "Mabole" or "Kiribathgoda").
+ * First the record's Location line, then the "Address:" line in the CV's own text,
+ * each read against every place in Sri Lanka, which carries its district. Only a
+ * line labelled as an address is read - a town named in a job or a school is not
+ * where the person lives. Code only, no AI.
+ */
+export function placeFromText(t: string) {
+  const loc = /^Location: (.+)$/m.exec(t)?.[1];
+  const tries = [loc];
+  for (const m of t.matchAll(/\b(?:permanent |postal |home |residential |private |current )?address\s*[:\-–]\s*(?=(.{3,160}))/gi)) {
+    // An employer's address is not where the person lives.
+    if (/\b(?:company|office|business|work|employer|official)\s*$/i.test(t.slice(Math.max(0, m.index - 14), m.index))) continue;
+    const at = m[1].search(ADDRESS_END);
+    tries.push(at > 0 ? m[1].slice(0, at) : m[1]);
+    if (tries.length > 4) break;
+  }
+  for (const s of tries) {
+    if (!s) continue;
+    const p = placeOfText(s);
+    if (p.precision === "town" || p.precision === "district") return p;
+  }
+  return null;
+}
+
 /** Town, district, province, country as words, from the card's place id. Other countries' regions go in province. */
 export function placeColumns(placeId: string | null | undefined, countryCode?: string | null) {
   const out = { town: null as string | null, district: null as string | null, province: null as string | null, country: null as string | null, country_code: countryCode ?? null };
@@ -168,11 +197,8 @@ export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iter
     for (const r of extra) {
       const row = r?.id ? (known.get(r.id) as { town: string | null } | undefined) : undefined;
       if (!row) continue;
-      const loc = !row.town && r.t ? /^Location: (.+)$/m.exec(r.t)?.[1] : undefined;
-      if (loc) {
-        const p = placeOfText(loc);
-        if (p.precision === "town" || p.precision === "district") placed.run(p.precision === "town" ? p.name ?? null : null, p.district ?? null, p.province?.replace(/ Province$/, "") ?? null, r.id);
-      }
+      const p = !row.town && r.t ? placeFromText(r.t) : null;
+      if (p) placed.run(p.precision === "town" ? p.name ?? null : null, p.district ?? null, p.province?.replace(/ Province$/, "") ?? null, r.id);
       if (r.n) name.run(String(r.n), r.id);
       if (typeof r.e === "boolean") contact.run(r.e ? 1 : 0, r.p === true ? 1 : 0, r.id);
       if (r.g === "f" || r.g === "m") byName.run(r.g === "f" ? "female" : "male", r.id);
