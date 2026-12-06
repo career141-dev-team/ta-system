@@ -132,7 +132,7 @@ const minute = (cb: () => void) => {
 };
 
 /** A question, not a change to the plan: it goes to AURA's chat even after the plan is approved. */
-const QUESTION = /\?\s*$|^(what|which|who|how|why|when|where|show|list|tell me|do i|did i|is|are|can you explain)b|bstrateg/i;
+const QUESTION = /\?\s*$|^(what|which|who|how|why|when|where|show|list|tell me|do i|did i|is|are|can you explain)\b|\bstrateg/i;
 
 /** An earlier plan as the model wrote it: 24-hour start, length, the step. */
 function planJson(p: Plan): string {
