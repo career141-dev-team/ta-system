@@ -21,7 +21,8 @@ import TickBar from "./TickBar";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import { useJdApproved, getJd } from "./jdState";
-import { DISTRICTS, GENDERS, NOTICES, TOWNS, distinct, districtOf, educationChoices, educationText, factsMatch, inBand, placeMatches, useAllPlaces } from "./filters";
+import { DISTRICTS, GENDERS, NOTICES, TOWNS, countryChoices, countryIn, distinct, districtOf, educationChoices, educationText, factsMatch, inBand, localOf, placeMatches, useAllPlaces } from "./filters";
+import { HOME } from "../createRules";
 import { usePlaces } from "@/lib/places";
 import type { PlaceIndex } from "@/lib/lkPlacesCore";
 
@@ -49,7 +50,7 @@ const LISTS = [
 ] as const;
 type ListKey = (typeof LISTS)[number][0];
 export type Filters = {
-  fit: "any" | "strong";
+  fit: FitValue;
   /** A NOTICES band ("0-30" = a month at most); "" = any; not on file passes. */
   notice: string;
   gender: string;
@@ -64,6 +65,17 @@ export type Filters = {
   pending: Record<string, string[]>;
 };
 type SortKey = "new" | "fit" | "years" | "notice";
+/** The fit bands, as the old results show them (fitOf in database/aura). */
+const FITS = [
+  { value: "any", label: "Any fit" },
+  { value: "strong", label: "Strong fit (75+)" },
+  { value: "worth", label: "Worth a look (60 – 74)" },
+  { value: "loose", label: "Loose fit (under 60)" },
+  { value: "unscored", label: "Not scored yet" },
+] as const;
+type FitValue = (typeof FITS)[number]["value"];
+const fitBand = (score: number): Exclude<FitValue, "any"> => score >= 75 ? "strong" : score >= 60 ? "worth" : score > 0 ? "loose" : "unscored";
+const fitLabel = (v: FitValue) => FITS.find((x) => x.value === v)?.label ?? v;
 const SORTS: { value: SortKey; label: string }[] = [
   { value: "new", label: "Newest first" },
   { value: "fit", label: "Best fit first" },
@@ -107,16 +119,19 @@ export const countOf = (d: Filters) =>
   (d.minYears !== null || d.maxYears !== null ? 1 : 0) + LISTS.filter(([k]) => d.lists[k].length).length + (d.pending.level?.length ? 1 : 0);
 
 /** The values one person has for a pick-by-tag filter: the tags offered come from these, so they always follow the results.
- *  Industries, school (the most recent) and nationality come from the candidate's record (ui/opening:matches). */
+ *  Industries, school (the most recent), nationality and the country on file come from the candidate's record (ui/opening:matches);
+ *  a country read from their location is the last fallback, so this list is never empty when the list has people. */
 const valuesOf = (k: ListKey, p: Person): string[] =>
   k === "company" ? [p.company]
   : k === "past" ? (p.career ?? []).map((c) => c.company).filter((c) => c !== p.company)
   : k === "schools" ? (p.school ? [p.school] : [])
   : k === "industries" ? (p.industries ?? [])
-  : k === "nationality" ? (p.nationality ? [p.nationality] : [])
+  : k === "nationality" ? distinct([p.nationality, p.country, countryIn(p.city)])
   : [];
 
-export const keep = (f: Filters) => (p: Person) => {
+/** Local / Expat is against the opening's country (Sri Lanka by default), as on the opening form.
+ *  Someone with no country on file stays in either choice, never silently dropped. */
+export const keep = (f: Filters, home: string = HOME) => (p: Person) => {
   // Each list reads its own field (valuesOf); job titles and skills are typed and matched in the text.
   const text: Record<ListKey, string> = {
     company: p.company.toLowerCase(),
@@ -125,17 +140,20 @@ export const keep = (f: Filters) => (p: Person) => {
     schools: valuesOf("schools", p).join(" ").toLowerCase(),
     industries: valuesOf("industries", p).join(" ").toLowerCase(),
     titles: p.title.toLowerCase(),
-    nationality: valuesOf("nationality", p).join(" ").toLowerCase(),
+    nationality: "",
   };
+  const local = localOf(p, home);
+  const nationalityOk = !f.lists.nationality.length || local === null || f.lists.nationality.some((w) => (w === "Local" ? local : w === "Expat" ? !local : true));
   return (
-    (f.fit === "any" || p.score >= 75) &&
+    (f.fit === "any" || fitBand(p.score) === f.fit) &&
     inBand(p.noticeDays ?? p.notice * 30, f.notice) &&
     factsMatch(p, { gender: f.gender, education: f.education }) &&
-    (!f.where.length || f.where.some((w) => placeMatches(p.city, w))) &&
+    (!f.where.length || f.where.some((w) => placeMatches(p.city, w, p.country))) &&
     (f.minYears === null || p.years >= f.minYears) &&
     (f.maxYears === null || p.years <= f.maxYears) &&
     (!f.pending.level?.length || f.pending.level.includes(levelOf(p.title))) &&
-    LISTS.every(([k]) => !f.lists[k].length || f.lists[k].some((w) => text[k].includes(w.toLowerCase())))
+    nationalityOk &&
+    LISTS.every(([k]) => k === "nationality" || !f.lists[k].length || f.lists[k].some((w) => text[k].includes(w.toLowerCase())))
   );
 };
 
@@ -160,7 +178,7 @@ export function chipsOf(f: Filters, setF: (u: (x: Filters) => Filters) => void):
         ? `${f.minYears}+ years`
         : `Up to ${f.maxYears} years`;
   return [
-    f.fit === "strong" && { label: "Fit: strong", clear: () => setF((x) => ({ ...x, fit: "any" })) },
+    f.fit !== "any" && { label: `Fit: ${fitLabel(f.fit)}`, clear: () => setF((x) => ({ ...x, fit: "any" })) },
     !!f.notice && { label: `Notice: ${noticeLabel(f.notice)}`, clear: () => setF((x) => ({ ...x, notice: "" })) },
     !!f.gender && { label: f.gender, clear: () => setF((x) => ({ ...x, gender: "" })) },
     !!f.education && { label: `Education: ${f.education}`, clear: () => setF((x) => ({ ...x, education: "" })) },
@@ -226,7 +244,10 @@ export function usePanelFilters(scope: string) {
 function readFilters(text: string): Filters {
   try {
     const saved = (text ? JSON.parse(text) : {}) as Partial<Filters>;
-    return { ...NEWEST, ...saved, lists: { ...NEWEST.lists, ...saved.lists } };
+    const lists = { ...NEWEST.lists, ...saved.lists };
+    // A nationality saved before this became Local / Expat read as "Any nationality".
+    lists.nationality = lists.nationality.filter((w) => w === "Local" || w === "Expat").slice(0, 1);
+    return { ...NEWEST, ...saved, lists };
   } catch {
     return NEWEST;
   }
@@ -295,7 +316,7 @@ export function CareerColumns({ career, fit, note }: { career: NonNullable<Perso
 type DoorMatches = Answer<{
   /** The last run: "running", "done" or "error" (null before the first). */
   status: string | null;
-  results: { cvId: string; overallScore: number; reason?: string; deskFlag?: string; name: string; title: string | null; company: string | null; location: string | null; distanceKm?: number | null; nearPlace?: string | null; years: number | null; noticeDays: number | null; gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
+  results: { cvId: string; overallScore: number; reason?: string; deskFlag?: string; name: string; title: string | null; company: string | null; location: string | null; distanceKm?: number | null; nearPlace?: string | null; years: number | null; noticeDays: number | null; gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
 
 /** "2020 – Now", "2016 – 2020", or one year. The CV's own dates are free text, so only the year is read. */
@@ -354,7 +375,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
           years: m.years ?? 0, // Not on file stays not on file (NaN), never "Immediate" (26 Nov).
           notice: m.noticeDays == null ? Number.NaN : Math.round(m.noticeDays / 30), noticeDays: m.noticeDays ?? Number.NaN,
           gender: m.gender ?? undefined, education: educationText(m) || undefined,
-          quals: [m.qualification, ...(m.certifications ?? [])].filter((v): v is string => !!v), industries: m.industries, school: m.school ?? undefined, nationality: m.nationality ?? undefined, tags: [], score: Math.round(m.overallScore),
+          quals: [m.qualification, ...(m.certifications ?? [])].filter((v): v is string => !!v), industries: m.industries, school: m.school ?? undefined, nationality: m.nationality ?? undefined, country: m.country ?? undefined, tags: [], score: Math.round(m.overallScore),
           away: m.distanceKm != null && m.nearPlace ? `${m.distanceKm} km from ${m.nearPlace}` : undefined,
           // The match's own reason and the desk's warning (chip search, 2 Dec 2026).
           why: m.reason?.trim() || undefined,
@@ -1018,7 +1039,10 @@ export function FiltersPanel(props: {
   /** Every change is applied to the list at once (no waiting for the Show button). */
   onLive: (d: Filters) => void;
   places: PlaceIndex | null;
+  /** The job's country: "Local" and "Expat" mean for this job. */
+  homeCountry?: string;
 }) {
+  const home = props.homeCountry ?? HOME;
   const base = props.base ?? ANY;
   const panelRef = useRef<HTMLDivElement>(null);
   const askRef = useRef<HTMLInputElement>(null);
@@ -1035,10 +1059,12 @@ export function FiltersPanel(props: {
     setSeenApplied(applied);
     if (JSON.stringify(d) !== JSON.stringify(applied)) setD(applied);
   }
-  const n = props.rows.filter(keep(d)).length;
+  const n = props.rows.filter(keep(d, home)).length;
   // From the people listed (live: the real matches), not the sample pool.
   // Location: one search box (LocationSearch); the summary names the district of an area.
   const educations = educationChoices(props.rows.map((p) => ({ qualification: p.quals?.[0], certifications: p.quals?.slice(1) }))).slice(1);
+  // The countries the listed people have on file: the Nationality tags and the Location box read these.
+  const countries = distinct(props.rows.map((p) => p.country));
   const clean = JSON.stringify(d) === JSON.stringify(base);
   const sorts = SORTS.filter((s) => s.value !== "new" || base.sort === "new");
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -1063,11 +1089,19 @@ export function FiltersPanel(props: {
     const label = LISTS.find(([key]) => key === k)![1];
     const v = d.lists[k];
     // Job titles and skills are typed; the rest are picked from what the results hold.
-    const body = k === "titles" || k === "skills" ? (
+    // Nationality borrows the opening form's three choices, judged against this job's country.
+    const values = [...props.rows.flatMap((p) => valuesOf(k, p)), ...v];
+    const body = k === "nationality" ? (
+      <Pick
+        options={[{ value: "", label: "Any nationality" }, { value: "Local", label: "Local" }, { value: "Expat", label: "Expat" }]}
+        value={v[0] ?? ""}
+        onChange={(x) => listSet(k)(x ? [x] : [])}
+      />
+    ) : k === "titles" || k === "skills" ? (
       <Words label={label} values={v} onChange={listSet(k)} hideLabel />
     ) : (
       <Pick
-        options={distinct([...props.rows.flatMap((p) => valuesOf(k, p)), ...v]).map((x) => ({ value: x, label: x }))}
+        options={distinct(values).map((x) => ({ value: x, label: x }))}
         value=""
         many={v}
         onChange={(x) => listSet(k)(v.includes(x) ? v.filter((y) => y !== x) : [...v, x])}
@@ -1193,7 +1227,7 @@ export function FiltersPanel(props: {
               "city",
               "Location",
               d.where.map((w) => { const x = districtOf(w); return x && x !== w ? `${w}, ${x}` : w; }).join(" · "),
-              <LocationSearch values={d.where} onChange={(v) => set("where", v)} cities={props.rows.map((p) => p.city)} places={props.places} />,
+              <LocationSearch values={d.where} onChange={(v) => set("where", v)} cities={props.rows.map((p) => p.city)} countries={countries} places={props.places} />,
             )}
             {words("nationality")}
             {pend(2)}
@@ -1205,7 +1239,7 @@ export function FiltersPanel(props: {
             )}
             <FGroup>This list</FGroup>
             {pend(3)}
-            {row("fit", "Fit", d.fit === "strong" ? "Strong only" : "", <Pick options={[{ value: "strong", label: "Strong fit (75+)" }]} value={d.fit === "strong" ? "strong" : ""} onChange={(v) => set("fit", v ? "strong" : "any")} />)}
+            {row("fit", "Fit", d.fit === "any" ? "" : fitLabel(d.fit), <Pick options={FITS.map((x) => ({ value: x.value, label: x.label }))} value={d.fit} onChange={(v) => set("fit", (v || "any") as FitValue)} />)}
             {row(
               "sort",
               "Sort by",
@@ -1230,26 +1264,31 @@ export function FiltersPanel(props: {
   );
 }
 
-/** One box for place: type "pet" or "col", press a suggestion. A district means everyone in it, an area only that area. */
-function LocationSearch(props: { values: string[]; onChange: (v: string[]) => void; cities: string[]; places: PlaceIndex | null }) {
+/** One box for place: type "pet", "col" or "India", press a suggestion. A district means everyone in it,
+ *  an area only that area; a country matches everyone whose record says that country (or names it in their location). */
+function LocationSearch(props: { values: string[]; onChange: (v: string[]) => void; cities: string[]; countries: string[]; places: PlaceIndex | null }) {
   const [q, setQ] = useState("");
   const low = (x: string) => x.toLowerCase();
   const t = low(q.trim());
   const districts = DISTRICTS.map((x) => ({ value: x, hint: "District" }));
+  // Countries on the result records, so a TA can pick one from this same box without typing.
+  const onFile = props.countries.map((x) => ({ value: x, hint: "Country" }));
   const abroad = [...new Set(props.cities.filter((c) => c && !DISTRICTS.some((x) => placeMatches(c, x))))].map((x) => ({ value: x, hint: "" }));
   let list: { value: string; hint: string }[];
   if (!t) {
-    // Nothing typed: the districts the listed people are in.
-    list = districts.filter((o) => props.cities.some((c) => placeMatches(c, o.value)));
+    // Nothing typed: the districts and countries the listed people are in.
+    list = [...districts.filter((o) => props.cities.some((c) => placeMatches(c, o.value))), ...onFile];
   } else {
-    // Districts first, then every place of Sri Lanka (the New opening list: towns, areas, villages), then places abroad.
+    // Districts first, then countries (a country is a valid pick here), then every place of Sri Lanka
+    // (the New opening list: towns, areas, villages), then places abroad.
     const near = props.places
       ? props.places.searchPlaces(q, 12).map((p) => ({ value: p.name, hint: p.district + " district" }))
       : Object.entries(TOWNS).flatMap(([dist, ts]) => ts.filter((x) => x !== dist).map((x) => ({ value: x, hint: dist + " district" })));
+    const countries = countryChoices(q).map((x) => ({ value: x, hint: "Country" }));
     const seen = new Set<string>();
-    list = [...districts.filter((o) => low(o.value).startsWith(t)), ...near, ...abroad.filter((o) => low(o.value).includes(t))].filter((o) => {
+    list = [...districts.filter((o) => low(o.value).startsWith(t)), ...countries, ...onFile, ...near, ...abroad.filter((o) => low(o.value).includes(t))].filter((o) => {
       const k = low(o.value);
-      return !seen.has(k) && seen.add(k) && (props.places || low(o.value).includes(t));
+      return !seen.has(k) && seen.add(k) && (o.hint === "Country" || props.places || low(o.value).includes(t));
     });
   }
   const picked = new Set(props.values.map(low));
@@ -1283,7 +1322,7 @@ function LocationSearch(props: { values: string[]; onChange: (v: string[]) => vo
             add(list[0].value);
           }
         }}
-        placeholder="Type a district or area, e.g. Colombo or Pettah"
+        placeholder="Type a district, area or country, e.g. Colombo or India"
         aria-label="Search places"
         className={"h-[max(2.4rem,32px)] w-full px-3.5 text-small text-ink outline-none placeholder:text-ink-3 " + BOX + " " + FOCUS}
       />
