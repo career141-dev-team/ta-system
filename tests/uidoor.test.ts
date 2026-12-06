@@ -256,7 +256,7 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   const ids = new Set(["j1"]);
   eq("aura: daily limit is $5", AI_DAY_LIMIT_USD, 5);
   eq("aura: Haiku 5.5 price (1M in + 1M out = $0.60)", Math.round(costOf(1_000_000, 1_000_000) * 100) / 100, 0.6);
-  eq("aura: a plan keeps its steps", cleanReply({ kind: "plan", headline: "Close SAP by lunch", steps: [{ at: "9:00", what: "Review", where: "j1", tone: "brand" }] }, ids), { kind: "plan", headline: "Close SAP by lunch", steps: [{ at: "9:00", start: 540, minutes: 30, what: "Review", tone: "brand", where: "j1" }] });
+  eq("aura: a plan keeps its steps", cleanReply({ kind: "plan", headline: "Close SAP by lunch", steps: [{ at: "9:00", what: "Review", where: "j1", tone: "brand" }] }, ids), { kind: "plan", headline: "Close SAP by lunch", steps: [{ at: "9 AM", start: 540, minutes: 30, what: "Review", tone: "brand", where: "j1" }] });
   // Plan my day (D11 item 2, 20 Nov): every step carries a start and a length the saved
   // plan uses - before, a live plan was saved with every task at midnight.
   const { clockMin } = await import("../convex/ui/auraRules");
@@ -267,7 +267,7 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
     { at: "soon", what: "Has no time", tone: "none" },
     { at: "10:00", minutes: 20, what: "Chase two candidates", tone: "warn" },
   ] }, ids) as { steps: { at: string; start: number; minutes: number; what: string }[] };
-  eq("plan: steps in time order, a step without a time dropped", dayPlan.steps.map((s) => [s.at, s.start]), [["9:00", 540], ["10:00", 600], ["2:30", 870]]);
+  eq("plan: steps in time order, a step without a time dropped", dayPlan.steps.map((s) => [s.at, s.start]), [["9 AM", 540], ["10 AM", 600], ["2:30 PM", 870]]);
   eq("plan: a length never runs into the next step; the last keeps its own", dayPlan.steps.map((s) => s.minutes), [60, 20, 60]);
   eq("aura: an unknown position id is dropped, not trusted", (cleanReply({ kind: "answer", say: "x", rows: [{ main: "a", where: "evil" }] }, ids) as { rows: { where?: string }[] }).rows[0].where, undefined);
   eq("aura: a bad tone becomes none", (cleanReply({ kind: "plan", headline: "h", steps: [{ at: "9", what: "w", tone: "<b>" }] }, ids) as { steps: { tone: string }[] }).steps[0].tone, "none");
@@ -303,7 +303,8 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   const check = (status: "complete" | "incomplete", key: string, exception?: { reason: string; at: number; by: string }) => ({ key, status, exception }) as never;
   eq("lead: done = complete or excused", tally({ checks: [check("complete", "jd"), check("incomplete", "research", { reason: "x", at: 1, by: "u" }), check("incomplete", "daily_email")] }, "100%"), { done: 2, of: 3 });
   eq("lead: no checklist yet = nothing counted", tally(null, "100%"), { done: 0, of: 0 });
-  eq("lead: Colombo clock", clock(Date.UTC(2026, 10, 19, 3, 35)), "9:05");
+  eq("lead: Colombo clock, 12-hour", clock(Date.UTC(2026, 10, 19, 3, 35)), "9:05 AM");
+  eq("lead: the reader's own zone", clock(Date.UTC(2026, 10, 19, 3, 35), "Asia/Karachi"), "8:35 AM");
   eq("lead: pipeline excludes new and closed", IN_PIPELINE.has("new_cvs") || IN_PIPELINE.has("placed"), false);
   const leadSrc = read("convex/ui/lead.ts");
   eq("lead: signed in and desk-wide only", leadSrc.includes("uiUser(ctx)") && leadSrc.includes("isDeskWideUser(user)"), true);
@@ -313,7 +314,7 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   // The Director's and Ops's desks (19 Nov).
   const { chaseOf, interviewWhen, STAGE_WORDS } = await import("../convex/ui/leadRules");
   const at = Date.UTC(2026, 10, 17, 5, 0); // Tue 17 Nov, 10:30 Colombo
-  eq("homes: interview time in Colombo", interviewWhen(at), "Tue 17 Nov, 10:30");
+  eq("homes: interview time in Colombo", interviewWhen(at), "Tue 17 Nov, 10:30 AM");
   eq("homes: Director Review in the old words", STAGE_WORDS.director_review, "Director Review");
   const chase = chaseOf(
     [
@@ -350,7 +351,34 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   eq("plan: a closed plan does not change", taskMoveRefusal("planned", "done", "closed"), "Today's plan is closed.");
   eq("plan: a carried task stays carried", taskMoveRefusal("carried", "done", "approved"), "That task cannot change like that.");
   eq("plan: skipped tasks are not counted", planTally([{ state: "done" }, { state: "planned" }, { state: "skipped" }]), { done: 1, of: 2, open: 1 });
-  eq("plan: clock", hm(545), "9:05");
+  eq("plan: clock, 12-hour (3 Dec 2026)", [hm(545), hm(900), hm(0), hm(720), hm(1350)], ["9:05 AM", "3 PM", "12 AM", "12 PM", "10:30 PM"]);
+  // Time zones (3 Dec 2026): the plan's minutes are the TA's own; unset = Colombo.
+  const { dayStartOf: zoneStart, dateIn, minuteIn, validZone, eveningDue, nextEvening, eveningText, closeWish, closeCheck } = await import("../convex/ui/planRules");
+  eq("zone: Colombo midnight", zoneStart("2026-12-03"), Date.parse("2026-12-03T00:00:00+05:30"));
+  eq("zone: Karachi midnight", zoneStart("2026-12-03", "Asia/Karachi"), Date.parse("2026-12-03T00:00:00+05:00"));
+  eq("zone: Kolkata = Colombo time", zoneStart("2026-12-03", "Asia/Kolkata"), Date.parse("2026-12-03T00:00:00+05:30"));
+  eq("zone: an unknown zone reads as Colombo", zoneStart("2026-12-03", "Mars/Base"), Date.parse("2026-12-03T00:00:00+05:30"));
+  eq("zone: the date where the TA is", [dateIn(Date.parse("2026-12-03T19:10:00Z"), "Asia/Colombo"), dateIn(Date.parse("2026-12-03T19:10:00Z"), "Asia/Karachi")], ["2026-12-04", "2026-12-04"]);
+  eq("zone: minutes after the TA's midnight", minuteIn(Date.parse("2026-12-03T13:00:00Z"), "Asia/Karachi"), 18 * 60);
+  eq("zone: names checked", [validZone("Asia/Karachi"), validZone("nope/x"), validZone("")], [true, false, false]);
+  // Evening checks at 6, 8 and 9 PM the TA's time, each once, only fresh ones said.
+  const k0 = zoneStart("2026-12-03", "Asia/Karachi");
+  const H = 3_600_000;
+  eq("evening: nothing before 6 PM", eveningDue(k0, k0 + 17 * H, []), { say: null, mark: [] });
+  eq("evening: 6 PM said", eveningDue(k0, k0 + 18 * H + 60_000, []), { say: 18, mark: ["18"] });
+  eq("evening: approved at 8:05 PM - 6 PM marked, 8 PM said", eveningDue(k0, k0 + 20 * H + 5 * 60_000, []), { say: 20, mark: ["18", "20"] });
+  eq("evening: never twice", eveningDue(k0, k0 + 18 * H + 60_000, ["18"]), { say: null, mark: [] });
+  eq("evening: next wake is 8 PM after 6 PM handled", nextEvening(k0, k0 + 19 * H, ["18"]), k0 + 20 * H);
+  eq("evening: none left after 9 PM", nextEvening(k0, k0 + 22 * H, ["18", "20", "21"]), null);
+  eq("evening: quiet when all is done", eveningText(18, [], []), null);
+  eq("evening: names what is open", eveningText(20, ["Chase Nimali"], ["SAP Lead"]), "It's 8 PM. 1 planned task is still open (Chase Nimali), and the EOD for SAP Lead is not sent yet. Tick what is done, move what is left, or send the EOD when you finish.");
+  // Closing through the chat: a check first, never a block.
+  eq("close: words", ["close my day", "I'm done for today", "close anyway", "finish my day at 9pm", "close the SAP role"].map(closeWish), ["close", "close", "anyway", null, null]);
+  eq("close: nothing open closes at once", closeCheck([]), null);
+  eq("close: open tasks are named, with a way to close anyway", closeCheck([{ title: "EOD", kind: "eod_email" }])?.options, ["Close anyway", "Keep working"]);
+  eq("close: live AURA's unfinished checks are named too", /Today's Checks not done: LinkedIn job post \(SAP\)/.test(closeCheck([], ["LinkedIn job post (SAP)"])?.ask ?? ""), true);
+  const mailSrc = read("apps/new-ui/src/app/openings/[id]/DailyEmailView.tsx");
+  eq("eod screen: the link and the midday follow live AURA's rules", mailSrc.includes("built?.scoopsOnly || researchExcused") && mailSrc.includes("built?.middayRequired"), true);
   const planSrc = read("convex/ui/plan.ts");
   eq("plan: approve only after Start workday", planSrc.includes("Start your workday first, then approve the plan."), true);
   eq("plan: tasks are deleted only while the plan is a draft", planSrc.indexOf('plan.state !== "draft"') > 0 && planSrc.indexOf('plan.state !== "draft"') < planSrc.indexOf("ctx.db.delete"), true);
@@ -439,9 +467,9 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   eq("evidence: a green check ticks the task that names it, on that position only", [checkTicks(ct, "J1", new Set(["suggestions"])), checkTicks(ct, "J2", new Set(["suggestions"]))], [["a"], []]);
   const ext = applyChange(day, { op: "extend", key: "t1", minutes: 15 }, 1020, now);
   eq("apply: extending slides the next task", "refused" in ext ? ext : [ext.tasks.find((t) => t.key === "t2")?.startMin, ext.changed], [585, ["t1", "t2"]]);
-  eq("apply: and says so", "refused" in ext ? "" : ext.say, "Review SAP suggestions now ends at 9:45. Chase Finance candidates moves to 9:45.");
+  eq("apply: and says so", "refused" in ext ? "" : ext.say, "Review SAP suggestions now ends at 9:45 AM. Chase Finance candidates moves to 9:45 AM.");
   const pastEnd = applyChange(day, { op: "move", key: "t3", atMin: 1005 }, 1020, now);
-  eq("apply: a clash past the finish is said", "refused" in pastEnd ? pastEnd : pastEnd.clashes, ["Midday email now ends after your finish (17:00)."]);
+  eq("apply: a clash past the finish is said", "refused" in pastEnd ? pastEnd : pastEnd.clashes, ["Midday email now ends after your finish (5 PM)."]);
   eq("apply: a done task cannot be moved", applyChange([{ ...day[0], state: "done" }], { op: "move", key: "t1", atMin: 600 }, 1020, now), { refused: "That task is not open any more." });
   // 3 Dec 2026: the task moved or added keeps the time asked; what it lands on moves after it.
   const moved = applyChange(day, { op: "move", key: "t2", atMin: 545 }, 1020, now);
@@ -449,7 +477,7 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   const added = applyChange(day, { op: "add", title: "Client call", atMin: 555, minutes: 30 }, 1020, now);
   eq("apply: a task added now is not pushed behind the one in hand", "refused" in added ? added : added.tasks.find((t) => t.title === "Client call")?.startMin, 555);
   const shift = applyChange(withEmails, { op: "shift_pending", atMin: 780 }, 1020, now);
-  eq("apply: 'pending to the afternoon' counts each task once and leaves the emails", "refused" in shift ? shift : [shift.say, shift.tasks.find((t) => t.key === "t3")?.startMin], ["1 pending task moves to start from 13:00.", 750]);
+  eq("apply: 'pending to the afternoon' counts each task once and leaves the emails", "refused" in shift ? shift : [shift.say, shift.tasks.find((t) => t.key === "t3")?.startMin], ["1 pending task moves to start from 1 PM.", 750]);
   const fin = applyChange(day, { op: "set_finish", atMin: 1320 }, 1020, now);
   eq("apply: a later finish", "refused" in fin ? fin : fin.finishMin, 1320);
   const talkSrc = read("convex/ui/planTalk.ts");

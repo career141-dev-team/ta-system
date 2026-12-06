@@ -123,7 +123,7 @@ export const ops = query({
     )
       .filter((x): x is NonNullable<typeof x> => !!x)
       .sort((x, y) => x.at - y.at);
-    const interviews = booked.map((i) => ({ who: i.who, title: i.title, when: interviewWhen(i.at), confirmed: i.confirmed }));
+    const interviews = booked.map((i) => ({ who: i.who, title: i.title, when: interviewWhen(i.at, gate.user.timeZone), confirmed: i.confirmed }));
 
     const chase = chaseOf(withClient, booked, now);
     return { ok: true as const, withClient, interviews, chase };

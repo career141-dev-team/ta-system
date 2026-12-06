@@ -3267,7 +3267,7 @@ function RefereeCallCell({
 }
 
 const CHANNEL_WORD = Object.fromEntries(CHANNELS) as Record<string, string>;
-const when = (t: number) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Colombo" });
+const when = (t: number) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 
 /** The row's approaches and lead notes, newest first (the old row's conversation log). */
 function RowHistory({ x, onRemoveLead, onBack }: { x: Row; onRemoveLead: (id: string) => void; onBack: () => void }) {
@@ -3375,7 +3375,7 @@ function HhUploadButton({ disabled, onPick }: { disabled: boolean; onPick: (file
 
 /** Work by person, for a lead (old table's cards): rows added, today's, and today's first to last time. */
 function WorkByPerson({ rows, today }: { rows: Row[]; today: string }) {
-  const time = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Colombo" });
+  const time = (t: number) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
   const by = new Map<string, Row[]>();
   for (const x of rows) by.set(x.addedBy, [...(by.get(x.addedBy) ?? []), x]);
   if (by.size === 0) return null;

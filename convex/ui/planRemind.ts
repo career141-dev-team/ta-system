@@ -14,7 +14,7 @@ import { v } from "convex/values";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { makeFunctionReference } from "convex/server";
-import { dayStartOf, dueNow, historyOf, LEAD_AFTER_MIN, nextWake, NUDGE_AFTER_MS, readyText, summaryOf, type RemTask, type TaskState } from "./planRules";
+import { dayStartOf, dueNow, eveningDue, eveningText, historyOf, LEAD_AFTER_MIN, nextEvening, nextWake, NUDGE_AFTER_MS, readyText, summaryOf, type RemTask, type TaskState } from "./planRules";
 import { checksForWorkType, workdayDate, type WorkdayJobView } from "../../src/lib/workday";
 import { bell as eodBell, outstandingToday } from "../ta/eodReminders";
 import { leadDigestByLead } from "../../src/lib/eodReminders";
@@ -74,9 +74,11 @@ export async function arm(ctx: MutationCtx, planId: Id<"auraDayPlans">): Promise
   const now = Date.now();
   let at: number | null = null;
   if (plan.state === "approved") {
-    at = nextWake((await tasksOf(ctx, plan._id)).map(remTask), dayStartOf(plan.date), now, plan.quietUntil);
+    at = nextWake((await tasksOf(ctx, plan._id)).map(remTask), dayStartOf(plan.date, plan.timeZone), now, plan.quietUntil);
     const lead = leadAt(plan);
     if (lead !== null) at = Math.min(at ?? Infinity, Math.max(lead, now + 1000));
+    const eve = nextEvening(dayStartOf(plan.date, plan.timeZone), now, plan.evening, plan.quietUntil);
+    if (eve !== null) at = Math.min(at ?? Infinity, eve);
   }
   else if (plan.state === "draft") {
     const n = await nudgeAt(ctx, plan);
@@ -92,7 +94,7 @@ export async function arm(ctx: MutationCtx, planId: Id<"auraDayPlans">): Promise
 
 /** Phase 4: when the lead hears about a missing EOD - 30 minutes after this TA's own
  *  planned finish, once (owner, Decision 1). Null once told. */
-const leadAt = (plan: Doc<"auraDayPlans">) => (plan.leadTold ? null : dayStartOf(plan.date) + (plan.finishMin + LEAD_AFTER_MIN) * 60_000);
+const leadAt = (plan: Doc<"auraDayPlans">) => (plan.leadTold ? null : dayStartOf(plan.date, plan.timeZone) + (plan.finishMin + LEAD_AFTER_MIN) * 60_000);
 
 /** The day's checks for the EOD ready check, read from the stored checklist. */
 async function dayChecks(ctx: MutationCtx, plan: Doc<"auraDayPlans">): Promise<{ label: string; done: boolean }[]> {
@@ -141,7 +143,7 @@ export const wake = internalMutation({
     }
 
     const tasks = await tasksOf(ctx, plan._id);
-    const { deliver, mark } = dueNow(tasks.map(remTask), dayStartOf(plan.date), now, plan.quietUntil);
+    const { deliver, mark } = dueNow(tasks.map(remTask), dayStartOf(plan.date, plan.timeZone), now, plan.quietUntil);
     for (const t of tasks) {
       const ms = mark.get(t.key);
       if (ms?.length) await ctx.db.patch(t._id, { reminded: [...(t.reminded ?? []), ...ms.map((m) => `${t.key}:${m}`)] });
@@ -152,6 +154,21 @@ export const wake = internalMutation({
       const text = task.kind === "eod_email" && deliver.moment === "start" ? readyText(await dayChecks(ctx, plan)) : deliver.text;
       await bell(ctx, plan, "AURA", text, task.jobId, task.key);
       await ctx.db.patch(plan._id, { lastReminder: { at: now, text, key: deliver.key, moment: deliver.moment } });
+    }
+    // The evening checks (6, 8, 9 PM the TA's time): one at a time, never with another
+    // reminder in the same minute, quiet when nothing is open, respecting "quiet".
+    const eve = eveningDue(dayStartOf(plan.date, plan.timeZone), now, plan.evening);
+    if (eve.mark.length && !(eve.say !== null && (deliver || (plan.quietUntil && now < plan.quietUntil)))) {
+      if (eve.say !== null) {
+        const open = tasks.filter((t) => t.state === "planned" || t.state === "doing").map((t) => t.title);
+        const eods = (await outstandingToday(ctx, plan.userId)).map((r) => r.title);
+        const text = eveningText(eve.say, open, eods);
+        if (text) {
+          await bell(ctx, plan, "AURA", text);
+          await ctx.db.patch(plan._id, { lastReminder: { at: now, text, moment: "evening" } });
+        }
+      }
+      await ctx.db.patch(plan._id, { evening: [...(plan.evening ?? []), ...eve.mark] });
     }
     // After the planned finish, the lead hears once about any EOD still not sent.
     const lead = leadAt(plan);

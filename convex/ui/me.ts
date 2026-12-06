@@ -25,6 +25,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { mapUser } from "../../src/data/convex/map";
 import { assertJobAccess, isDeskWideUser, WORKS_THE_DESK } from "../ta/guard";
 import { matchableEmail } from "./rules";
+import { validZone } from "./planRules";
 
 export class NotSignedIn extends Error {}
 
@@ -92,6 +93,7 @@ export const whoAmI = query({
       initials: mapped.initials,
       email: mapped.email,
       role: mapped.role,
+      timeZone: user.timeZone ?? null,
     };
   },
 });
@@ -123,5 +125,25 @@ export const setPhone = mutation({
     if (!phone) return { ok: false as const, message: "That does not look like a mobile number (9 to 15 digits)." };
     await ctx.db.patch(user._id, { phone });
     return { ok: true as const, message: "Your mobile is saved. Every snippet shows it now.", phone };
+  },
+});
+
+/**
+ * Your own time zone (3 Dec 2026, owner: TAs in Sri Lanka, Pakistan and India each see
+ * their own clock). The new UI sends the browser's zone once per visit; own record only.
+ */
+export const setTimeZone = mutation({
+  args: { timeZone: v.string() },
+  handler: async (ctx, args) => {
+    let user: Doc<"users">;
+    try {
+      user = await uiUser(ctx);
+    } catch (error) {
+      return { ok: false as const, message: error instanceof NotSignedIn ? error.message : "Could not check who you are." };
+    }
+    const tz = args.timeZone.trim();
+    if (!validZone(tz)) return { ok: false as const, message: "That is not a time zone." };
+    if (user.timeZone !== tz) await ctx.db.patch(user._id, { timeZone: tz });
+    return { ok: true as const, timeZone: tz };
   },
 });

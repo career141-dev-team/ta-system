@@ -611,7 +611,7 @@ export default function LinkedInSearch() {
                     <ProfileCard found={picked} data={profile} />
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5">
-                    <p className="min-w-0 flex-1 truncate text-caption text-ink-3">{typeof profile === "object" ? `Read from the profile link · ${new Date().toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : "Reading the profile from its link…"}</p>
+                    <p className="min-w-0 flex-1 truncate text-caption text-ink-3">{typeof profile === "object" ? `Read from the profile link · ${new Date().toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}` : "Reading the profile from its link…"}</p>
                     <button type="button" onClick={() => notFit(picked)} className="flex h-[2.23rem] shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-[1.14rem] text-[max(0.777rem,10.5px)] font-medium text-ink hover:bg-surface-2">
                       <svg viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
                         <path d="M12 4 4 12M4 4l8 8" />

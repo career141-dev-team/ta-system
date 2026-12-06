@@ -11,11 +11,11 @@ assert.equal(p.headline, "Here’s your day. You’ll close today’s SAP set by
 assert.deepEqual(
   p.steps.map((s) => [s.at, s.what, s.where ?? ""]),
   [
-    ["9:00", "Review 6 headhunting suggestions", "SAP"],
-    ["10:30", "Chase 2 candidates for salary and notice", "SAP"],
-    ["12:00", "Send Nimali to Director Review", "Finance"],
-    ["2:30", "Interview — Dilini Perera", "PGP"],
-    ["5:00", "Check AURA’s EOD drafts and send", ""],
+    ["9 AM", "Review 6 headhunting suggestions", "SAP"],
+    ["10:30 AM", "Chase 2 candidates for salary and notice", "SAP"],
+    ["12 PM", "Send Nimali to Director Review", "Finance"],
+    ["2:30 PM", "Interview — Dilini Perera", "PGP"],
+    ["5 PM", "Check AURA’s EOD drafts and send", ""],
   ],
 );
 assert.equal(p.first, "SAP");
@@ -27,7 +27,7 @@ assert.equal(timeIn("review 6 suggestions"), null);
 assert.equal(timeIn("interview at 2:30 — keep it light. move the interview to 3:00"), 15 * 60);
 assert.equal(timeIn("call at 4"), 16 * 60);
 const moved = planDay([sap, fin], "I have an interview at 2:30 — keep the afternoon light. Move the interview to 3:00");
-assert.equal(moved.steps.find((st) => st.what.startsWith("Interview"))?.at, "3:00");
+assert.equal(moved.steps.find((st) => st.what.startsWith("Interview"))?.at, "3 PM");
 assert.equal(aboutTheDay("What’s late?"), false);
 assert.equal(aboutTheDay("keep the afternoon light"), true);
 assert.equal(planDay([], "plan my day").steps.length, 0);

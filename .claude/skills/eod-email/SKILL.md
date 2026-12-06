@@ -269,6 +269,7 @@ Pre-merge checklist:
 Repo hard rules that apply here: no `convex deploy/run/import/env set` against live; work on a `<person>/<topic>` branch and merge by PR; no secrets; real candidates are real (outbound via `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`; never set `OUTREACH_LIVE`); live changes only through `.github/workflows/deploy-production.yml`.
 
 ## History
+- 2026-12-03 `sanjeev200009/workday-flex`: `ta/dailyEmails:compose` also returns `middayRequired` (the `dailyEmailPolicy` rule) and `scoopsOnly` (every eligible candidate a scoop), so the new UI's EOD screen asks for exactly what the send checks: a midday first only when the policy is on; no research link for a lead, a scoop-only email, or an excused ChatGPT check. Advice only - `begin` still re-checks both.
 - 2026-12-02 `sanjeev200009/chip-match-live`: schema only - optional `deskFlag` on jobs.reverseMatchResults rows (Database matches warning). Nothing in this feature changed.
 - 2 Dec 2026 (profile-feedback-merge PR): the referee calls block is called "Profile Feedback" and comes at the end of the email, after the research line and just before the sign-off (owner: "at the end of the email, a separate table"); the attached workbook gets a "Profile Feedback" sheet with the same calls. The new UI's End of day shows today's real calls (read from `/api/ui/referees`) with Include in email and moves between groups, sent as `includeRefereeCalls` / `refereeCallResults`. Test: `tests/refereecalls.test.ts`.
 - 23 Nov 2026 (eod-draft PR): Draft my EOD for the new UI - `ui/eodDraft:notes` (Claude Haiku, aiRuns "eod", $5/day desk limit, 25 s) drafts at most 2 NOTES lines per person from their own CV for the email `ta/dailyEmails:compose` would build (first 10 people, read through `ui/eodDraftRead:people` as the signed-in person, so compose's access check applies). Lines about salary, notice or age are dropped (other columns). Saves nothing: the screen adds the lines, the TA edits them, and the existing send saves notes back as before.
@@ -308,8 +309,8 @@ Short hashes from `git log`; dates are commit dates.
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: dacbabd1
-verified-hash: 0de371550bf306592733f6557061379c82d7e7b8
+verified-commit: fc6e413f
+verified-hash: 3241ffc8a07164d83454a91bd3e67e04a17ef18b
 verified-date: 2026-12-03
 sources:
   src/app/openings/[id]/eod/page.tsx

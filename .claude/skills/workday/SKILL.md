@@ -269,6 +269,7 @@ Pre-merge checklist:
 Repo hard rules that apply: never run `convex deploy/run/import/env set` against live from a laptop; live changes only via the release pipeline; outbound only through `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`; data changes are `dryRun` internal functions run by the pipeline; branch `<person>/<topic>` + PR, never push to `main`/`production`; no secrets in code or docs.
 
 ## History
+- 2026-12-03 `sanjeev200009/workday-flex` (owner): each person's own time zone (`users.timeZone`, sent by the new UI's browser through `ui/me:setTimeZone`; copied onto `auraDayPlans.timeZone` at draft) - the plan's minutes, `dayStartOf`, reminders and AURA's clock follow it, unset = Colombo; plan day keys stay `workdayDate` (Colombo) - a Karachi TA's day key turns over at 11:30 PM their time. 12-hour times everywhere (`hm`, `clockText`, lead `clock`/`interviewWhen`). No fixed close: evening checks at 6, 8 and 9 PM the TA's time (`eveningDue`/`nextEvening`/`eveningText`, handled hours in `auraDayPlans.evening`), each once, quiet when nothing is open. Reminders get Open Today / Quiet 1 hour / Got it under the pet. "Close my day" in the chat names open tasks first (`closeWish`/`closeCheck`, "Close anyway" closes, never a block); the EOD screen shows open plan tasks before Send (not blocking). The EOD still closes the workday and the plan by itself (unchanged). Plain chat shows a small breathing AURA mark; the step lines only while planning. Cross-checked against live AURA: "close my day" in the chat also names Today's Checks not done (from `ui/day:today` eodChecks), with "Couldn't do it" where the check allows it.
 - 2026-12-03 Alerts: `ui/day:bell` gives everyone their own notifications; only an admin (not while viewing as someone) also gets everyone else's newest as `rows.team` (`ta/notifications:listOthers`). The new UI lists them under "Everyone else": never unread, and only the owner can mark one read.
 - 2026-12-02 `sanjeev200009/chip-match-live`: schema only - optional `deskFlag` on jobs.reverseMatchResults rows (Database matches warning). Nothing in this feature changed.
 - 2026-12-02 profile-feedback-merge PR: touches shared files only - `refereeCalls.linkVaultId` (optional, the Excel Tables row a call was written on; schema, types, model/tables) and `saveLinkCall` / `repo.saveLinkCall` (a referee call logged from an Excel row). Nothing in this feature changes; see the excel-tables skill.
@@ -308,8 +309,8 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` against
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: ff9297b2
-verified-hash: f13bebcdb18d4d6f9336eef2c1b300981e8acb8d
+verified-commit: fc6e413f
+verified-hash: 21f7d63bf3cb8f37b3fd0f4fe6bd8adc2214c883
 verified-date: 2026-12-03
 sources:
   convex/ta/workdays.ts

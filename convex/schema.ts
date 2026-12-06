@@ -191,6 +191,11 @@ export default defineSchema({
     pending: v.optional(v.array(v.object({ change: v.any(), said: v.string(), at: v.number(), key: v.optional(v.string()) }))),
     // The last change written (3 Dec 2026), so "undo" / the Undo button puts it back.
     undo: v.optional(v.object({ tasks: v.array(v.object({ key: v.string(), existed: v.boolean(), startMin: v.number(), minutes: v.number(), state: v.string(), reason: v.optional(v.string()) })), finishMin: v.number(), said: v.string(), at: v.number() })),
+    // 3 Dec 2026 (owner): the TA's own time zone, copied from users.timeZone when the plan is
+    // drafted; the plan's minutes are minutes after midnight there. Unset = Asia/Colombo.
+    timeZone: v.optional(v.string()),
+    // The evening checks already handled (6, 8 and 9 PM local), e.g. ["18", "20"].
+    evening: v.optional(v.array(v.string())),
   }).index("by_user_date", ["userId", "date"]),
   /* One task of a day plan. Never deleted: skipped and carried keep their reason, and
    * every change is a line in `history`. */
@@ -230,6 +235,9 @@ export default defineSchema({
   // ■■ USERS ■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■
   users: defineTable({
     tokenIdentifier: v.string(),
+    // The person's own time zone (3 Dec 2026, owner): read from their browser by the new
+    // UI (ui/me:setTimeZone), e.g. Asia/Karachi. Unset = Asia/Colombo.
+    timeZone: v.optional(v.string()),
     clerkUserId: v.optional(v.string()), // Optional for backwards compatibility
     email: v.string(),
     fullName: v.string(), // Kept fullName to not break existing frontend

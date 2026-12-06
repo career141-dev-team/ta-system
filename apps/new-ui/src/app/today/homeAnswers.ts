@@ -90,7 +90,7 @@ export type TeamPlan = {
   finishMin?: number;
   summary?: string | null;
 };
-const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+const hm = (m: number) => `${Math.floor(m / 60) % 12 || 12}${m % 60 ? `:${String(m % 60).padStart(2, "0")}` : ""} ${Math.floor(m / 60) % 24 < 12 ? "AM" : "PM"}`;
 /** One TA's plan as a row: approved or not, done of all, what is late, what is next. */
 export const planLine = (p: TeamPlan): Line => {
   if (p.state === "none") return { main: p.name, meta: "No plan today", tag: { text: "No plan", tone: "muted" } };

@@ -16,7 +16,7 @@ export type Plan = { headline: string; steps: Step[]; first?: string };
 /** The short name the design uses for a position ("SAP", "Finance"). */
 export const short = (p: DayPosition) => (p.title.match(/\bSAP\b/) ? "SAP" : p.title.split(" ")[0]);
 
-const clock = (m: number) => `${Math.floor(m / 60) > 12 ? Math.floor(m / 60) - 12 : Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+const clock = (m: number) => `${Math.floor(m / 60) % 12 || 12}${m % 60 ? `:${String(m % 60).padStart(2, "0")}` : ""} ${Math.floor(m / 60) % 24 < 12 ? "AM" : "PM"}`;
 
 /** "2:30", "2.30pm", "14:30", "at 3" -> minutes after midnight; afternoon unless
  *  it says am or is 8 to 11. The last time in the text wins ("interview at 2:30 ...
