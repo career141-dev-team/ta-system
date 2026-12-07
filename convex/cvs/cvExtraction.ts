@@ -830,7 +830,7 @@ export async function extractText(
     }
 
     if (pdfText && cleanRawText(pdfText).trim().length >= 50) {
-      return { text: pdfText, extractionModel: "deepseek-v4-flash", method: "pdf_text", ocrAttempted: false };
+      return { text: pdfText, extractionModel: OPENROUTER_CV_EXTRACTION_MODEL, method: "pdf_text", ocrAttempted: false };
     }
 
     if (ctx && cvUploadId) {
@@ -849,11 +849,11 @@ export async function extractText(
   if (type === "docx" || type === "doc" || type.includes("wordprocessingml") || isZipHeader) {
     const docxText = await extractTextFromDocx(buffer);
     if (cleanRawText(docxText).trim().length >= 50) {
-      return { text: docxText, extractionModel: "deepseek-v4-flash", method: "docx_text", ocrAttempted: false };
+      return { text: docxText, extractionModel: OPENROUTER_CV_EXTRACTION_MODEL, method: "docx_text", ocrAttempted: false };
     }
     // A scanned Word file is pictures of pages: read them like any scan (3 Nov).
     const pictures = await docxPictures(buffer);
-    if (!pictures.length) return { text: docxText, extractionModel: "deepseek-v4-flash", method: "docx_text", ocrAttempted: false };
+    if (!pictures.length) return { text: docxText, extractionModel: OPENROUTER_CV_EXTRACTION_MODEL, method: "docx_text", ocrAttempted: false };
     if (ctx && cvUploadId) {
       await ctx.runMutation(internal.candidates.candidates.updateCvUpload, { cvUploadId, processingStage: "ocr" });
     }
@@ -891,14 +891,14 @@ export async function extractText(
       .replace(/\\'[0-9a-f]{2}/g, "")
       .replace(/\s+/g, " ")
       .trim();
-    if (text.length > 50) return { text, extractionModel: "deepseek-v4-flash", method: "rtf_text", ocrAttempted: false };
+    if (text.length > 50) return { text, extractionModel: OPENROUTER_CV_EXTRACTION_MODEL, method: "rtf_text", ocrAttempted: false };
   }
 
   if (type === "txt") {
-    return { text: new TextDecoder("utf-8").decode(buffer), extractionModel: "deepseek-v4-flash", method: "plain_text", ocrAttempted: false };
+    return { text: new TextDecoder("utf-8").decode(buffer), extractionModel: OPENROUTER_CV_EXTRACTION_MODEL, method: "plain_text", ocrAttempted: false };
   }
 
-  return { text: new TextDecoder("utf-8", { fatal: false }).decode(buffer), extractionModel: "deepseek-v4-flash", method: "plain_text", ocrAttempted: false };
+  return { text: new TextDecoder("utf-8", { fatal: false }).decode(buffer), extractionModel: OPENROUTER_CV_EXTRACTION_MODEL, method: "plain_text", ocrAttempted: false };
 }
 
 // ──────────────────────────────────────────────────
@@ -1076,7 +1076,7 @@ JSON Target Schema:
     });
     if (failure) failure.model = model;
 
-    const after = primaryError ? `DeepSeek failed (${primaryError.slice(0, 160)}), then ${model} ` : `${model} `;
+    const after = primaryError ? `the first model failed (${primaryError.slice(0, 160)}), then ${model} ` : `${model} `;
     if (!content) return fail(`${after}gave an empty answer`);
     const parsed = parseJsonRobustly(content);
     if (!parsed) return fail(`${after}gave an answer that is not readable JSON (${content.length} characters — likely cut off)`);
