@@ -316,11 +316,13 @@ export const getHealerStatus = internalQuery({
         stuckHealing: fmt(stuckHealing),
         needsReview: fmt(needsReview.length),
       },
-      // Extraction model chain used by processCvExtraction: OpenRouter primary, NVIDIA NIM fallback.
-      extractionModels: {
-        primary: "deepseek/deepseek-v4-flash (OpenRouter)",
-        fallback: "meta/llama-3.3-70b-instruct (NVIDIA NIM)",
-      },
+      // The chain processCvExtraction takes (lib/llm.ts anthropicOn; that file is "use node", so
+      // not importable in a query). It said DeepSeek after the move to Haiku (7 Dec 2026).
+      extractionModels:
+        (process.env.C141_LLM_PROVIDER ?? "").trim().toLowerCase() !== "openrouter" &&
+        (process.env.ANTHROPIC_API_KEY ?? "").trim().length > 10
+          ? { primary: "claude-haiku-5-5 (Anthropic)", fallback: "deepseek/deepseek-v4-flash (OpenRouter), over the $5 day cap or when Haiku fails" }
+          : { primary: "deepseek/deepseek-v4-flash (OpenRouter)", fallback: "meta/llama-3.3-70b-instruct (NVIDIA NIM)" },
     };
   },
 });
