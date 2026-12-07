@@ -11,6 +11,21 @@
  * Pure: no store access, so client components can import it.
  */
 
+export interface RunStyle {
+  font?: string;
+  size?: number;
+  weight?: number;
+  color?: string;
+  uppercase?: boolean;
+}
+
+export interface TextSpan extends RunStyle {
+  start: number;
+  end: number;
+}
+
+export type FieldStyles = Partial<Record<keyof SnippetFields, TextSpan[]>>;
+
 export interface SnippetFields {
   jobTitle: string;
   titleLead?: string;
@@ -24,6 +39,8 @@ export interface SnippetFields {
   bullets: string[];
   email: string;
   mobile: string;
+  /** Per-field inline style overrides for highlighted character ranges. */
+  fieldStyles?: FieldStyles;
 }
 
 export type LevelKey = "JUNIOR" | "EXECUTIVE" | "MID LEVEL" | "SENIOR" | "C LEVEL";
@@ -295,4 +312,205 @@ export function splitTitle(title: string): { lead: string; main: string } {
   if (words.length <= 2) return { lead: "", main: title };
   const cut = Math.max(1, words.length - 2);
   return { lead: words.slice(0, cut).join(" "), main: words.slice(cut).join(" ") };
+}
+
+function spanStyleOf(s: RunStyle): RunStyle {
+  const out: RunStyle = {};
+  if (s.font !== undefined) out.font = s.font;
+  if (s.size !== undefined) out.size = s.size;
+  if (s.weight !== undefined) out.weight = s.weight;
+  if (s.color !== undefined) out.color = s.color;
+  if (s.uppercase !== undefined) out.uppercase = s.uppercase;
+  return out;
+}
+
+function hasAnyStyle(s: RunStyle): boolean {
+  return (
+    s.font !== undefined ||
+    s.size !== undefined ||
+    s.weight !== undefined ||
+    s.color !== undefined ||
+    s.uppercase !== undefined
+  );
+}
+
+function sameStyle(a: RunStyle, b: RunStyle): boolean {
+  return (
+    a.font === b.font &&
+    a.size === b.size &&
+    a.weight === b.weight &&
+    a.color === b.color &&
+    a.uppercase === b.uppercase
+  );
+}
+
+function normalizeSpans(spans: TextSpan[]): TextSpan[] {
+  const valid = spans
+    .filter((s) => s.start < s.end && hasAnyStyle(s))
+    .map((s) => ({ start: s.start, end: s.end, ...spanStyleOf(s) }))
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const merged: TextSpan[] = [];
+  for (const s of valid) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.end === s.start && sameStyle(prev, s)) {
+      prev.end = s.end;
+    } else {
+      merged.push(s);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Apply a partial style update to `[start, end)` within `spans`, keeping the
+ * resulting list sorted, non-overlapping, and merged where adjacent styles match.
+ */
+export function applySpanStyle(
+  spans: TextSpan[],
+  start: number,
+  end: number,
+  patch: RunStyle,
+): TextSpan[] {
+  if (start >= end) return spans;
+
+  const boundaries = new Set<number>([start, end]);
+  for (const s of spans) {
+    boundaries.add(s.start);
+    boundaries.add(s.end);
+  }
+  const points = Array.from(boundaries).sort((a, b) => a - b);
+
+  const out: TextSpan[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (a >= b) continue;
+
+    const existing = spans.find((s) => s.start <= a && s.end >= b);
+    const inTarget = a >= start && b <= end;
+    if (!existing && !inTarget) continue;
+
+    const nextStyle: RunStyle = {
+      ...(existing ? spanStyleOf(existing) : {}),
+      ...(inTarget ? spanStyleOf(patch) : {}),
+    };
+    if (hasAnyStyle(nextStyle)) {
+      out.push({ start: a, end: b, ...nextStyle });
+    }
+  }
+  return normalizeSpans(out);
+}
+
+/**
+ * Shift or trim inline style spans when a text field is edited so formatting
+ * stays attached to the words the user styled.
+ */
+export function adjustSpansForTextEdit(
+  spans: TextSpan[],
+  oldText: string,
+  newText: string,
+): TextSpan[] {
+  if (!spans.length || oldText === newText) return spans;
+
+  let prefix = 0;
+  const minLen = Math.min(oldText.length, newText.length);
+  while (prefix < minLen && oldText[prefix] === newText[prefix]) prefix++;
+
+  let suffix = 0;
+  const remOld = oldText.length - prefix;
+  const remNew = newText.length - prefix;
+  const minRem = Math.min(remOld, remNew);
+  while (
+    suffix < minRem &&
+    oldText[oldText.length - 1 - suffix] === newText[newText.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const editStart = prefix;
+  const oldEditEnd = oldText.length - suffix;
+  const newEditEnd = newText.length - suffix;
+  const delta = newEditEnd - oldEditEnd;
+
+  const adjusted: TextSpan[] = [];
+  for (const s of spans) {
+    if (s.end <= editStart) {
+      adjusted.push(s);
+    } else if (s.start >= oldEditEnd) {
+      adjusted.push({ ...s, start: s.start + delta, end: s.end + delta });
+    } else if (s.start < editStart && s.end > oldEditEnd) {
+      adjusted.push({ ...s, end: s.end + delta });
+    } else if (s.start < editStart) {
+      adjusted.push({ ...s, end: editStart });
+    } else if (s.end > oldEditEnd) {
+      adjusted.push({ ...s, start: newEditEnd, end: s.end + delta });
+    }
+    // Else the entire span fell inside the replaced range and is dropped.
+  }
+
+  return normalizeSpans(adjusted);
+}
+
+/**
+ * Split `text` (located at `offset` in the backing field) into styled runs.
+ */
+export function sliceStyledRuns(
+  text: string,
+  spans: TextSpan[] | undefined,
+  offset = 0,
+  baseStyle?: RunStyle,
+): Array<RunStyle & { text: string }> {
+  if (!text) return [];
+  const endOffset = offset + text.length;
+  const relevant = (spans ?? []).filter((s) => s.end > offset && s.start < endOffset);
+  if (!relevant.length) {
+    return [{ text, ...(baseStyle ? spanStyleOf(baseStyle) : {}) }];
+  }
+
+  const cuts = new Set<number>([0, text.length]);
+  for (const s of relevant) {
+    cuts.add(Math.max(0, s.start - offset));
+    cuts.add(Math.min(text.length, s.end - offset));
+  }
+  const points = Array.from(cuts).sort((a, b) => a - b);
+
+  const runs: Array<RunStyle & { text: string }> = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (a >= b) continue;
+    const absA = offset + a;
+    const absB = offset + b;
+    const match = relevant.find((s) => s.start <= absA && s.end >= absB);
+    const style: RunStyle = {
+      ...(baseStyle ? spanStyleOf(baseStyle) : {}),
+      ...(match ? spanStyleOf(match) : {}),
+    };
+    runs.push({ text: text.slice(a, b), ...style });
+  }
+  return runs;
+}
+
+/**
+ * Return the effective TextBlock style for a highlighted range `[start, end)`,
+ * falling back to `fallback` for any property not overridden on that range.
+ */
+export function styleAtRange(
+  spans: TextSpan[] | undefined,
+  start: number,
+  end: number,
+  fallback: TextBlock,
+): TextBlock {
+  if (!spans?.length || start >= end) return fallback;
+  const hit = spans.find((s) => s.end > start && s.start < end);
+  if (!hit) return fallback;
+  return {
+    ...fallback,
+    font: hit.font ?? fallback.font,
+    size: hit.size ?? fallback.size,
+    weight: hit.weight ?? fallback.weight,
+    color: hit.color ?? fallback.color,
+    uppercase: hit.uppercase ?? fallback.uppercase,
+  };
 }

@@ -5,13 +5,17 @@ import { SnippetStage } from "./SnippetStage";
 import { RAIL_TOP } from "@/lib/chrome";
 import { inputClass } from "./form";
 import {
+  adjustSpansForTextEdit,
+  applySpanStyle,
   BLOCK_LABEL,
   BLOCK_ORDER,
   DEFAULT_LAYOUT,
   LEVELS,
   SNIPPET_FONTS,
+  styleAtRange,
   type BlockKey,
   type LevelKey,
+  type RunStyle,
   type SnippetFields,
   type SnippetLayout,
   type TextBlock,
@@ -121,6 +125,7 @@ export function SnippetStudio({
   const [fields, setFields] = useState<SnippetFields>(initial);
   const [layout, setLayout] = useState<SnippetLayout>(DEFAULT_LAYOUT);
   const [selected, setSelected] = useState<BlockKey | null>("titleMain");
+  const [textSel, setTextSel] = useState<{ field: keyof SnippetFields; start: number; end: number } | null>(null);
   const [showType, setShowType] = useState(false);
   const [refining, setRefining] = useState(false);
   const [refinedNote, setRefinedNote] = useState<string | null>(null);
@@ -128,6 +133,46 @@ export function SnippetStudio({
 
   const set = <K extends keyof SnippetFields>(k: K, v: SnippetFields[K]) =>
     setFields((f) => ({ ...f, [k]: v }));
+
+  const selectBlock = useCallback((k: BlockKey | null) => {
+    setSelected(k);
+    setTextSel(null);
+  }, []);
+
+  const captureSelection = useCallback(
+    (field: keyof SnippetFields, el: HTMLInputElement | HTMLTextAreaElement) => {
+      const start = el.selectionStart ?? 0;
+      const end = el.selectionEnd ?? 0;
+      if (start < end) {
+        setTextSel({ field, start, end });
+        setShowType(true);
+      } else {
+        setTextSel((prev) => (prev?.field === field ? null : prev));
+      }
+    },
+    [],
+  );
+
+  const updateFieldText = useCallback((field: keyof SnippetFields, newText: string) => {
+    setFields((prev) => {
+      if (field === "bullets") {
+        const oldText = prev.bullets.join("\n");
+        const nextSpans = adjustSpansForTextEdit(prev.fieldStyles?.bullets ?? [], oldText, newText);
+        return {
+          ...prev,
+          bullets: newText.split("\n"),
+          fieldStyles: { ...prev.fieldStyles, bullets: nextSpans },
+        };
+      }
+      const oldText = (prev[field] as string) ?? "";
+      const nextSpans = adjustSpansForTextEdit(prev.fieldStyles?.[field] ?? [], oldText, newText);
+      return {
+        ...prev,
+        [field]: newText,
+        fieldStyles: { ...prev.fieldStyles, [field]: nextSpans },
+      };
+    });
+  }, []);
 
   const patch = useCallback(
     (k: BlockKey, p: Partial<TextBlock>) => setLayout((l) => ({ ...l, [k]: { ...l[k], ...p } })),
@@ -171,7 +216,9 @@ export function SnippetStudio({
           package: json.data.package ?? f.package,
           gender: json.data.gender ?? f.gender,
           bullets: json.data.bullets && json.data.bullets.length > 0 ? json.data.bullets : f.bullets,
+          fieldStyles: undefined,
         }));
+        setTextSel(null);
         setRefinedNote("All labels refined for social card.");
         setTimeout(() => setRefinedNote(null), 4000);
       }
@@ -218,6 +265,53 @@ export function SnippetStudio({
   };
 
   const b = selected ? layout[selected] : null;
+  const activeSel =
+    selected && textSel && FIELD_FOR[selected].includes(textSel.field) && textSel.start < textSel.end
+      ? textSel
+      : null;
+  const activeStyle =
+    b && activeSel
+      ? styleAtRange(fields.fieldStyles?.[activeSel.field], activeSel.start, activeSel.end, b)
+      : b;
+  const activeSelPreview = activeSel
+    ? (() => {
+        const raw =
+          activeSel.field === "bullets"
+            ? fields.bullets.join("\n")
+            : ((fields[activeSel.field] as string) ?? "");
+        const slice = raw.slice(activeSel.start, activeSel.end).replace(/\s+/g, " ").trim();
+        return slice.length > 28 ? `${slice.slice(0, 28)}…` : slice;
+      })()
+    : null;
+
+  const applyInlineOrBlock = (p: RunStyle) => {
+    if (!selected) return;
+    if (activeSel) {
+      setFields((prev) => {
+        const prevSpans = prev.fieldStyles?.[activeSel.field] ?? [];
+        const nextSpans = applySpanStyle(prevSpans, activeSel.start, activeSel.end, p);
+        return {
+          ...prev,
+          fieldStyles: { ...prev.fieldStyles, [activeSel.field]: nextSpans },
+        };
+      });
+    } else {
+      patch(selected, p);
+    }
+  };
+
+  const resetBlock = () => {
+    if (!selected) return;
+    patch(selected, DEFAULT_LAYOUT[selected]);
+    setFields((prev) => {
+      if (!prev.fieldStyles) return prev;
+      const next = { ...prev.fieldStyles };
+      for (const fk of FIELD_FOR[selected]) delete next[fk];
+      return { ...prev, fieldStyles: next };
+    });
+    setTextSel(null);
+  };
+
   const chip =
     "rounded-lg border border-rule bg-surface px-2 py-1.5 text-[12px] outline-none cursor-pointer";
 
@@ -257,7 +351,7 @@ export function SnippetStudio({
             {BLOCK_ORDER.map((k) => (
               <button
                 key={k}
-                onClick={() => setSelected(k)}
+                onClick={() => selectBlock(k)}
                 className={`flex items-center gap-2 rounded-md px-2.5 py-[7px] text-left text-[12.5px] transition-colors ${
                   selected === k ? "bg-brand-soft font-medium text-brand" : "text-ink-soft hover:bg-paper"
                 }`}
@@ -338,12 +432,17 @@ export function SnippetStudio({
                 {FIELD_FOR[selected].map((f) =>
                   f === "bullets" ? (
                     <label key={f} className="min-w-[280px] flex-1">
-                      <span className="mb-1.5 block text-[12px] text-ink-soft">One per line</span>
+                      <span className="mb-1.5 block text-[12px] text-ink-soft">
+                        One per line — highlight any words below to style just that part
+                      </span>
                       <textarea
                         rows={4}
                         autoFocus
                         value={fields.bullets.join("\n")}
-                        onChange={(e) => set("bullets", e.target.value.split("\n"))}
+                        onChange={(e) => updateFieldText("bullets", e.target.value)}
+                        onSelect={(e) => captureSelection("bullets", e.currentTarget)}
+                        onMouseUp={(e) => captureSelection("bullets", e.currentTarget)}
+                        onKeyUp={(e) => captureSelection("bullets", e.currentTarget)}
                         className={`${inputClass} leading-relaxed`}
                       />
                     </label>
@@ -352,7 +451,10 @@ export function SnippetStudio({
                       <span className="mb-1.5 block text-[12px] text-ink-soft">{FIELD_LABEL[f]}</span>
                       <input
                         value={(fields[f] as string) ?? ""}
-                        onChange={(e) => set(f, e.target.value as never)}
+                        onChange={(e) => updateFieldText(f, e.target.value)}
+                        onSelect={(e) => captureSelection(f, e.currentTarget)}
+                        onMouseUp={(e) => captureSelection(f, e.currentTarget)}
+                        onKeyUp={(e) => captureSelection(f, e.currentTarget)}
                         className={inputClass}
                       />
                     </label>
@@ -371,7 +473,7 @@ export function SnippetStudio({
           {/* Type controls, folded away until wanted. Most snippets never need
               them: the design is already right, and a row of eight controls on
               top of the content is what made this feel like a settings screen. */}
-          {b && selected && (
+          {b && activeStyle && selected && (
             <div className="border-t border-rule">
               <button
                 onClick={() => setShowType((v) => !v)}
@@ -385,6 +487,11 @@ export function SnippetStudio({
                     strokeLinecap="round" strokeLinejoin="round"
                   />
                 </svg>
+                {activeSelPreview && (
+                  <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand">
+                    Selected: &ldquo;{activeSelPreview}&rdquo;
+                  </span>
+                )}
                 <span className="ml-auto text-[11.5px] font-normal text-ink-faint">
                   Drag the text on the card, or nudge it with the arrow keys
                 </span>
@@ -392,9 +499,25 @@ export function SnippetStudio({
 
               {showType && (
                 <div className="flex flex-wrap items-center gap-2 border-t border-rule bg-paper/60 px-5 py-3">
+                  {activeSelPreview && (
+                    <div className="flex w-full items-center justify-between gap-2 pb-1 text-[11.5px] text-ink-soft">
+                      <span>
+                        Styling highlighted text:{" "}
+                        <strong className="font-medium text-ink">&ldquo;{activeSelPreview}&rdquo;</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTextSel(null)}
+                        className="text-[11.5px] font-medium text-brand hover:underline"
+                      >
+                        Style whole block instead
+                      </button>
+                    </div>
+                  )}
+
                   <select
-                    value={b.font}
-                    onChange={(e) => patch(selected, { font: e.target.value })}
+                    value={activeStyle.font}
+                    onChange={(e) => applyInlineOrBlock({ font: e.target.value })}
                     className={chip}
                   >
                     {SNIPPET_FONTS.map((f) => (
@@ -402,11 +525,18 @@ export function SnippetStudio({
                     ))}
                   </select>
 
-                  <Stepper label="Size" value={b.size} onChange={(n) => patch(selected, { size: n })} min={8} max={160} step={0.5} />
+                  <Stepper
+                    label="Size"
+                    value={activeStyle.size}
+                    onChange={(n) => applyInlineOrBlock({ size: n })}
+                    min={8}
+                    max={160}
+                    step={0.5}
+                  />
 
                   <select
-                    value={b.weight}
-                    onChange={(e) => patch(selected, { weight: Number(e.target.value) })}
+                    value={activeStyle.weight}
+                    onChange={(e) => applyInlineOrBlock({ weight: Number(e.target.value) })}
                     className={chip}
                   >
                     {WEIGHTS.map((w) => (
@@ -417,8 +547,8 @@ export function SnippetStudio({
                   <label className="flex h-[30px] w-[34px] cursor-pointer items-center justify-center rounded-lg border border-rule" title="Colour">
                     <input
                       type="color"
-                      value={b.color}
-                      onChange={(e) => patch(selected, { color: e.target.value })}
+                      value={activeStyle.color}
+                      onChange={(e) => applyInlineOrBlock({ color: e.target.value })}
                       className="h-4 w-5 cursor-pointer border-0 bg-transparent p-0"
                     />
                   </label>
@@ -439,10 +569,10 @@ export function SnippetStudio({
                   </div>
 
                   <button
-                    onClick={() => patch(selected, { uppercase: !b.uppercase })}
+                    onClick={() => applyInlineOrBlock({ uppercase: !activeStyle.uppercase })}
                     title="Capitals"
                     className={`rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold ${
-                      b.uppercase ? "border-brand-line bg-brand-soft text-brand" : "border-rule text-ink-faint hover:text-ink"
+                      activeStyle.uppercase ? "border-brand-line bg-brand-soft text-brand" : "border-rule text-ink-faint hover:text-ink"
                     }`}
                   >
                     AA
@@ -452,7 +582,7 @@ export function SnippetStudio({
                   <Stepper label="Track" value={b.letterSpacing} onChange={(n) => patch(selected, { letterSpacing: n })} min={-0.15} max={0.4} step={0.005} width={84} />
 
                   <button
-                    onClick={() => patch(selected, DEFAULT_LAYOUT[selected])}
+                    onClick={resetBlock}
                     className="ml-auto text-[12px] font-medium text-brand hover:underline"
                   >
                     Reset this block
@@ -468,7 +598,7 @@ export function SnippetStudio({
             fields={fields}
             layout={layout}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={selectBlock}
             onChange={(k, p) => patch(k, p)}
             onCanvas={onCanvas}
             reference={reference}
