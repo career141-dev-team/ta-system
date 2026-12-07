@@ -35,3 +35,7 @@ __pycache__/
 count_tables.py
 # PDF.js workers are copied from the installed dependency by next.config.ts.
 /public/pdfjs/
+
+# Graphify output
+graphify-out/
+graphify_out/
