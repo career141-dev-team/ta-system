@@ -17,7 +17,7 @@ a replacement for `AGENTS.md`; production safety rules there still win.
 
 - Never run laptop `npx convex deploy`, `convex run`, `convex import`, or
   `convex env set` against live URLs, `api.career141.com`,
-  `ta-system-api.career141.com`, or VPS `94.136.189.48`.
+  `ta-system-api.career141.com`, or the VPS `213.136.65.161` (before Dec 2026: `94.136.189.48`).
 - Local Convex CLI usage must go through `scripts/convex-local-only.mjs` or the
   npm scripts that wrap it.
 - No secrets in code, docs, commits, or chat.
