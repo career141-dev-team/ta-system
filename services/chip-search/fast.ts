@@ -17,6 +17,7 @@
 import type { AgentCandidate } from "./agent";
 import type { QueryAgentResult } from "./agent2";
 import type { Query } from "./query";
+import { COMPANY_TYPES } from "../../convex/lib/search/lists/companies";
 
 export type CondKind = "employer" | "title" | "years" | "place" | "gender" | "qualification" | "skill" | "industry" | "level" | "word";
 export type Cond = {
@@ -50,7 +51,10 @@ const LIST_MAX = 5000;
 export const READER_SYSTEM = `You read a recruiter's request to search a candidate database. Answer only JSON:
 {"list": true|false, "job": "the job as a recruiter would type it", "conds": [ {"kind": "...", "values": ["..."], "min": n|null, "max": n|null, "must": true|false, "only": bool, "not": bool, "current": bool, "ceiling": bool} ]}
 - list is false when the request is not a list of people: one named person, a count or comparison, "people like <name>", or unclear. Then conds may be empty.
-- kind: employer (a company they work or worked at; one value per company as written, plus its well-known full name: "FGL" -> "FGL", "Fashion Garments"), title (a job title or kind of role), years (min/max years of experience), place (town, district, province or country), gender (values "female" or "male"), qualification (CIMA, ACCA, MBA, a degree), skill (a tool or skill), industry (bank, hotel, hospital, apparel...), level (min 0-8: 0 trainee, 1 executive, 2 senior executive, 3 assistant manager, 4 manager, 5 senior manager, 6 head/AGM/DGM, 7 GM/director/VP, 8 CEO/MD), word (anything else).
+- kind: employer (a company they work or worked at; one value per company as written, plus its well-known full name: "FGL" -> "FGL", "Fashion Garments"), title (a job title or kind of role), years (min/max years of experience), place (town, district, province or country), gender (values "female" or "male"), qualification (CIMA, ACCA, MBA, a degree), skill (a tool or skill), industry, level (min and max on 0-8: 0 trainee, 1 executive, 2 senior executive, 3 assistant manager, 4 manager, 5 senior manager, 6 head/AGM/DGM, 7 GM/director/VP, 8 CEO/MD), word (anything else).
+- title: one value per job asked, the job's own words with the department: "senior executive or assistant manager in sales" -> "Senior Sales Executive", "Assistant Manager Sales", "Assistant Sales Manager".
+- level: "senior executive or assistant manager" = min 2, max 3. "manager or above" = min 4, max null. Set max only when the request names a top level ("X or Y", "up to manager"); a level inside a job title ("Finance Manager") sets min only.
+- industry: ONE condition for every industry asked ("chemical or paint companies" is one condition). values = each industry as written ("chemical", "paint"), the matching employer types from ${COMPANY_TYPES.map((t) => t.id).join(", ")}, and when the industry is not one of those types, up to 5 well-known Sri Lankan companies in it per industry (chemical -> "CIC", "Haycarb", "Chemanex").
 - must is true only for what the recruiter requires. "preferably", "ideally", "nice to have", "a plus" -> must false.
 - A loose description beside stronger conditions ("operational profiles at X") is must false: it orders the list.
 - years: "minimum 10-15", "at least 10" = min 10, max null. "10-15 years" = min 10, max 15, ceiling false. Only "max", "not more than", "no more than", "too senior above" sets ceiling true.
@@ -61,6 +65,20 @@ export const READER_SYSTEM = `You read a recruiter's request to search a candida
 const esc = (s: string) => s.replace(/'/g, "''").toLowerCase();
 const like = (col: string, v: string) => `lower(coalesce(${col},'')) like '%${esc(v)}%'`;
 const anyOf = (vals: string[], f: (v: string) => string) => (vals.length ? `(${vals.map(f).join(" or ")})` : "0");
+/**
+ * Every word starts a word of the column, any order, punctuation ignored (7 Dec 2026: "Assistant Manager Sales"
+ * missed "Assistant Manager - Sales", the exact match for the request, and it came last). Words under 4 letters
+ * must be whole: "IT" is not "items". Words are a-z0-9 only (`words`), so nothing needs escaping.
+ * ponytail: abbreviations ("Asst.", "Mgr") are not expanded; add a short-form list when a search misses them.
+ */
+const PUNCT = ["-", "/", ",", ".", "(", ")", "&", ":", "|"];
+const allWords = (col: string, ws: string[]) => {
+  const text = `(' ' || ${PUNCT.reduce((s, ch) => `replace(${s}, '${ch}', ' ')`, `lower(coalesce(${col},''))`)} || ' ')`;
+  return ws.length ? `(${ws.map((w) => `${text} like '% ${w}${w.length >= 4 ? "" : " "}%'`).join(" and ")})` : "0";
+};
+const TITLE_STOP = new Set(["of", "and", "the", "in", "for", "to", "a", "an"]);
+const titleWords = (v: string) => words(v).split(" ").filter((w) => w && !TITLE_STOP.has(w));
+const companyWords = (v: string) => core(v).split(" ").filter(Boolean);
 
 /**
  * Company names learned from the cards (plan v2 rule 4, 3 Dec 2026). "FGL" is on 3 cards and "Fashion Garments"
@@ -134,7 +152,7 @@ export function cleanReading(raw: unknown): Reading | null {
   const conds: Cond[] = [];
   for (const c of Array.isArray(r.conds) ? r.conds : []) {
     if (!c || !KINDS.has(c.kind)) continue;
-    const values = (Array.isArray(c.values) ? c.values : []).map((v: unknown) => String(v ?? "").trim()).filter((v: string) => v.length >= 2 && v.length <= 60).slice(0, 8);
+    const values = (Array.isArray(c.values) ? c.values : []).map((v: unknown) => String(v ?? "").trim()).filter((v: string) => v.length >= 2 && v.length <= 60).slice(0, c.kind === "industry" ? 16 : 8);
     const cond: Cond = { kind: c.kind, values, min: num(c.min), max: num(c.max), must: c.must !== false, only: c.only === true, not: c.not === true, current: c.current === true, ceiling: c.ceiling === true };
     if (cond.kind === "gender") cond.values = values.map((v: string) => v.toLowerCase()).filter((v: string) => v === "female" || v === "male").slice(0, 1);
     if (cond.kind === "years" || cond.kind === "level" ? cond.min == null && cond.max == null : !cond.values.length) continue;
@@ -148,7 +166,7 @@ export function predicate(c: Cond): string {
   const jobs = (where: string) => `exists(select 1 from jobs j where j.person_id = p.id${c.current ? ` and (j.n = 0 or j."end" = 'present')` : ""} and ${where})`;
   switch (c.kind) {
     case "employer": return `(${jobs(anyOf(c.values, (v) => like("j.company", v)))}${c.current ? "" : ` or ${anyOf(c.values, (v) => like("p.current_company", v))}`})`;
-    case "title": return `(${anyOf(c.values, (v) => like("p.title", v))} or ${c.current ? "0" : jobs(anyOf(c.values, (v) => like("j.title", v)))})`;
+    case "title": return `(${anyOf(c.values, (v) => allWords("p.title", titleWords(v)))} or ${c.current ? "0" : jobs(anyOf(c.values, (v) => allWords("j.title", titleWords(v))))})`;
     case "years": {
       const lo = c.min != null ? `coalesce(p.years, -1) >= ${Number(c.min)}` : "1";
       return c.ceiling && c.max != null ? `(${lo} and coalesce(p.years, 999) <= ${Number(c.max)})` : `(${lo})`;
@@ -157,8 +175,13 @@ export function predicate(c: Cond): string {
     case "gender": return `(p.gender = '${esc(c.values[0])}')`;
     case "qualification": return `exists(select 1 from qualifications q where q.person_id = p.id and ${anyOf(c.values, (v) => like("q.qual", v))})`;
     case "skill": return `(exists(select 1 from skills s where s.person_id = p.id and ${anyOf(c.values, (v) => like("s.skill", v))}) or ${anyOf(c.values, (v) => like("p.search_text", v))})`;
-    case "industry": return jobs(`exists(select 1 from job_company_types t where t.person_id = p.id and t.n = j.n and ${anyOf(c.values, (v) => like("t.type", v))})`);
-    case "level": return `(coalesce(p.level, -1) >= ${Number(c.min ?? 0)})`;
+    // An employer type (bank, apparel...) or, for an industry with no type (chemical, paint), the word or a
+    // company the reader named in the employer's name (7 Dec 2026: "chemical" matched nobody).
+    case "industry": {
+      const named = (col: string) => anyOf(c.values, (v) => allWords(col, companyWords(v)));
+      return `(${jobs(`(exists(select 1 from job_company_types t where t.person_id = p.id and t.n = j.n and ${anyOf(c.values, (v) => like("t.type", v))}) or ${named("j.company")})`)}${c.current ? "" : ` or ${named("p.current_company")}`})`;
+    }
+    case "level": return `(coalesce(p.level, -1) >= ${Number(c.min ?? 0)}${c.max != null ? ` and coalesce(p.level, 99) <= ${Number(c.max)}` : ""})`;
     case "word": return anyOf(c.values, (v) => like("p.search_text", v));
   }
 }
@@ -195,7 +218,7 @@ function gate(c: Cond): string {
 
 export function label(c: Cond): string {
   if (c.kind === "years") return c.ceiling && c.max != null ? `${c.min ?? 0}-${c.max} years` : `${c.min ?? 0}+ years`;
-  if (c.kind === "level") return `level ${c.min}+`;
+  if (c.kind === "level") return c.max != null ? `level ${c.min ?? 0}-${c.max}` : `level ${c.min ?? 0}+`;
   const v = c.values.join(" / ");
   return `${c.not ? "not " : ""}${c.current ? "now " : ""}${v}${c.only ? " only" : ""}`;
 }
