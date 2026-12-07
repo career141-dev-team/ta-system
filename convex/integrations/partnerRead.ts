@@ -13,24 +13,25 @@ import { internal } from "../_generated/api";
 // The contact discovery tables (9 Nov) belong to the Brevo clone's own token, like Extras.
 // Old L lists (1 Dec) hold names and phone numbers of past prospects; the Master Sheet alone reads them.
 // AURA's day plans (19 Nov) are a TA's own day, read by the TA and their lead only.
-export const PARTNER_PRIVATE_TABLES = ["taTrackingDevices", "taTrackingRows", "demoTemplateSends", "salesContacts", "salesContactRuns", "automobileContacts", "automobileContactRuns", "opsApiWrites", "opsEvents", "contactSearches", "contactSearchRows", "aiRuns", "auraDayPlans", "auraPlanTasks", "liProfiles", "liSearches", "liSeen", "liSpend", "liPools", "liCache", "liGate", "liRuns", "pastAssignments", "pastProfiles", "pastTabs", "pastSaved", "pastUses", "pastIdeas", "apiSpend"] as const;
+// The retired token tables (7 Dec) are being emptied (admin/dropTokenLogs); nothing to share.
+export const PARTNER_PRIVATE_TABLES = ["taTrackingDevices", "taTrackingRows", "demoTemplateSends", "salesContacts", "salesContactRuns", "automobileContacts", "automobileContactRuns", "opsApiWrites", "opsEvents", "contactSearches", "contactSearchRows", "aiRuns", "auraDayPlans", "auraPlanTasks", "liProfiles", "liSearches", "liSeen", "liSpend", "liPools", "liCache", "liGate", "liRuns", "pastAssignments", "pastProfiles", "pastTabs", "pastSaved", "pastUses", "pastIdeas", "apiSpend", "nvidiaTokenLogs", "tokenStatsCache", "dailyTokenStats"] as const;
 export const PARTNER_READ_TABLES = [
   "dailyEmailPolicy", "dailyEmails", "dailyEmailAttachments",
-  "users", "teams", "teamMembers", "jobAssignments", "openingAccessRequests", "roleAuditLog",
+  "users", "jobAssignments", "openingAccessRequests", "roleAuditLog",
   "candidateLocks", "candidateInquiries", "jobs", "jobChannels", "job_assets",
-  "custom_filters", "saved_filters", "match_scores", "pipeline_health_reports",
+  "match_scores",
   "cvUploads", "cvExtractionQueue", "partnerCvFiles", "folderImportProgress", "candidateResumes", "referees", "candidates",
   "applications", "pipelineEvents", "aiCalls", "voiceCallSessions", "voiceAnswers",
-  "voiceAgentNonces", "voiceSimulationReservations", "communications", "directorReviews",
-  "clientReviews", "interviews", "offers", "placements", "rejectionLoopEvents",
-  "ingestionBatches", "ingestionLog", "systemLogs", "activityLog", "candidateConsent",
-  "esaRecords", "documents", "workableImports", "herculesImports", "zipImportJobs",
-  "mailboxScanJobs", "cvs", "pipeline", "followUpSequences", "notifications",
-  "dashboardStatsCache", "mailboxLog", "appSettings", "searchHistory", "searchProjects", "oauthStates",
-  "graphSubscriptions", "m365Accounts", "whatsappSessions", "systemStats", "dailyStats",
-  "nvidiaTokenLogs", "tokenStatsCache", "dailyTokenStats", "messageTemplates",
+  "voiceAgentNonces", "voiceSimulationReservations", "communications",
+  "clientReviews", "interviews", "offers", "placements",
+  "ingestionBatches", "ingestionLog", "activityLog",
+  "esaRecords", "documents", "workableImports", "zipImportJobs",
+  "mailboxScanJobs", "cvs", "pipeline", "notifications",
+  "dashboardStatsCache", "mailboxLog", "appSettings", "searchHistory", "searchProjects",
+  "graphSubscriptions", "whatsappSessions", "systemStats", "dailyStats",
+  "messageTemplates",
   "whatsappNumbers", "cvScans", "locationResolutionCache", "criteriaExpansionCache",
-  "cvScanResults", "mailboxScanJobResults", "mailboxCheckpoints", "sept5ReextractionState",
+  "cvScanResults", "mailboxCheckpoints", "sept5ReextractionState",
   "clients", "jobPosts", "briefs", "intakeItems", "linkVault", "refereeCalls", "researchReports",
   "benchmarks", "profileSuggestions", "sourcingChat", "jdChat", "savedSearches",
   "savedReports", "matchRuns", "matchExclusions", "strategies", "strategyAssignments",
@@ -66,7 +67,6 @@ export function redactPartnerSecrets(value: unknown, table?: string): unknown {
   const result: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
     const privateField = PRIVATE_FIELDS.test(key) ||
-      (table === "oauthStates" && key === "state") ||
       (table === "mailIntakeMailboxes" && ["deltaLink", "nextLink"].includes(key));
     result[key] = privateField ? "[REDACTED]" : redactPartnerSecrets(child, table);
   }

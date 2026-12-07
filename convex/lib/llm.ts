@@ -267,25 +267,8 @@ export function getNvidiaOpenAI(): OpenAI {
   });
 }
 
-import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { embedText } from "../matching/agent2";
-
-export async function logLLMUsage(
-  _ctx: ActionCtx,
-  _taskType: string,
-  _model: string,
-  _inputTokens: number,
-  _outputTokens: number,
-  _success: boolean,
-  _error?: string,
-  _cvUploadId?: Id<"cvUploads">,
-  _provider?: string,
-  _sourceChannel?: string
-): Promise<void> {
-  // Token database tracking disabled for maximum throughput and zero DB overhead
-  return;
-}
 
 export async function generateNvidiaEmbedding(
   ctx: ActionCtx,
@@ -303,37 +286,13 @@ export async function generateNvidiaEmbedding(
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
-      const { embedding, usage } = await embedText(safeText, "passage");
-
-      // Log successful call
-      await logLLMUsage(
-        ctx,
-        "embedding",
-        usage.model,
-        usage.promptTokens,
-        0,
-        true,
-        undefined,
-        cvUploadId
-      );
+      const { embedding } = await embedText(safeText, "passage");
 
       return embedding;
     } catch (error: any) {
       lastError = error;
       const errorMessage = error?.message || String(error);
       
-      // Log failed call attempt
-      await logLLMUsage(
-        ctx,
-        "embedding",
-        "nvidia/llama-3.2-nv-embedqa-1b-v2",
-        0,
-        0,
-        false,
-        errorMessage,
-        cvUploadId
-      );
-
       if (attempt < maxRetries) {
         const waitMs = Math.pow(2, attempt) * 1000;
         console.warn(`[Embedding] NVIDIA API error (attempt ${attempt}/${maxRetries}), retrying in ${waitMs}ms...`, errorMessage);
@@ -496,19 +455,6 @@ export async function callNvidiaVisionOCR(
           max_tokens: 4096,
         });
 
-        if (response.usage) {
-          await logLLMUsage(
-            ctx,
-            "cv_vision_ocr",
-            model,
-            response.usage.prompt_tokens,
-            response.usage.completion_tokens,
-            true,
-            undefined,
-            cvUploadId,
-            "nvidia"
-          );
-        }
 
         const extractedText = response.choices[0]?.message?.content?.trim() || "";
         if (extractedText && extractedText.length > 10) {
@@ -523,18 +469,6 @@ export async function callNvidiaVisionOCR(
   } catch (err: any) {
     console.warn("[callNvidiaVisionOCR] Failed to initialize NVIDIA client:", err);
   }
-
-  await logLLMUsage(
-    ctx,
-    "cv_vision_ocr",
-    NVIDIA_VISION_MODELS[0],
-    0,
-    0,
-    false,
-    lastError,
-    cvUploadId,
-    "nvidia"
-  );
 
   throw new Error(`Vision OCR failed to extract text from candidate document: ${lastError}`);
 }
@@ -596,20 +530,6 @@ export async function executeLLMWithNvidiaFallback(
             ...(isNvidiaModel || isClaude ? {} : ({ reasoning: { enabled: false } } as object)),
           });
 
-          if (response.usage) {
-            await logLLMUsage(
-              ctx,
-              taskType,
-              model,
-              response.usage.prompt_tokens,
-              response.usage.completion_tokens,
-              true,
-              undefined,
-              options.cvUploadId,
-              isNvidiaModel ? "nvidia" : isClaude ? "anthropic" : "openrouter",
-              options.sourceChannel
-            );
-          }
 
           const content = response.choices[0]?.message?.content?.trim() || "";
           // A cut-off JSON answer used to be handed straight back and the CV
@@ -638,19 +558,6 @@ export async function executeLLMWithNvidiaFallback(
       }
     }
 
-    const finalErrorMsg = lastError?.message || String(lastError);
-    await logLLMUsage(
-      ctx,
-      taskType,
-      candidateModels[0],
-      0,
-      0,
-      false,
-      `CV Extraction Failed across all fallback models: ${finalErrorMsg}`,
-      options.cvUploadId,
-      anthropicOn() ? "anthropic" : "openrouter",
-      options.sourceChannel
-    );
 
     throw lastError || new Error("CV extraction LLM call failed across primary and fallback models");
   }
@@ -667,20 +574,6 @@ export async function executeLLMWithNvidiaFallback(
       ...(options.response_format ? { response_format: options.response_format } : {}),
     });
 
-    if (response.usage) {
-      await logLLMUsage(
-        ctx,
-        taskType,
-        model,
-        response.usage.prompt_tokens,
-        response.usage.completion_tokens,
-        true,
-        undefined,
-        options.cvUploadId,
-        "nvidia",
-        options.sourceChannel
-      );
-    }
 
     const content = response.choices[0]?.message?.content?.trim() || "";
     if (content) {
@@ -691,19 +584,6 @@ export async function executeLLMWithNvidiaFallback(
     const errorMsg = nvidiaError?.message || String(nvidiaError);
     console.error(`[executeLLMWithNvidiaFallback] Non-CV task call (${model}) failed for task "${taskType}": ${errorMsg}`);
     
-    await logLLMUsage(
-      ctx,
-      taskType,
-      model,
-      0,
-      0,
-      false,
-      `NVIDIA Call Failed: ${errorMsg}`,
-      options.cvUploadId,
-      "nvidia",
-      options.sourceChannel
-    );
-
     throw nvidiaError;
   }
 }

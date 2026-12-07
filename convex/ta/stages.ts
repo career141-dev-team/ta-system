@@ -128,7 +128,6 @@ export function directorReviewBlockers(
     cvUploadId?: unknown;
     currentSalary?: unknown;
     expectedSalary?: unknown;
-    taExpectedSalaryText?: unknown;
     expectedSalaryNote?: unknown;
     noticePeriodDays?: unknown;
     noticePeriod?: unknown;
@@ -191,8 +190,8 @@ const said = (v: unknown) => typeof v === "string" && v.trim().length > 0;
  * types that; counting only a number kept them out of Director Review for
  * good (owner, 28 Sep). Shared with pipeline/pipelineStateMachine.ts.
  */
-export function expectedSalaryOnFile(c: { expectedSalary?: unknown; taExpectedSalaryText?: unknown; expectedSalaryNote?: unknown }): boolean {
-  return c.expectedSalary !== undefined || said(c.taExpectedSalaryText) || said(c.expectedSalaryNote);
+export function expectedSalaryOnFile(c: { expectedSalary?: unknown; expectedSalaryNote?: unknown }): boolean {
+  return c.expectedSalary !== undefined || said(c.expectedSalaryNote);
 }
 
 export function noticePeriodOnFile(c: { noticePeriodDays?: unknown; noticePeriod?: unknown }): boolean {

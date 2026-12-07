@@ -68,7 +68,7 @@ const flags = {};
 eq("no current salary still counts as complete",
   directorReviewBlockers(flags, { cvUploadId: "cv1", expectedSalary: 250000, noticePeriodDays: 30 }), []);
 eq("'Negotiable' and 'One month' count as answers",
-  directorReviewBlockers(flags, { cvUploadId: "cv1", taExpectedSalaryText: "Negotiable", noticePeriod: "One month" }), []);
+  directorReviewBlockers(flags, { cvUploadId: "cv1", expectedSalaryNote: "Negotiable", noticePeriod: "One month" }), []);
 eq("missing details are named",
   directorReviewBlockers(flags, { expectedSalary: 1 }), ["a CV", "notice period"]);
 eq("the sweep uses that rule rather than its own", cron.includes("directorReviewBlockers(app, candidate)"), true);

@@ -87,8 +87,8 @@ const LIST_FIELDS = [
   "_id", "_creationTime", "fullName", "email", "phone", "linkedinUrl", "location", "nationality",
   "age", "gender", "genderSource", "currentEmployer", "currentJobTitle", "currentTitle", "totalExperienceYears",
   "yearsOfExperience", "educationDegree", "educationInstitution", "certifications", "languages",
-  "skills", "industries", "sector", "noticePeriodDays", "noticePeriod", "availability", "currentSalary", "currentSalaryCurrency",
-  "expectedSalary", "expectedSalaryCurrency", "taCurrentSalaryText", "taExpectedSalaryText", "currentSalaryNote", "expectedSalaryNote", "cvFileName",
+  "skills", "industries", "sector", "noticePeriodDays", "noticePeriod", "currentSalary", "currentSalaryCurrency",
+  "expectedSalary", "expectedSalaryCurrency", "currentSalaryNote", "expectedSalaryNote", "cvFileName",
   // The level sections on Database CVs and database search (src/lib/levels, 5 Oct).
   "currentRoleRank",
 ] as const;
