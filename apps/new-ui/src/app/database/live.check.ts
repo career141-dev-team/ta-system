@@ -1,5 +1,5 @@
 // Run: node src/app/database/live.check.ts
-import { jobIn, noticeMonths, parseSavedTurns, pastChats, personOf, readLive, serializeTurns, whoIn } from "./live.ts";
+import { jobIn, noticeMonths, parseSavedTurns, pastChats, personOf, readLive, serializeTurns, turnTotal, whoIn } from "./live.ts";
 const eq = (l: string, a: unknown, b: unknown) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) {
     console.error("FAIL", l, JSON.stringify(a), JSON.stringify(b));
@@ -54,3 +54,23 @@ eq("all their CVs is everyone", whoIn("download all their CVs", two).map((p: { i
 eq("top 2", whoIn("download the top 2 CVs", two).map((p: { id: string }) => p.id), ["a", "b"]);
 eq("CVs of X reads as a download", readLive("CVs of Ishara please", "").kind, "download");
 eq("a search is still a search", readLive("SAP leads in Colombo", "").kind, "search");
+
+// 7 Dec 2026: "see all" shows the search's full count (e.g. 5,000), and saved turns keep all 5,000 remaining ids.
+eq("turnTotal: full search count when more pages wait", turnTotal({ people: { length: 60 }, more: { length: 4910 }, total: 5000 }), 5000);
+eq("turnTotal: older saved turn reads total from searched line", turnTotal({ people: { length: 117 }, more: { length: 1000 }, searched: "talent acquisition · 10+ years · Sri Lanka — 5,000 people" }), 5000);
+eq("turnTotal: older saved turn reads total from reply headline", turnTotal({ people: { length: 117 }, more: { length: 1000 }, text: "Found 5,000 people.\n- Only 173 of 24,911 were talent acquisition." }), 5000);
+eq("turnTotal: completed list shows exact loaded count", turnTotal({ people: { length: 42 }, total: 50 }), 42);
+const bigMore = Array.from({ length: 4940 }, (_, i) => [`jh7cand${String(i).padStart(8, "0")}`, 55, 0, ""]);
+const saved5k = parseSavedTurns<{ more?: unknown[] }>(serializeTurns([{ id: "m1", from: "me", text: "ta" }, { id: "a1", from: "aura", text: "Found 5,000 people.", total: 5000, more: bigMore }]));
+eq("serializeTurns keeps all 4,940 remaining rows on the latest search", saved5k[1]?.more?.length, 4940);
+const multi5k = serializeTurns(
+  [
+    { id: "m1", from: "me", text: "first" },
+    { id: "a1", from: "aura", text: "Found 5,000 people.", more: bigMore },
+    { id: "m2", from: "me", text: "second" },
+    { id: "a2", from: "aura", text: "Found 5,000 people.", more: bigMore },
+  ],
+  250_000,
+);
+const parsedMulti = parseSavedTurns<{ more?: unknown[] }>(multi5k);
+eq("serializeTurns trims older search turns first so the newest keeps all 4,940", [parsedMulti[1]?.more?.length, parsedMulti[3]?.more?.length], [200, 4940]);
