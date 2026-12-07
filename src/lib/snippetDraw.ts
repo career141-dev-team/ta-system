@@ -11,16 +11,17 @@ import {
   BLOCK_ORDER,
   LEVEL_BY_KEY,
   PILL_LABEL,
+  sliceStyledRuns,
   splitTitle,
   type BlockKey,
+  type RunStyle,
   type SnippetFields,
   type SnippetLayout,
   type TextBlock,
 } from "./snippet";
 
-export interface Run {
+export interface Run extends RunStyle {
   text: string;
-  weight?: number;
 }
 
 export interface Box {
@@ -37,60 +38,79 @@ export const CARD = 1080;
 export function blockParagraphs(fields: SnippetFields, key: BlockKey): Run[][] {
   const lead = fields.titleLead !== undefined ? fields.titleLead : splitTitle(fields.jobTitle).lead;
   const main = fields.titleMain !== undefined ? fields.titleMain : splitTitle(fields.jobTitle).main;
-  const pill = (k: BlockKey, value: string): Run[][] => [
-    [{ text: PILL_LABEL[k] ?? "" }, { text: value, weight: 700 }],
+  const styles = fields.fieldStyles;
+  const pill = (k: BlockKey, fieldKey: keyof SnippetFields, value: string): Run[][] => [
+    [{ text: PILL_LABEL[k] ?? "" }, ...sliceStyledRuns(value, styles?.[fieldKey], 0, { weight: 700 })],
   ];
 
   switch (key) {
     case "levelPill":
       return [[{ text: LEVEL_BY_KEY[fields.level]?.pill ?? "" }]];
     case "industry":
-      return [[{ text: fields.industry }]];
+      return [sliceStyledRuns(fields.industry, styles?.industry)];
     case "titleLead":
-      return [[{ text: lead }]];
+      return [sliceStyledRuns(lead, styles?.titleLead)];
     case "titleMain":
-      return [[{ text: main }]];
+      return [sliceStyledRuns(main, styles?.titleMain)];
     case "location":
-      return pill("location", fields.location);
+      return pill("location", "location", fields.location);
     case "company":
-      return pill("company", fields.company);
+      return pill("company", "company", fields.company);
     case "packageLine":
-      return pill("packageLine", fields.package);
+      return pill("packageLine", "package", fields.package);
     case "gender":
-      return pill("gender", fields.gender);
-    case "bullets":
-      return fields.bullets.filter((b) => b.trim()).map((b) => [{ text: b.trim() }]);
+      return pill("gender", "gender", fields.gender);
+    case "bullets": {
+      let offset = 0;
+      const out: Run[][] = [];
+      for (const raw of fields.bullets) {
+        const trimmed = raw.trim();
+        if (trimmed) {
+          const leading = raw.length - raw.trimStart().length;
+          out.push(sliceStyledRuns(trimmed, styles?.bullets, offset + leading));
+        }
+        offset += raw.length + 1;
+      }
+      return out;
+    }
     case "footer":
       return [
         [
           { text: "TA :    ", weight: 700 },
-          {
-            text: `E : ${fields.email}${fields.mobile ? `   |    M : ${fields.mobile}` : ""}`,
-          },
+          { text: "E : " },
+          ...sliceStyledRuns(fields.email, styles?.email),
+          ...(fields.mobile
+            ? [{ text: "   |    M : " }, ...sliceStyledRuns(fields.mobile, styles?.mobile)]
+            : []),
         ],
       ];
   }
 }
 
-function setFont(ctx: CanvasRenderingContext2D, b: TextBlock, font: string, weight: number) {
-  ctx.font = `${weight} ${b.size}px "${font}", "Outfit", system-ui, sans-serif`;
+function setFont(
+  ctx: CanvasRenderingContext2D,
+  b: TextBlock,
+  font: string,
+  weight: number,
+  size: number = b.size,
+) {
+  ctx.font = `${weight} ${size}px "${font}", "Outfit", system-ui, sans-serif`;
   // Chromium supports letterSpacing on the 2D context; elsewhere it is ignored
   // rather than faked, because a hand-kerned fallback measures differently
   // from the real thing and the wrap would drift.
   type Spaced = CanvasRenderingContext2D & { letterSpacing?: string };
-  (ctx as Spaced).letterSpacing = `${b.letterSpacing * b.size}px`;
+  (ctx as Spaced).letterSpacing = `${b.letterSpacing * size}px`;
 }
 
-function runWidth(ctx: CanvasRenderingContext2D, b: TextBlock, font: string, r: Run) {
-  setFont(ctx, b, font, r.weight ?? b.weight);
+function runWidth(ctx: CanvasRenderingContext2D, b: TextBlock, r: Run) {
+  setFont(ctx, b, r.font ?? b.font, r.weight ?? b.weight, r.size ?? b.size);
   return ctx.measureText(r.text).width;
 }
 
-/** Greedy word wrap that keeps the weight of each run. */
+/** Greedy word wrap that keeps the style of each run. */
 function wrap(
   ctx: CanvasRenderingContext2D,
   b: TextBlock,
-  font: string,
   runs: Run[],
   width: number,
 ): Run[][] {
@@ -99,26 +119,28 @@ function wrap(
   let used = 0;
 
   for (const run of runs) {
+    const font = run.font ?? b.font;
     const weight = run.weight ?? b.weight;
+    const size = run.size ?? b.size;
     const words = run.text.split(/(\s+)/).filter((w) => w !== "");
     let buf = "";
-    setFont(ctx, b, font, weight);
+    setFont(ctx, b, font, weight, size);
 
     for (const word of words) {
       const candidate = buf + word;
       if (used + ctx.measureText(candidate).width > width && (buf || line.length)) {
-        if (buf) line.push({ text: buf, weight });
+        if (buf) line.push({ ...run, text: buf });
         lines.push(line);
         line = [];
         used = 0;
         buf = word.trim() ? word : "";
-        setFont(ctx, b, font, weight);
+        setFont(ctx, b, font, weight, size);
       } else {
         buf = candidate;
       }
     }
     if (buf) {
-      line.push({ text: buf, weight });
+      line.push({ ...run, text: buf });
       used += ctx.measureText(buf).width;
     }
   }
@@ -151,13 +173,14 @@ function paintBlock(
   let lineCount = 0;
 
   for (const para of paragraphs) {
-    const runs = b.uppercase
-      ? para.map((r) => ({ ...r, text: r.text.toUpperCase() }))
-      : para;
-    const lines = wrap(ctx, b, font, runs, textWidth);
+    const runs = para.map((r) => {
+      const isUpper = r.uppercase ?? b.uppercase;
+      return isUpper ? { ...r, text: r.text.toUpperCase() } : r;
+    });
+    const lines = wrap(ctx, b, runs, textWidth);
 
     lines.forEach((line, i) => {
-      const total = line.reduce((n, r) => n + runWidth(ctx, b, font, r), 0);
+      const total = line.reduce((n, r) => n + runWidth(ctx, b, r), 0);
       const left =
         b.align === "center"
           ? b.x + bulletIndent + (textWidth - total) / 2
@@ -173,9 +196,13 @@ function paintBlock(
         }
         let cursor = left;
         for (const r of line) {
-          setFont(ctx, b, font, r.weight ?? b.weight);
-          ctx.fillStyle = b.color;
-          ctx.fillText(r.text, cursor, y);
+          const rFont = r.font ?? b.font;
+          const rWeight = r.weight ?? b.weight;
+          const rSize = r.size ?? b.size;
+          const yOffset = rSize !== b.size ? (b.size - rSize) * 0.8 : 0;
+          setFont(ctx, b, rFont, rWeight, rSize);
+          ctx.fillStyle = r.color ?? b.color;
+          ctx.fillText(r.text, cursor, y + yOffset);
           cursor += ctx.measureText(r.text).width;
         }
       }
