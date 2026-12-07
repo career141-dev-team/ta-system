@@ -28,7 +28,12 @@ import { FROM, PREFIX, folderOf, keyOf, plan, type SpItem } from "../lib/sharePo
 const runRef = makeFunctionReference<"action">("pastWork/copySharePoint:run");
 /** Each run stops in time and hands over to the next. */
 const RUN_BUDGET_MS = 4 * 60_000;
-const AT_ONCE = 4;
+/** 12 at a time (was 4: ~105 files a minute, owner 7 Dec "make it faster"). Graph 429s are waited out. */
+const AT_ONCE = 12;
+/** A run that dies (killed, crashed, cut by a restart) never schedules the next one, so the
+ *  chain stopped at 18,028 files on 7 Dec. Each run first books a fresh listing this far
+ *  ahead and cancels it when it hands over itself; a dead run's booking carries on. */
+const SAFETY_MS = 15 * 60_000;
 
 export const run = internalAction({
   args: {
@@ -90,6 +95,7 @@ export const run = internalAction({
 
     // Copy from `at` until the time is up, a few at a time, each file streamed through.
     const started = Date.now();
+    const safety = await ctx.scheduler.runAfter(SAFETY_MS, runRef, { dryRun: false, listing: true });
     const totals = { copied: 0, bytes: 0, failed: 0 };
     let at = args.at ?? 0;
     const copyOne = async (f: SpItem) => {
@@ -118,6 +124,7 @@ export const run = internalAction({
       at += batch.length;
     }
     const left = todo.length - at;
+    await ctx.scheduler.cancel(safety);
     if (left) await ctx.scheduler.runAfter(1000, runRef, { dryRun: false, todo: args.todo, at });
     else await ctx.storage.delete(args.todo as Id<"_storage">);
     const result = { dryRun, ...totals, gb: +(totals.bytes / 1e9).toFixed(2), left };
