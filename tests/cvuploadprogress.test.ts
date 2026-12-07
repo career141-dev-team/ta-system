@@ -31,6 +31,9 @@ test("business completion wins only after the candidate is filed", () => {
   assert.equal(filed.state, "done");
   assert.equal(filed.progress, 100);
   assert.equal(filed.elapsedMs, 9_000);
+
+  const retriedAfterFiling = uploadProgress({ ...base, status: "failed", processingStage: "completed", completedAt: 12_000 }, "done", 13_000);
+  assert.equal(retriedAfterFiling.state, "done");
 });
 
 test("the extraction does not run OCR again after a full-text AI failure", () => {
