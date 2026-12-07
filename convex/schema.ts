@@ -2605,6 +2605,9 @@ export default defineSchema({
     cvsBySource: v.record(v.string(), v.number()), // e.g. { "WhatsApp": 5, "Email": 2 }
   }).index("by_dateStr", ["dateStr"]),
 
+  // RETIRED 7 Dec 2026: token tracking is gone — nothing writes or reads these
+  // three tables. They stay here only until admin/dropTokenLogs has emptied them
+  // (a table cannot leave the schema while it holds rows); then delete all three.
   nvidiaTokenLogs: defineTable({
     taskType: v.string(), // e.g. "cv_structuring", "jd_matching", "embedding"
     model: v.string(), // e.g. "meta/llama-3.1-70b-instruct"
@@ -2628,8 +2631,6 @@ export default defineSchema({
     .index("by_provider", ["provider"])
     .index("by_sourceChannel", ["sourceChannel"]),
 
-  // Rolling aggregate cache for getTokenMetrics — updated on every log write.
-  // Replaces the O(n) .collect() scan with an O(1) singleton read.
   tokenStatsCache: defineTable({
     singletonKey: v.string(), // always "global_token_stats"
     totalTokens: v.number(),
@@ -2643,7 +2644,6 @@ export default defineSchema({
     taskBreakdown: v.any(), // Record<string, { tokens: number; credits: number; count: number }>
   }).index("by_singletonKey", ["singletonKey"]),
 
-  // Per-day cost totals for the 7-day chart — updated on every log write.
   dailyTokenStats: defineTable({
     dateStr: v.string(), // "YYYY-MM-DD"
     totalCost: v.number(),

@@ -5,7 +5,7 @@ import { internalAction } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { Id } from "../_generated/dataModel";
 import { extractText } from "../cvs/cvExtraction";
-import { executeLLMWithNvidiaFallback, getNvidiaOpenAI, logLLMUsage } from "../lib/llm";
+import { executeLLMWithNvidiaFallback, getNvidiaOpenAI } from "../lib/llm";
 import { resolveCandidateLocation } from "../lib/locationResolver";
 
 const PROMPT_VERSION = "v1.0";
@@ -415,19 +415,6 @@ Expected JSON format:
           response_format: { type: "json_object" },
         });
 
-        if (response.usage) {
-          await logLLMUsage(
-            ctx,
-            "criteria_expansion",
-            EXPANSION_MODEL,
-            response.usage.prompt_tokens,
-            response.usage.completion_tokens,
-            true,
-            undefined,
-            undefined,
-            "nvidia"
-          );
-        }
 
         const rawContent = response.choices[0]?.message?.content?.trim() || "";
         const cleanContent = rawContent.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
@@ -463,18 +450,6 @@ Expected JSON format:
     } catch (err: any) {
       const errorMsg = err?.message || String(err);
       console.error(`[expandCriteriaViaNim] Expansion failed for scan ${args.scanId}: ${errorMsg}`);
-
-      await logLLMUsage(
-        ctx,
-        "criteria_expansion",
-        EXPANSION_MODEL,
-        0,
-        0,
-        false,
-        `Criteria Expansion Failed: ${errorMsg}`,
-        undefined,
-        "nvidia"
-      );
 
       await ctx.runMutation(internal.cvScanner.scanMutations.updateScanExpansionStatus, {
         scanId: args.scanId,
