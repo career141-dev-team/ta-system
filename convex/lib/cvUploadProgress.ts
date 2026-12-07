@@ -59,9 +59,8 @@ export function uploadProgress(
   const completedBusinessState = businessState && (!upload.processingStage || stage === "completed")
     ? businessState
     : null;
-  const state: UploadUiState = terminalFailure
-    ? "failed"
-    : completedBusinessState ?? (stage === "completed" ? "done" : "reading");
+  const state: UploadUiState = completedBusinessState
+    ?? (terminalFailure ? "failed" : stage === "completed" ? "done" : "reading");
   const startedAt = upload.processingStartedAt ?? upload.queuedAt ?? upload._creationTime;
   const finishedAt = upload.completedAt ?? now;
   return {

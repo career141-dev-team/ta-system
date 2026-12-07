@@ -1225,9 +1225,12 @@ async function runCvExtractionLocked(
     let url: string | null = null;
     const tDownloadStart = Date.now();
 
-    const effectiveS3Key = args.s3Key || cvUpload.s3Key;
-    const effectiveStorageId = args.storageId || cvUpload.storageId;
-    const effectiveStorageProvider = args.storageProvider || cvUpload.storageProvider || (effectiveS3Key ? "r2" : "convex");
+    // Prefer the live cvUpload record's storage pointer over args: reuseHeldFile
+    // updates cvUpload to the kept file and deletes the duplicate upload's
+    // storageId, so a retried action still carrying the old args would fail.
+    const effectiveS3Key = cvUpload.s3Key || args.s3Key;
+    const effectiveStorageId = cvUpload.storageId || args.storageId;
+    const effectiveStorageProvider = cvUpload.storageProvider || args.storageProvider || (effectiveS3Key ? "r2" : "convex");
 
     if (effectiveS3Key && effectiveStorageProvider === "r2") {
       url = await ctx.runAction(internal.storage.r2.generateDownloadUrl, { key: effectiveS3Key });
