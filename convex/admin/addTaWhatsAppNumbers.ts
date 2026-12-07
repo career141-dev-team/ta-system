@@ -20,7 +20,7 @@ import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 
-// From WhatsApp Manager, 29 Oct – 9 Nov.
+// From WhatsApp Manager, 29 Oct – 7 Dec.
 const NUMBERS: { firstName: string | null; label: string; phone: string; wabaId: string; phoneId: string | null }[] = [
   { firstName: null, label: "TA lead", phone: "+94742932084", wabaId: "2715214465539258", phoneId: "1287046157815437" },
   { firstName: "Sanduni", label: "Sanduni", phone: "+94764263120", wabaId: "1811583086509201", phoneId: "1425366410654591" },
@@ -30,6 +30,7 @@ const NUMBERS: { firstName: string | null; label: string; phone: string; wabaId:
   { firstName: "Uzmaan", label: "Uzmaan", phone: "+94753778899", wabaId: "150536594816720", phoneId: "151216248081257" },
   { firstName: "Rakshana", label: "Rakshana", phone: "+94740110160", wabaId: "1248700900599620", phoneId: "745627948623113" },
   { firstName: "Sameera", label: "Sameera", phone: "+94740110120", wabaId: "1432442428233216", phoneId: "1510787038773882" },
+  { firstName: "Shakya", label: "Shakya", phone: "+94742164142", wabaId: "1697647951755105", phoneId: "1358495354024021" },
 ];
 
 const last9 = (s: string | null | undefined) => String(s ?? "").replace(/\D/g, "").slice(-9);
