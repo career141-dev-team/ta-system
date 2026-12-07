@@ -16,7 +16,8 @@ live database behind api.career141.com (78,000+ real candidates). Server layout:
 1. **Never touch the live backend from a laptop.** No `npx convex deploy`,
    `convex run`, `convex import` or `convex env set` against
    `api.career141.com`, `ta-system-api.career141.com` or the VPS
-   (94.136.189.48). Live changes go only through the release pipeline
+   (213.136.65.161; before the Dec 2026 move, 94.136.189.48). Live changes go
+   only through the release pipeline
    (`.github/workflows/deploy-production.yml`).
 2. **Work on a branch, merge through a pull request.** Never commit or push
    straight to `main` or `production`. Branch names: `<person>/<topic>`.
