@@ -52,9 +52,9 @@ export function fillBlanksOnly(
  * second, different answer. Likewise notice as days or as words.
  */
 export const SAME_FACT: readonly (readonly string[])[] = [
-  ["expectedSalary", "expectedSalaryCurrency", "taExpectedSalaryText", "expectedSalaryNote"],
-  ["currentSalary", "currentSalaryCurrency", "taCurrentSalaryText", "currentSalaryNote"],
-  ["noticePeriod", "noticePeriodDays", "availability"],
+  ["expectedSalary", "expectedSalaryCurrency", "expectedSalaryNote"],
+  ["currentSalary", "currentSalaryCurrency", "currentSalaryNote"],
+  ["noticePeriod", "noticePeriodDays"],
   ["currentTitle", "currentJobTitle"],
   ["phone", "phoneClean"],
   ["dateOfBirth", "dateOfBirthSource", "dateOfBirthNote"],

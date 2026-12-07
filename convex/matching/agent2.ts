@@ -738,7 +738,7 @@ Return ONLY valid JSON matching this schema:
             educationInstitution: cv.educationInstitution,
             educationYear: cv.educationYear,
             expectedSalary: cv.expectedSalary,
-            availability: cv.availability,
+            availability: cv.noticePeriod,
             languages: cv.languages,
             certifications: cv.certifications,
             noticePeriodDays: cv.noticePeriodDays,
