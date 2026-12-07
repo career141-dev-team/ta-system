@@ -14,7 +14,7 @@ import CardMenu from "./CardMenu";
 import MoveForm from "./MoveForm";
 import AddCandidate from "./AddCandidate";
 import Toast from "./Toast";
-import TickBar from "./TickBar";
+import TickBar, { TICK_PILL } from "./TickBar";
 import FollowUpChat from "./FollowUpChat";
 import { STAGES, checkMove, movesFrom, type Needs } from "./pipelineRules";
 import WorkdayBlocked from "./WorkdayBlocked";
@@ -499,6 +499,27 @@ export default function PipelineBoard() {
       (followUp({ applicationId: card.id, do: what }) as Promise<{ ok: boolean; message: string }>).catch(() => ({ ok: false, message: "Could not reach the TA System. Try again." }));
     const r = on ? await act("takeOver").then((t) => (t.ok ? act("stop") : t)) : await act("handBack");
     setToast((t) => ({ bold: card.name, rest: ` - ${on && r.ok ? "follow-up stopped. Nothing more is sent until you resume it." : r.message}`, warn: !r.ok, n: (t?.n ?? 0) + 1 }));
+  };
+  // Send the first follow-up to every ticked candidate (owner, 7 Dec 2026). Each one
+  // goes through the same single Send (ui/followUp:act), one after another, so every
+  // rule stays the same: workday, owner lock, a send already in flight, no phone.
+  const sendFollowUps = async (cards: Card[], onStep: (i: number) => void) => {
+    if (gateNow.current) return refuse(`Your workday has not started.${GATE_HINT.replace("move candidates", "send follow-ups")}`);
+    if (!live) return tell(`${cards.length}`, ` would get the first follow-up (sample).`);
+    let sent = 0;
+    const missed: string[] = [];
+    for (const [i, c] of cards.entries()) {
+      onStep(i + 1);
+      const r = await (followUp({ applicationId: c.id, do: "send" }) as Promise<{ ok: boolean; message: string }>).catch(() => ({ ok: false, message: "Could not reach the TA System." }));
+      if (r.ok) sent++;
+      else missed.push(`${c.name}: ${r.message}`);
+    }
+    setToast((t) => ({
+      bold: `${sent} of ${cards.length} sent`,
+      rest: missed.length ? ` - not sent: ${missed.slice(0, 3).join(" · ")}${missed.length > 3 ? ` and ${missed.length - 3} more` : ""}` : " - delivery shows in each conversation in a few seconds.",
+      warn: missed.length > 0,
+      n: (t?.n ?? 0) + 1,
+    }));
   };
   // A second press on the same ⋮ closes it.
   const openMenu = useCallback((card: Card, stage: string, el: HTMLElement) => {
@@ -1024,7 +1045,7 @@ export default function PipelineBoard() {
           ))}
         </div>
       ) : (
-        <ListView board={board} match={match} onOpenCv={openCv} onMenu={openMenu} />
+        <ListView board={board} match={match} onOpenCv={openCv} onMenu={openMenu} onSendFollowUps={sendFollowUps} />
       )}
 
       {cvShown && cvFor && (
@@ -1364,11 +1385,13 @@ function ListView({
   match,
   onOpenCv,
   onMenu,
+  onSendFollowUps,
 }: {
   board: Record<string, Card[]>;
   match: (p: Card) => boolean;
   onOpenCv: (card: Card) => void;
   onMenu: (card: Card, stage: string, el: HTMLElement) => void;
+  onSendFollowUps: (cards: Card[], onStep: (i: number) => void) => Promise<void>;
 }) {
   const [stage, setStage] = useState(STAGES[0].name);
   const rows = board[stage].filter(match);
@@ -1377,6 +1400,7 @@ function ListView({
   const [ticked, setTicked] = useState<string[]>([]);
   const flip = (id: string) => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
   const tickedCards = rows.filter((p) => ticked.includes(p.id));
+  const [sending, setSending] = useState(0);
   // The owner's List design (17 Nov 2026): stages as soft rounded buttons on the left
   // behind a hairline, each candidate a rounded row with its details spread evenly.
   const pill = "shrink-0 rounded-full px-[max(0.5rem,6px)] py-0.5 text-[max(0.75rem,11px)] font-medium ";
@@ -1422,7 +1446,23 @@ function ListView({
                 rows: tickedCards.map((p) => [p.name, p.phone, p.email, p.linkedin ?? "", p.title, p.company].map((v) => (v === "Not on record" ? "" : v))),
               })}
               onClear={() => setTicked([])}
-            />
+            >
+              {/Follow-Up$/.test(stage) && (
+                <button
+                  type="button"
+                  disabled={sending > 0}
+                  onClick={async () => {
+                    setSending(1);
+                    await onSendFollowUps(tickedCards, setSending);
+                    setSending(0);
+                    setTicked([]);
+                  }}
+                  className={TICK_PILL}
+                >
+                  {sending ? `Sending ${sending} of ${tickedCards.length}…` : `Send follow-up · ${tickedCards.length}`}
+                </button>
+              )}
+            </TickBar>
           </div>
         )}
         <div className="min-w-[56rem]">
