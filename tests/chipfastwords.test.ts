@@ -6,7 +6,7 @@
  * No CV text table here: the other chipfast suites need SQLite's FTS5, which some Node builds lack.
  */
 import { buildTable, runQuery } from "../services/chip-search/table";
-import { CHECK, createFast, label, predicate, type Cond } from "../services/chip-search/fast";
+import { CHECK, cleanReading, createFast, label, predicate, type Cond } from "../services/chip-search/fast";
 
 CHECK.few = 2; // eight cards, not 96,000
 
@@ -43,6 +43,25 @@ console.log("titles: every word, any order, punctuation ignored");
   ok("'Assistant Manager Sales' finds 'Assistant Manager - Sales' and 'Assistant Sales Manager'", got.join() === "cic-agri-asst-mgr,haycarb-asst-mgr", got.join());
   const it = await who({ kind: "title", values: ["IT"], must: true });
   ok("a short word must be whole: 'IT' is not 'Items Clerk'", it.length === 0, it.join());
+}
+
+console.log("titles: the short forms CVs use");
+{
+  const abbr = buildTable([
+    card("asst-dash", "Asst. Manager – Sales", "Unilever Sri Lanka", 5, 3),
+    card("am-sales", "AM - Sales", "Hemas", 5, 3),
+    card("sales-manager", "Sales Manager", "Hemas", 9, 4),
+  ]);
+  const find = async (c: Cond) => {
+    const r = await runQuery(abbr, `select p.id from people p where ${predicate(c)} order by p.id`);
+    return r.ok ? r.rows.map((x) => String(x[0])) : [];
+  };
+  const asst = await find({ kind: "title", values: ["Asst Manager Sales"], must: true });
+  ok("'Asst Manager Sales' finds 'Asst. Manager – Sales' (dot and en dash ignored)", asst.join() === "asst-dash", asst.join());
+  const am = await find({ kind: "title", values: ["AM Sales"], must: true });
+  ok("'AM Sales' finds 'AM - Sales', not 'Sales Manager'", am.join() === "am-sales", am.join());
+  const read = cleanReading({ conds: [{ kind: "title", values: Array.from({ length: 14 }, (_, i) => `Title ${i}`) }] });
+  ok("the reader may give 12 title forms", read?.conds[0].values.length === 12, String(read?.conds[0].values.length));
 }
 
 console.log("level: the top of the range counts");
