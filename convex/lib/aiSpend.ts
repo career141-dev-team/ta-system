@@ -45,8 +45,15 @@ export function haikuUsd(u: AnthropicUsage | undefined): number {
 
 /**
  * One process's view of today's stored total. `send(usd)` adds to the stored
- * total and answers the new total (send(0) only reads it), or null when the
- * store could not be reached - then nothing is spent: a cap that cannot be read is closed.
+ * total and answers the new total (send(0) only reads it), or null / a throw when
+ * the store could not be reached.
+ *
+ * A total that cannot be read is OPEN (7 Dec 2026, owner). It was closed, and from
+ * 2 Dec the backend's own read of /ai-spend failed on every call, so every AURA chat
+ * skipped Haiku for DeepSeek - and when the DeepSeek credit ran out every chat said
+ * "could not answer" while the Anthropic bill read $0.09 a day. The cap is to stop
+ * cost, not to stop answers. ponytail: spend is uncounted while the store is
+ * unreachable; the warning below names why, so the read can be fixed.
  */
 export function makeLedger(send: (usd: number, feature: string) => Promise<number | null>, freshMs = 30_000) {
   let day = "";
@@ -56,10 +63,15 @@ export function makeLedger(send: (usd: number, feature: string) => Promise<numbe
     /** May one more call go to Anthropic? */
     async allowed(now = Date.now()): Promise<boolean> {
       if (colomboDay(now) !== day || now - at > freshMs) {
-        const total = await send(0, "check").catch(() => null);
+        let why = "no total came back";
+        const total = await send(0, "check").catch((e) => {
+          why = e instanceof Error ? e.message : String(e);
+          return null;
+        });
         if (total === null) {
-          console.warn("[ai-spend] could not read today's API spend; using the fallback model / search engine");
-          return false;
+          console.warn(`[ai-spend] could not read today's API spend (${why}); answering with Anthropic, uncounted`);
+          at = now; // ask again in freshMs, not on every call
+          return true;
         }
         day = colomboDay(now);
         spent = total;

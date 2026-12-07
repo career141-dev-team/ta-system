@@ -98,14 +98,16 @@ export function getModelForTask(_taskType: TaskType | string): string {
 const ledger = makeLedger(async (usd, feature) => {
   const base = (process.env.CONVEX_SITE_URL ?? "").trim().replace(/\/+$/, "");
   const secret = (process.env.C141_CLAUDE_BRIDGE_SECRET ?? "").trim();
-  if (!base || secret.length < 16) return null;
+  // Each refusal says why (7 Dec 2026): a bare null hid a broken read for five days.
+  if (!base) throw new Error("CONVEX_SITE_URL is not set");
+  if (secret.length < 16) throw new Error("C141_CLAUDE_BRIDGE_SECRET is not set in the Convex env");
   const res = await fetch(`${base}/ai-spend`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-c141-secret": secret },
     body: JSON.stringify({ usd, feature }),
     signal: AbortSignal.timeout(5_000),
   });
-  if (!res.ok) return null;
+  if (!res.ok) throw new Error(`${base}/ai-spend answered ${res.status}`);
   const json = (await res.json()) as { total?: unknown };
   return typeof json.total === "number" ? json.total : null;
 });
@@ -114,7 +116,7 @@ export function getAnthropicClient(timeoutMs = 30000): OpenAI {
   const create = async (params: any) => {
     const key = (process.env.ANTHROPIC_API_KEY ?? "").trim();
     if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
-    // Over today's $5 (or the total cannot be read): throw, so getAuraClient answers with DeepSeek.
+    // Over today's $5: throw, so getAuraClient answers with DeepSeek. A total that cannot be read lets Haiku answer (aiSpend.ts).
     // CONVEX_SITE_URL is always set inside a deployment; without it (the test runner) there is no store to count in.
     const counted = !!(process.env.CONVEX_SITE_URL ?? "").trim();
     if (counted && !(await ledger.allowed())) throw new Error("Anthropic: today's $5 API cap is reached");
