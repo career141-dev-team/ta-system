@@ -52,9 +52,11 @@ export function fillBlanksOnly(
  * second, different answer. Likewise notice as days or as words.
  */
 export const SAME_FACT: readonly (readonly string[])[] = [
-  ["expectedSalary", "expectedSalaryCurrency", "expectedSalaryNote"],
-  ["currentSalary", "currentSalaryCurrency", "currentSalaryNote"],
-  ["noticePeriod", "noticePeriodDays"],
+  // The ta*Text / availability names stay until admin/cleanupCandidateFields has
+  // run on live (7 Dec 2026): until then real records still hold them.
+  ["expectedSalary", "expectedSalaryCurrency", "taExpectedSalaryText", "expectedSalaryNote"],
+  ["currentSalary", "currentSalaryCurrency", "taCurrentSalaryText", "currentSalaryNote"],
+  ["noticePeriod", "noticePeriodDays", "availability"],
   ["currentTitle", "currentJobTitle"],
   ["phone", "phoneClean"],
   ["dateOfBirth", "dateOfBirthSource", "dateOfBirthNote"],
