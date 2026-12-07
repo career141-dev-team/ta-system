@@ -1,4 +1,5 @@
 import type { MenuOption } from "./PillMenu";
+import { COUNTRIES, HOME } from "../createRules";
 
 // The TA System's list filters, shared by every candidate list in an opening
 // (Scoops, LinkedIn Job applicants), so the same words filter the same way.
@@ -76,6 +77,54 @@ export const educationText = (p: Facts) => [p.qualification, p.education, ...(p.
 
 const low = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
 
+/** A country the Location box can pick, as well as a district or town. Home first. */
+export const isCountry = (v: string) => COUNTRIES.some((c) => low(c) === low(v));
+export const countryChoices = (q: string) => COUNTRIES.filter((c) => low(c).includes(low(q)));
+
+/** The nationalities offered in the picker, whatever the current results hold, so a TA always has a choice.
+ *  One word per country: "Sri Lanka" and "Sri Lankan" are the same nationality, never two tags. */
+export const NATIONALITIES = [
+  "Sri Lankan", "British", "Indian", "Pakistani", "Bangladeshi", "Nepali", "Maldivian",
+  "Emirati", "Qatari", "Saudi", "Kuwaiti", "Omani", "Bahraini", "Jordanian", "Lebanese", "Egyptian",
+  "Irish", "American", "Canadian", "Australian", "New Zealander", "Singaporean", "Malaysian",
+  "Filipino", "Thai", "Indonesian", "Vietnamese", "Chinese", "Japanese", "German", "French",
+  "Dutch", "Italian", "Cypriot", "South African", "Kenyan", "Nigerian", "Seychellois",
+];
+/** Country names as the record or the CV writes them, mapped to the one word above. */
+const COUNTRY_NATIONALITY: Record<string, string> = Object.fromEntries([
+  ["Sri Lanka", "Sri Lankan"], ["Ceylon", "Sri Lankan"], ["India", "Indian"], ["Pakistan", "Pakistani"],
+  ["Bangladesh", "Bangladeshi"], ["Nepal", "Nepali"], ["Maldives", "Maldivian"],
+  ["United Arab Emirates", "Emirati"], ["UAE", "Emirati"], ["Qatar", "Qatari"], ["Saudi Arabia", "Saudi"],
+  ["Kuwait", "Kuwaiti"], ["Oman", "Omani"], ["Bahrain", "Bahraini"], ["Jordan", "Jordanian"],
+  ["Lebanon", "Lebanese"], ["Egypt", "Egyptian"], ["United Kingdom", "British"], ["UK", "British"],
+  ["Ireland", "Irish"], ["United States", "American"], ["USA", "American"], ["Canada", "Canadian"],
+  ["Australia", "Australian"], ["New Zealand", "New Zealander"], ["Singapore", "Singaporean"],
+  ["Malaysia", "Malaysian"], ["Philippines", "Filipino"], ["Thailand", "Thai"], ["Indonesia", "Indonesian"],
+  ["Vietnam", "Vietnamese"], ["China", "Chinese"], ["Japan", "Japanese"], ["Germany", "German"],
+  ["France", "French"], ["Netherlands", "Dutch"], ["Italy", "Italian"], ["Cyprus", "Cypriot"],
+  ["South Africa", "South African"], ["Kenya", "Kenyan"], ["Nigeria", "Nigerian"], ["Seychelles", "Seychellois"],
+].map(([country, nationality]) => [low(country), nationality]));
+
+/** One spelling for a nationality: a country becomes its demonym, a demonym becomes our casing,
+ *  and anything else on a record is kept as it was written. */
+export const nationalityOf = (v: string | null | undefined): string | undefined => {
+  const t = v?.trim().replace(/\s+/g, " ");
+  if (!t) return undefined;
+  return COUNTRY_NATIONALITY[low(t)] ?? NATIONALITIES.find((n) => low(n) === low(t)) ?? t;
+};
+
+/** Local / Expat for one person against the job's country. null = nothing on file to tell. */
+export const localOf = (p: { country?: string | null; nationality?: string | null; city?: string | null }, home: string): boolean | null => {
+  const country = p.country ?? countryIn(p.city);
+  if (country) return low(country) === low(home);
+  if (p.nationality) {
+    const nat = nationalityOf(p.nationality);
+    const here = nationalityOf(home);
+    if (nat && here) return low(nat) === low(here);
+  }
+  return null;
+};
+
 /** Levels offered on every list, each with the ways a CV writes it (matched in lower
  *  case with dots and apostrophes taken out, so "B.Sc" and "Master's" read). */
 const LEVELS: [string, RegExp][] = [
@@ -135,16 +184,33 @@ const inDistrict = (d: string, name: string) => (allTowns?.get(low(d))?.has(squa
 /** The district a place belongs to ("Colombo" -> itself, "Pettah" -> "Colombo"); "" if it is neither. */
 export const districtOf = (place: string) => DISTRICTS.find((d) => low(d) === low(place)) ?? DISTRICTS.find((d) => inDistrict(d, place)) ?? "";
 
+/** The country a CV's location says, or home when it only names a district or town here. */
+export const countryIn = (location: string | null | undefined): string | undefined => {
+  const text = location ?? "";
+  const named = COUNTRIES.find((c) => new RegExp(`\\b${esc(c)}\\b`, "i").test(text));
+  if (named) return named;
+  const parts = text.split(/[,/|]/).map((part) => part.trim()).filter(Boolean);
+  return DISTRICTS.some((d) => parts.some((part) => low(part) === low(d) || inDistrict(d, part))) ? HOME : undefined;
+};
+
 /** A CV's location against a picked place: a district matches the district and every place in it,
- *  a town matches only that town (so "Pettah" does not bring in all of Colombo). */
-export function placeMatches(location: string | null | undefined, place: string): boolean {
+ *  a town matches only that town (so "Pettah" does not bring in all of Colombo), a country matches
+ *  the country on file or in the location text (and, for home, any district or town in it). */
+export function placeMatches(location: string | null | undefined, place: string, country?: string | null): boolean {
   if (!place) return true;
   const text = location ?? "";
+  const parts = text.split(/[,/|]/).map((part) => part.trim()).filter(Boolean);
+  const word = (v: string) => new RegExp(`\\b${esc(v)}\\b`, "i").test(text);
+  if (isCountry(place)) {
+    if (low(country) === low(place) || word(place)) return true;
+    // "Colombo" on its own still means Sri Lanka; another country needs its name on file.
+    return low(place) === low(HOME) && DISTRICTS.some((d) => parts.some((part) => low(part) === low(d) || inDistrict(d, part)));
+  }
   const d = DISTRICTS.find((x) => low(x) === low(place));
-  if (!d) return new RegExp(`\\b${esc(place)}\\b`, "i").test(text);
-  if (new RegExp(`\\b${esc(d)}\\b`, "i").test(text)) return true;
+  if (!d) return word(place) || low(country) === low(place);
+  if (word(d)) return true;
   // "Nugegoda, Sri Lanka": each comma-separated part is looked up in the district's places.
-  return text.split(/[,/|]/).some((part) => part.trim() && inDistrict(d, part));
+  return parts.some((part) => inDistrict(d, part));
 }
 
 /** "Any location", Sri Lanka's districts (so the list is never empty), then the rows' other places. */

@@ -21,6 +21,7 @@ import { isGone } from "../../src/lib/bin";
 import { isDeskWideUser } from "../ta/guard";
 import { mayReadOpening, NotSignedIn, uiUser } from "./me";
 import { liveFacts } from "../lib/candidateFacts";
+import { COUNTRY_BY_CODE } from "../lib/search/lists/places";
 import { inWords, recentJobs, scoopFileRefusal, uploadFault } from "./rules";
 
 const refused = (message: string) => ({ ok: false as const, message });
@@ -238,10 +239,17 @@ function recentSchool(c: { education?: { institution?: string; year?: unknown }[
 }
 
 /** The filter tags (2 Dec 2026), the same on Database CVs, Scoops and LinkedIn Job: offered from what the records hold. */
+const countryName = (v: string | null | undefined) => {
+  const t = v?.trim();
+  return t ? COUNTRY_BY_CODE.get(t.toUpperCase())?.name ?? t : null;
+};
 const filterTags = (c: Doc<"candidates"> | null) => ({
   industries: c?.industries?.length ? c.industries : c?.sector ? [c.sector] : [],
   school: c ? recentSchool(c) : null,
   nationality: c?.nationality ?? null,
+  // Country on file, for the Location box's country picks and the Nationality tags
+  // when the record has no nationality word (6 Dec 2026). The place stores LK as a code.
+  country: c ? countryName(c.locationStructured?.country ?? c.place?.country) : null,
 });
 
 /** Database CVs: what matching last found for this opening. */

@@ -54,6 +54,7 @@ type Scoop = {
   industries?: string[];
   school?: string;
   nationality?: string;
+  country?: string;
   career?: { period: string; title: string; company: string }[];
   /** The match against the job description, 0-100; absent until scored. */
   score?: number;
@@ -113,7 +114,7 @@ const toPerson = (s: Scoop): Person => ({
   id: s.id, name: s.name, title: s.title, company: s.company, city: s.location, cv: s.cv, years: s.years,
   notice: Math.round(s.notice / 30), noticeDays: s.notice,
   gender: s.gender, education: s.education, quals: s.quals ?? (s.education ? [s.education] : []),
-  industries: s.industries, school: s.school, nationality: s.nationality,
+  industries: s.industries, school: s.school, nationality: s.nationality, country: s.country,
   tags: s.skills ?? [], score: s.score ?? 0, career: s.career,
 });
 
@@ -150,7 +151,7 @@ type DoorStatus = Answer<{ uploads: { id: string; state: "reading" | "done" | "h
 type DoorScoops = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null; claimLocked?: boolean; stage?: string; replied?: boolean }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null; claimLocked?: boolean; stage?: string; replied?: boolean }[];
 }>;
 const first = (n?: string) => n?.split(" ")[0];
 const dayWords = (t: number) => {
@@ -189,7 +190,7 @@ export default function ScoopsView() {
           sentBy: p.sentBy ? first(real.names[p.sentBy]) : undefined,
           gender: p.gender ?? undefined, education: educationText(p) || undefined,
           quals: [p.qualification, ...(p.certifications ?? [])].filter((v): v is string => !!v),
-          industries: p.industries, school: p.school ?? undefined, nationality: p.nationality ?? undefined,
+          industries: p.industries, school: p.school ?? undefined, nationality: p.nationality ?? undefined, country: p.country ?? undefined,
           career: p.jobs?.length ? p.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
           score: p.score == null ? undefined : Math.round(p.score),
           linkedin: p.linkedinUrl ?? undefined, phone: p.phone ?? undefined, email: p.email ?? undefined,

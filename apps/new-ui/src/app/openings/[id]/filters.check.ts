@@ -1,6 +1,7 @@
-// The shared filter kit (meeting 26 Nov 2026). Run: node "src/app/openings/[id]/filters.check.ts"
+// The shared filter kit (meeting 26 Nov 2026). Run from apps/new-ui:
+// node --import ../../tests/alias.mjs "src/app/openings/[id]/filters.check.ts"
 import assert from "node:assert/strict";
-import { NOTICES, educationChoices, educationText, factsMatch, inBand, locationChoices } from "./filters.ts";
+import { NOTICES, countryChoices, countryIn, educationChoices, educationText, factsMatch, inBand, isCountry, locationChoices, localOf, nationalityOf, placeMatches } from "./filters.ts";
 
 // The owner's notice list, "Can start now" first.
 assert.deepEqual(NOTICES.map((o) => o.label), ["Any notice", "Can start now", "1 week", "2 weeks", "1 month", "2 months", "3 months"]);
@@ -26,4 +27,26 @@ assert.ok(factsMatch({ location: "Colombo 03" }, { location: "colombo" }) && !fa
 // The location list is never empty, and holds each place once.
 const places = locationChoices(["colombo", "Dubai", null]).map((o) => o.label);
 assert.ok(locationChoices([]).length === 26 && places.length === 27 && places.includes("Dubai"));
+// A country can be typed in the same Location box and matches the record or its location text.
+assert.ok(isCountry("India") && !isCountry("Colombo") && countryChoices("ind").includes("India"));
+assert.ok(placeMatches("Colombo, Sri Lanka", "Sri Lanka") && placeMatches("Colombo", "Sri Lanka"));
+assert.ok(placeMatches("Pettah", "Sri Lanka") && placeMatches("Dubai", "India", "India"));
+assert.ok(!placeMatches("Colombo", "India") && !placeMatches("Dubai", "Sri Lanka"));
+assert.ok(placeMatches("Nugegoda", "Colombo") && !placeMatches("Kandy", "Colombo"));
+// Nationality tags from the result rows: the record's word, then its country, then the location's country.
+assert.equal(countryIn("Colombo, Sri Lanka"), "Sri Lanka");
+assert.equal(countryIn("Nugegoda"), "Sri Lanka");
+assert.equal(countryIn("Dubai, United Arab Emirates"), "United Arab Emirates");
+assert.equal(countryIn(""), undefined);
+// One spelling per nationality: a country and its demonym are the same thing.
+assert.equal(nationalityOf("Sri Lanka"), "Sri Lankan");
+assert.equal(nationalityOf("sri lankan"), "Sri Lankan");
+assert.equal(nationalityOf("British"), "British");
+assert.equal(nationalityOf("Unknownland"), "Unknownland");
+// Local / Expat are against the job's country; nothing on file is not classified.
+assert.equal(localOf({ country: "Sri Lanka" }, "Sri Lanka"), true);
+assert.equal(localOf({ nationality: "Sri Lankan" }, "Sri Lanka"), true);
+assert.equal(localOf({ country: "India" }, "Sri Lanka"), false);
+assert.equal(localOf({ city: "Nugegoda" }, "Sri Lanka"), true);
+assert.equal(localOf({}, "Sri Lanka"), null);
 console.log("filters check: ok");

@@ -17,6 +17,7 @@ import MoveForm from "./MoveForm";
 import { warmPdf } from "./CvPages";
 import MoveDialog from "./MoveDialog";
 import { profileUrl } from "./filters";
+import { HOME } from "../createRules";
 import { STAGES } from "./pipelineRules";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
@@ -66,6 +67,7 @@ type Applicant = {
   industries?: string[];
   school?: string;
   nationality?: string;
+  country?: string;
   /** The career shown in the result row, newest first (the sample has more than the CV read). */
   career?: { period: string; title: string; company: string }[];
   /** A few skills for the row (placeholder until the CV is read). */
@@ -130,6 +132,7 @@ const toPerson = (a: Applicant): Person => ({
   industries: a.industries ?? (a.industry ? [a.industry] : []),
   school: a.school ?? a.education ?? undefined,
   nationality: a.nationality,
+  country: a.country,
   tags: a.skills ?? [],
   score: a.fit,
   career: a.career,
@@ -201,7 +204,7 @@ type DoorPosts = Answer<{
 type DoorApps = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
+  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
 // A post's applicant by its stage: still to look at, shortlisted (any stage after), or turned down.
 const tabOf = (stage: string): Tab => (stage === "new_cvs" || stage === "matched_candidates" ? "new" : stage === "rejected" ? "notfit" : "shortlisted");
@@ -326,7 +329,7 @@ export default function LinkedInJobView() {
           linkedin: x.linkedinUrl ?? undefined,
           fit: Math.round(x.score ?? 0), years: x.years ?? 0, notice: x.noticeDays ?? 0, yearsOnFile: x.years != null, noticeOnFile: x.noticeDays != null,
           age: x.age, gender: x.gender, qualification: x.qualification, education: x.education, certifications: x.certifications,
-          industries: x.industries, school: x.school ?? undefined, nationality: x.nationality ?? undefined,
+          industries: x.industries, school: x.school ?? undefined, nationality: x.nationality ?? undefined, country: x.country ?? undefined,
           career: x.jobs?.length ? x.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
           lockedBy: x.ownerId && x.ownerId !== realApps.me ? firstName(realApps.names[x.ownerId]) ?? "another TA" : undefined,
           movedFrom: x.movedFrom,
@@ -363,9 +366,11 @@ export default function LinkedInJobView() {
     p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })),
   );
   const people = rows.map(({ a }) => toPerson(a));
+  // "Local" for this list means the post's country (Sri Lanka until the post says otherwise).
+  const home = post?.country || posts[0]?.country || HOME;
   const byChosen = bySort(pf.sort);
   const shown = rows
-    .filter(({ a }) => keep(pf)(toPerson(a)) && matchesAll(draft.q, a.name, a.title, a.company, a.location, ...(a.career ?? []).flatMap((c) => [c.title, c.company])))
+    .filter(({ a }) => keep(pf, home)(toPerson(a)) && matchesAll(draft.q, a.name, a.title, a.company, a.location, ...(a.career ?? []).flatMap((c) => [c.title, c.company])))
     .sort((x, y) => byChosen(toPerson(x.a), toPerson(y.a)));
   const chips = chipsOf(pf, setPf);
   const clearAll = () => {
@@ -850,6 +855,7 @@ export default function LinkedInJobView() {
           base={NEWEST}
           rows={people}
           places={places}
+          homeCountry={home}
           onLive={setPf}
           onAsk={(q) => setFilters({ q })}
           onClear={clearAll}

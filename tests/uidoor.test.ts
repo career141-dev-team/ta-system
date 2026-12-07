@@ -111,7 +111,7 @@ eq("recent jobs: the running job first, then the latest end year, three at most"
 ]).map((j) => j.startDate), ["2019", "2014", "2010"]);
 eq("recent jobs: none is none", recentJobs(undefined), []);
 eq("matches: the career is read from candidateResumes too", read("convex/ui/opening.ts").split("export const matches")[1].includes("candidateResumes"), true);
-eq("filter tags come from the record (industries, school, nationality)", ["industries:", "recentSchool(c)", "c?.nationality"].every((k) => read("convex/ui/opening.ts").split("const filterTags")[1].split("export const matches")[0].includes(k)), true);
+eq("filter tags come from the record (industries, school, nationality, country)", ["industries:", "recentSchool(c)", "c?.nationality", "country:"].every((k) => read("convex/ui/opening.ts").split("const filterTags")[1].split("export const matches")[0].includes(k)), true);
 eq("filter tags go out on Database CVs, Scoops and LinkedIn Job", (read("convex/ui/opening.ts").match(/\.\.\.filterTags\(c\)/g) ?? []).length, 3);
 eq("scoop status: own uploads only, the reader's own stage", read("convex/ui/opening.ts").includes("up.scoopedBy === user._id") && read("convex/ui/opening.ts").includes("internal.ta.scoopUpload.status"), true);
 eq("scoop upload: the screen gets the upload's id, which its status read matches", read("convex/ui/opening.ts").includes("cvUploadId: queued.cvUploadId"), true);

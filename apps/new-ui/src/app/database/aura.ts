@@ -45,6 +45,8 @@ export type Person = {
   industries?: string[];
   school?: string;
   nationality?: string;
+  /** The country on the record (place / structured location), for country location picks. */
+  country?: string;
   noticeDays?: number;
 };
 
