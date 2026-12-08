@@ -441,7 +441,9 @@ async function load(): Promise<void> {
   // A child process's answer: the SQLite file build (table-build.ts) or the Postgres one (agent-build.ts).
   const child = <T,>(script: string, args: string[]) => new Promise<T>((done, fail) => {
     const c = fork(fileURLToPath(new URL(script, import.meta.url)), args, { stdio: ["ignore", "inherit", "inherit", "ipc"] });
-    const timer = setTimeout(() => { c.kill("SIGKILL"); fail(new Error("the build took over 10 minutes")); }, 10 * 60_000);
+    // 30 minutes (8 Dec 2026): the Postgres rebuild took 9.5 of the old 10 on the server. The old tables answer until
+    // the swap, so a slow build harms nothing; a killed one leaves the chat without the night's changes.
+    const timer = setTimeout(() => { c.kill("SIGKILL"); fail(new Error("the build took over 30 minutes")); }, 30 * 60_000);
     c.once("message", (m) => { clearTimeout(timer); done(m as T); });
     c.once("error", (e) => { clearTimeout(timer); fail(e); });
     c.once("exit", (code) => { if (code) { clearTimeout(timer); fail(new Error(`the build ended with code ${code}`)); } });
