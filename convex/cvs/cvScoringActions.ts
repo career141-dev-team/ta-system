@@ -205,14 +205,12 @@ export const processCvScoring = internalAction({
 
     // ── TIER 1: Claude first, DeepSeek straight after (scoreWithLLM) — 3 retries ──
     let tier1Success = false;
-    let tier1Usage   = { promptTokens: 0, completionTokens: 0, model: scoringModel };
 
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         const { result, usage } = await scoreWithLLM({ cv: candidate }, req as any);
         finalScore   = Math.round((weightedScore * 0.6) + (result.score * 0.4));
         finalReason  = result.reason;
-        tier1Usage   = usage;
         tier1Success = true;
         // Which of the two answered, so the log says so (6 Oct).
         scoringTier  = usage.model === "claude-subscription" ? "claude-primary" : "deepseek-primary";
@@ -224,26 +222,11 @@ export const processCvScoring = internalAction({
       }
     }
 
-    // Log Tier 1
-    await ctx.runMutation(internal.stats.stats.logNvidiaCallsBatchMutation, {
-      logs: [{
-        taskType: "cv_scoring",
-        model:           tier1Usage.model,
-        promptTokens:    tier1Usage.promptTokens,
-        completionTokens: tier1Usage.completionTokens,
-        success: tier1Success,
-        error:   tier1Success ? undefined : "Tier 1 (Claude, then DeepSeek) failed after 3 retries",
-        cvUploadId: candidate.cvUploadId ?? undefined,
-        provider: tier1Usage.model === "claude-subscription" ? "claude-subscription" : "openrouter",
-      }]
-    });
-
     // ── TIER 2: DeepSeek Fallback — only if Tier 1 failed ──────
     if (!tier1Success) {
       console.warn(`[Scoring] Tier 1 (${scoringModel}) failed for ${args.candidateId}. Trying Tier 2 fallback...`);
 
       let tier2Success = false;
-      let tier2Usage   = { promptTokens: 0, completionTokens: 0, model: scoringModel };
 
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
@@ -279,11 +262,6 @@ export const processCvScoring = internalAction({
 
           finalScore   = Math.round((weightedScore * 0.6) + (score8b * 0.4));
           finalReason  = parsed.reason || buildHeuristicReason();
-          tier2Usage   = {
-            promptTokens:    response.usage?.prompt_tokens    || 0,
-            completionTokens: response.usage?.completion_tokens || 0,
-            model: scoringModel,
-          };
           tier2Success = true;
           scoringTier  = "deepseek-fallback";
           break;
@@ -291,20 +269,6 @@ export const processCvScoring = internalAction({
           if (attempt < 2) await new Promise(r => setTimeout(r, 1000));
         }
       }
-
-      // Log Tier 2
-      await ctx.runMutation(internal.stats.stats.logNvidiaCallsBatchMutation, {
-        logs: [{
-          taskType: "cv_scoring",
-          model:           tier2Usage.model,
-          promptTokens:    tier2Usage.promptTokens,
-          completionTokens: tier2Usage.completionTokens,
-          success: tier2Success,
-          error:   tier2Success ? undefined : "Tier 2 (DeepSeek) also failed — using Tier 3 heuristic",
-          cvUploadId: candidate.cvUploadId ?? undefined,
-          provider: "openrouter",
-        }]
-      });
 
       // ── TIER 3: Smart Heuristic — guaranteed, zero API calls ─────────
       if (!tier2Success) {

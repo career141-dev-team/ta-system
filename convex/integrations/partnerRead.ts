@@ -13,7 +13,10 @@ import { internal } from "../_generated/api";
 // The contact discovery tables (9 Nov) belong to the Brevo clone's own token, like Extras.
 // Old L lists (1 Dec) hold names and phone numbers of past prospects; the Master Sheet alone reads them.
 // AURA's day plans (19 Nov) are a TA's own day, read by the TA and their lead only.
-export const PARTNER_PRIVATE_TABLES = ["taTrackingDevices", "taTrackingRows", "demoTemplateSends", "salesContacts", "salesContactRuns", "automobileContacts", "automobileContactRuns", "opsApiWrites", "opsEvents", "contactSearches", "contactSearchRows", "aiRuns", "auraDayPlans", "auraPlanTasks", "liProfiles", "liSearches", "liSeen", "liSpend", "liPools", "liCache", "liGate", "liRuns", "pastAssignments", "pastProfiles", "pastTabs", "pastSaved", "pastUses", "pastIdeas", "apiSpend"] as const;
+// The retired token tables (7 Dec) are being emptied (admin/dropTokenLogs); nothing to share.
+export const PARTNER_PRIVATE_TABLES = ["taTrackingDevices", "taTrackingRows", "demoTemplateSends", "salesContacts", "salesContactRuns", "automobileContacts", "automobileContactRuns", "opsApiWrites", "opsEvents", "contactSearches", "contactSearchRows", "aiRuns", "auraDayPlans", "auraPlanTasks", "liProfiles", "liSearches", "liSeen", "liSpend", "liPools", "liCache", "liGate", "liRuns", "pastAssignments", "pastProfiles", "pastTabs", "pastSaved", "pastUses", "pastIdeas", "apiSpend", "nvidiaTokenLogs", "tokenStatsCache", "dailyTokenStats"] as const;
+// The 14 dead tables stay listed until admin/dropDeadTables empties them and
+// they leave convex/schema.ts (7 Dec 2026): partnerRead.test checks every table.
 export const PARTNER_READ_TABLES = [
   "dailyEmailPolicy", "dailyEmails", "dailyEmailAttachments",
   "users", "teams", "teamMembers", "jobAssignments", "openingAccessRequests", "roleAuditLog",
@@ -28,7 +31,7 @@ export const PARTNER_READ_TABLES = [
   "mailboxScanJobs", "cvs", "pipeline", "followUpSequences", "notifications",
   "dashboardStatsCache", "mailboxLog", "appSettings", "searchHistory", "searchProjects", "oauthStates",
   "graphSubscriptions", "m365Accounts", "whatsappSessions", "systemStats", "dailyStats",
-  "nvidiaTokenLogs", "tokenStatsCache", "dailyTokenStats", "messageTemplates",
+  "messageTemplates",
   "whatsappNumbers", "cvScans", "locationResolutionCache", "criteriaExpansionCache",
   "cvScanResults", "mailboxScanJobResults", "mailboxCheckpoints", "sept5ReextractionState",
   "clients", "jobPosts", "briefs", "intakeItems", "linkVault", "refereeCalls", "researchReports",

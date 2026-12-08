@@ -95,7 +95,9 @@ console.log("\nThe $5 a day on the Anthropic API (convex/lib/aiSpend.ts)");
   stored = 0;
   eq("a new Colombo day reads the store again", await ledger.allowed(t + 24 * 3_600_000), true);
   const down = makeLedger(async () => null);
-  eq("a total that cannot be read is closed", await down.allowed(t), false);
+  eq("a total that cannot be read is open (7 Dec: closed left every chat silent)", await down.allowed(t), true);
+  const throws = makeLedger(async () => { throw new Error("secret missing"); });
+  eq("a read that throws is open too", await throws.allowed(t), true);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

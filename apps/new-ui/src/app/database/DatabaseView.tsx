@@ -80,8 +80,8 @@ type Project = { id: string; name: string; guide: string };
 // (ta-system #42, /api/ui/database): the engine and the desk rules.
 const DB_URL = `${OLD_SERVER}/api/ui/database`;
 const NO_LINE = "Could not reach the TA System. Check your connection and try again.";
-async function searchLive(body: { q: string; mode: "natural" | "boolean"; full?: boolean; currentIds?: string[]; guide?: string; chatId?: string } | { page: MoreRow[] }): Promise<LiveAnswer | { ok: false; message: string }> {
-  const res = await fetch(DB_URL, { method: "POST", headers: { "Content-Type": "application/json", ...(await cvHeaders(DB_URL)) }, body: JSON.stringify(body) }).catch(() => null);
+async function searchLive(body: { q: string; mode: "natural" | "boolean"; full?: boolean; currentIds?: string[]; guide?: string; chatId?: string } | { page: MoreRow[] }, signal?: AbortSignal): Promise<LiveAnswer | { ok: false; message: string }> {
+  const res = await fetch(DB_URL, { method: "POST", headers: { "Content-Type": "application/json", ...(await cvHeaders(DB_URL)) }, body: JSON.stringify(body), signal }).catch(() => null);
   const got = (await res?.json().catch(() => null)) as (LiveAnswer | { ok: false; message: string }) | null;
   return got ?? { ok: false, message: NO_LINE };
 }
@@ -440,6 +440,31 @@ export default function DatabaseView() {
   const box = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // Stop (owner 7 Dec 2026: a wrong prompt had to wait for its answer). Each run has a number;
+  // Stop marks every run so far as stopped, so its late answer is never put on screen, and
+  // cancels the request. A newer message is a newer number and shows as usual.
+  const run = useRef(0);
+  const stopped = useRef(0);
+  const ctrl = useRef<AbortController | null>(null);
+  const begin = () => {
+    const my = ++run.current;
+    ctrl.current = new AbortController();
+    return { alive: () => my > stopped.current, signal: ctrl.current.signal };
+  };
+  const stop = () => {
+    stopped.current = run.current;
+    ctrl.current?.abort();
+    clearTimeout(timer.current);
+    setThinking(false);
+    setLook(null);
+    petSay("done", "Stopped.");
+    // The last message goes back in the box to change and send again, as in ChatGPT.
+    const chat = threads.find((x) => x.id === lookChat);
+    const mine = [...(chat?.turns ?? [])].reverse().find((t) => t.from === "me");
+    if (mine && mine.from === "me" && !text.trim()) setText(mine.text);
+    if (chat) setThreads((all) => all.map((x) => (x.id === chat.id ?{ ...x, turns: [...x.turns, { id: nid(), from: "aura", text: "Stopped. Change your message and send it again." }] } : x)));
+    box.current?.focus();
+  };
 
   // A chat opened from the list arrives by the one switch.
   useGSAP(
@@ -548,11 +573,13 @@ export default function DatabaseView() {
     const q = rm && lastRan?.ran ? lastRan.ran : lastRan?.ran && !fresh ? `${lastRan.ran}
 ${t}` : t;
     const drop = fresh ? [] : [...(lastRan?.dropped ?? []), ...(rm ? [rm[1].trim()] : [])];
+    const { alive, signal } = begin();
     setThinking(true);
     setLook({ id: nid(), kind: "referees", real: 0 });
     petSay("working", "Looking through referees on our CVs…");
-    const res = await fetch(REF_URL, { method: "POST", headers: { "Content-Type": "application/json", ...(await cvHeaders(REF_URL)) }, body: JSON.stringify({ q, drop }) }).catch(() => null);
+    const res = await fetch(REF_URL, { method: "POST", headers: { "Content-Type": "application/json", ...(await cvHeaders(REF_URL)) }, body: JSON.stringify({ q, drop }), signal }).catch(() => null);
     const got = ((await res?.json().catch(() => null)) as LiveReferees | { ok: false; message: string } | null) ?? { ok: false as const, message: NO_LINE };
+    if (!alive()) return;
     const turn: Turn = got.ok ? refereeTurn(got) : { id: nid(), from: "aura", text: got.message, warn: true };
     setThreads((all) => all.map((x) => (x.id === id ? { ...x, turns: [...x.turns, turn] } : x)));
     setThinking(false);
@@ -565,6 +592,7 @@ ${t}` : t;
     const turn = threads.find((x) => x.id === chatId)?.turns.find((x) => x.id === turnId);
     const more = turn && turn.from === "aura" ? turn.more ?? [] : [];
     if (!more.length || loadingMore) return;
+    const { alive, signal } = begin();
     setLoadingMore(true);
     const key = (p: Person) => `${p.name.trim().toLowerCase()}|${p.company.trim().toLowerCase()}`;
     const initialHad = turn && turn.from === "aura" ? turn.people ?? [] : [];
@@ -573,7 +601,8 @@ ${t}` : t;
     let offset = 0;
     try {
       for (let tries = 0; tries < 4 && offset < more.length && collected.length === 0; tries++) {
-        const a = await searchLive({ page: more.slice(offset, offset + 60) });
+        const a = await searchLive({ page: more.slice(offset, offset + 60) }, signal);
+        if (!alive()) return;
         if (!a.ok) {
           petSay("failed", a.message);
           return;
@@ -590,6 +619,7 @@ ${t}` : t;
     } finally {
       setLoadingMore(false);
     }
+    if (!alive()) return;
     setThreads((all) =>
       all.map((x) => {
         if (x.id !== chatId) return x;
@@ -615,7 +645,9 @@ ${t}` : t;
     const { last } = contextOf(turns);
     const ask = readLive(t, lastRan?.ran ?? "");
     const turnId = nid();
+    const { alive, signal } = begin();
     const put = (r: Reply & { ran?: string }, persist?: { query: string; count: number }) =>
+      alive() &&
       setThreads((all) =>
         all.map((x) => {
           if (x.id !== id) return x;
@@ -645,7 +677,7 @@ ${t}` : t;
       // The person open beside the chat goes first: "where is he based" is about them, and only the first 40 are sent.
       const onScreen = [...new Set([...(picked ? [picked.id] : []), ...last.map((p) => p.id)])];
       const currentIds = onScreen.length ? onScreen : undefined;
-      const a = await searchLive({ q, mode, chatId: id, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) });
+      const a = await searchLive({ q, mode, chatId: id, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) }, signal);
       if (!a.ok) return put({ text: a.message, warn: true, ran: keep });
       const ran = mode === "natural" ? q : undefined;
       const show = (x: LiveAnswer) => {
@@ -657,12 +689,12 @@ ${t}` : t;
         );
       };
       show(a);
-      if (!a.refining) return;
+      if (!a.refining || !alive()) return;
       // The quick answer is on screen; the full engine (models read and re-rank) replaces it,
       // and the steps (one line now, under the quick list) say so.
       setThinking(false);
       setLook((l) => l && { ...l, real: 3 });
-      const full = await searchLive({ q, mode, full: true, chatId: id, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) });
+      const full = await searchLive({ q, mode, full: true, chatId: id, ...(currentIds ? { currentIds } : {}), ...(guide ? { guide } : {}) }, signal);
       if (full.ok) show(full);
     };
     try {
@@ -701,6 +733,7 @@ ${t}` : t;
           const done: Person[] = [];
           const refused: string[] = [];
           for (const p of who) {
+            if (!alive()) break;
             const r = await candidateCall({ do: "shortlistMatch", candidateId: p.id, openingId: job.id });
             if (r.ok) done.push(p);
             else refused.push(`${p.name}: ${r.message}`);
@@ -712,8 +745,9 @@ ${t}` : t;
         const refs: { asked: string; found?: Person }[] = [];
         const asked = ask.names.slice(0, 10);
         for (const name of asked) {
+          if (!alive()) break;
           setLook((l) => l && { ...l, real: 1, detail: `${refs.length + 1} of ${asked.length}` });
-          const a = await searchLive({ q: `"${name}"`, mode: "boolean" });
+          const a = await searchLive({ q: `"${name}"`, mode: "boolean" }, signal);
           const words = name.toLowerCase().split(/\s+/);
           const hit = a.ok ? a.rows.find((r) => words.every((w) => r.name.toLowerCase().includes(w))) : undefined;
           refs.push({ asked: name, found: hit ? personOf(hit, hit.hasCv ? cvUrl({ candidate: hit.id }) : undefined) : undefined });
@@ -732,8 +766,11 @@ ${t}` : t;
         else await search(`People like ${who.name}: ${who.title}${who.years ? `, around ${Math.round(who.years)} years` : ""}${who.city ? `, ${who.city} or nearby` : ""}. The same kind of work at a similar level, not ${who.name} themself.`, "natural", ` like ${who.name}`, who.id);
       } else await search(ask.q, ask.mode);
     } finally {
-      setThinking(false);
-      setLook(null);
+      // A stopped run leaves the screen to Stop (and to any newer message).
+      if (alive()) {
+        setThinking(false);
+        setLook(null);
+      }
     }
   };
 
@@ -1104,6 +1141,7 @@ ${t}` : t;
           value={text}
           onChange={setText}
           onSend={() => send(text)}
+          onStop={stop}
           busy={thinking}
           box={box}
           mode={mode}
@@ -2013,6 +2051,7 @@ function Composer({
   value,
   onChange,
   onSend,
+  onStop,
   busy,
   box,
   mode,
@@ -2021,6 +2060,7 @@ function Composer({
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
+  onStop: () => void;
   busy: boolean;
   box: React.RefObject<HTMLTextAreaElement | null>;
   mode: Mode;
@@ -2133,15 +2173,28 @@ function Composer({
         >
           <MicIcon />
         </button>
-        <button
-          type="button"
-          onClick={press}
-          disabled={!value.trim() || busy}
-          aria-label="Send"
-          className="flex size-[max(2.75rem,36px)] shrink-0 items-center justify-center rounded-full bg-brand text-white hover:bg-brand-strong disabled:opacity-40"
-        >
-          <ArrowUp />
-        </button>
+        {busy ? (
+          // While AURA searches the send button is Stop (owner 7 Dec 2026), as in ChatGPT.
+          <button
+            type="button"
+            onClick={onStop}
+            aria-label="Stop"
+            title="Stop"
+            className="flex size-[max(2.75rem,36px)] shrink-0 items-center justify-center rounded-full bg-ink text-white hover:bg-ink-2"
+          >
+            <span className="size-3 rounded-[3px] bg-current" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={press}
+            disabled={!value.trim()}
+            aria-label="Send"
+            className="flex size-[max(2.75rem,36px)] shrink-0 items-center justify-center rounded-full bg-brand text-white hover:bg-brand-strong disabled:opacity-40"
+          >
+            <ArrowUp />
+          </button>
+        )}
       </div>
     </div>
   );

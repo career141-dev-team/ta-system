@@ -16,10 +16,10 @@ const eq = (l: string, got: unknown, want: unknown) => {
 console.log("\nbackend gate (convex/ta/stages.ts)");
 const app = { cvFileId: "cv1" };
 eq("nothing on file: both asked for", backendBlockers(app, {}), ["expected salary", "notice period"]);
-eq("words count", backendBlockers(app, { taExpectedSalaryText: "Not disclosed", noticePeriod: "Not disclosed" }), []);
+eq("words count", backendBlockers(app, { expectedSalaryNote: "Not disclosed", noticePeriod: "Not disclosed" }), []);
 eq("the candidate's own words count", backendBlockers(app, { expectedSalaryNote: "Negotiable", noticePeriodDays: 30 }), []);
 eq("a number still counts", backendBlockers(app, { expectedSalary: 300000, noticePeriodDays: 0 }), []);
-eq("blank words do not", backendBlockers(app, { taExpectedSalaryText: "  ", noticePeriod: "" }), ["expected salary", "notice period"]);
+eq("blank words do not", backendBlockers(app, { expectedSalaryNote: "  ", noticePeriod: "" }), ["expected salary", "notice period"]);
 eq("current salary is never asked for", backendBlockers(app, { expectedSalary: 1, noticePeriodDays: 1 }).includes("current salary"), false);
 
 console.log("\napp check (src/lib/pipeline.ts)");

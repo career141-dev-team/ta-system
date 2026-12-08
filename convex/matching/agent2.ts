@@ -16,7 +16,7 @@ import { currentPlace, jobPlacesOf } from "../lib/search/candidatePlace";
 
 
 /** The TA judge's call; the engine's list stands when it does not answer. */
-async function judgeMatches(rows: any[], info: Map<string, any>, job: JudgeJob, tokenLogs: any[]): Promise<any[]> {
+async function judgeMatches(rows: any[], info: Map<string, any>, job: JudgeJob): Promise<any[]> {
   try {
     const { getModelForTask, getOpenAI } = await import("../lib/llm");
     const pool = rows.slice(0, JUDGE_POOL);
@@ -28,7 +28,6 @@ async function judgeMatches(rows: any[], info: Map<string, any>, job: JudgeJob, 
       max_tokens: 1800,
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
     });
-    tokenLogs.push({ taskType: "reverse_matching", model, promptTokens: res.usage?.prompt_tokens ?? 0, completionTokens: res.usage?.completion_tokens ?? 0, success: true, provider: "openrouter" });
     const verdicts = readJudge(res.choices[0]?.message?.content ?? "", pool.length);
     if (verdicts.size < pool.length / 2) {
       console.warn(`[reverse-match] TA judge answered for ${verdicts.size} of ${pool.length}; engine order kept`);
@@ -219,39 +218,11 @@ export const generateJobEmbedding = internalAction({
       Seniority: ${job.seniorityLevel || ""}
     `;
 
-    try {
-      const { embedding: jobEmbedding, usage } = await embedText(jobRequirementsText);
-      await ctx.runMutation(internal.matching.queries.updateJobEmbedding, {
-        jobId: args.jobId,
-        embedding: jobEmbedding,
-      });
-
-      await ctx.runMutation(internal.stats.stats.logNvidiaCallsBatchMutation, {
-        logs: [
-          {
-            taskType: "embedding",
-            model: usage.model,
-            promptTokens: usage.promptTokens,
-            completionTokens: 0,
-            success: true,
-          }
-        ]
-      });
-    } catch (err) {
-      await ctx.runMutation(internal.stats.stats.logNvidiaCallsBatchMutation, {
-        logs: [
-          {
-            taskType: "embedding",
-            model: "nvidia/llama-3.2-nv-embedqa-1b-v2",
-            promptTokens: 0,
-            completionTokens: 0,
-            success: false,
-            error: err instanceof Error ? err.message : String(err),
-          }
-        ]
-      });
-      throw err;
-    }
+    const { embedding: jobEmbedding } = await embedText(jobRequirementsText);
+    await ctx.runMutation(internal.matching.queries.updateJobEmbedding, {
+      jobId: args.jobId,
+      embedding: jobEmbedding,
+    });
   }
 });
 
@@ -278,7 +249,6 @@ export const runReverseMatch = internalAction({
     customPreferences: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<void> => {
-    const tokenLogs: any[] = [];
     try {
       const job = await ctx.runQuery(internal.jobs.jobs.getJob, { jobId: args.jobId });
       if (!job) return;
@@ -311,7 +281,7 @@ export const runReverseMatch = internalAction({
 
       if (activePreferences && activePreferences.trim()) {
         try {
-          const { getModelForTask, getOpenAI, logLLMUsage } = await import("../lib/llm");
+          const { getModelForTask, getOpenAI } = await import("../lib/llm");
           const model = getModelForTask("reverse_matching");
           const openai = getOpenAI("reverse_matching");
 
@@ -346,17 +316,6 @@ Return ONLY valid JSON matching this schema:
           });
 
           const content = response.choices[0]?.message?.content ?? "{}";
-          const promptTokens = response.usage?.prompt_tokens ?? 0;
-          const completionTokens = response.usage?.completion_tokens ?? 0;
-
-          tokenLogs.push({
-            taskType: "reverse_matching",
-            model,
-            promptTokens,
-            completionTokens,
-            success: true,
-            provider: "openrouter",
-          });
 
           const parsed = JSON.parse(content);
           if (parsed && typeof parsed === "object") {
@@ -412,33 +371,12 @@ Return ONLY valid JSON matching this schema:
           ${activePreferences ? `TA Recruiter Custom Preferences: ${activePreferences}` : ""}
         `;
 
-        try {
-          const embedResult = await embedText(jobRequirementsText);
-          jobEmbedding = embedResult.embedding;
-          tokenLogs.push({
-            taskType: "embedding",
-            model: embedResult.usage.model,
-            promptTokens: embedResult.usage.promptTokens,
-            completionTokens: 0,
-            success: true,
-          });
-
-          // Save the embedding to the job record
-          await ctx.runMutation(internal.matching.queries.updateJobEmbedding, {
-            jobId: args.jobId,
-            embedding: jobEmbedding,
-          });
-        } catch (err) {
-          tokenLogs.push({
-            taskType: "embedding",
-            model: "nvidia/llama-3.2-nv-embedqa-1b-v2",
-            promptTokens: 0,
-            completionTokens: 0,
-            success: false,
-            error: err instanceof Error ? err.message : String(err),
-          });
-          throw err;
-        }
+        jobEmbedding = (await embedText(jobRequirementsText)).embedding;
+        // Save the embedding to the job record
+        await ctx.runMutation(internal.matching.queries.updateJobEmbedding, {
+          jobId: args.jobId,
+          embedding: jobEmbedding,
+        });
       }
 
       // 3. Perform Precision Domain Keyword Search (using clean domain skills, avoiding filler verbs)
@@ -800,7 +738,7 @@ Return ONLY valid JSON matching this schema:
             educationInstitution: cv.educationInstitution,
             educationYear: cv.educationYear,
             expectedSalary: cv.expectedSalary,
-            availability: cv.availability,
+            availability: cv.noticePeriod,
             languages: cv.languages,
             certifications: cv.certifications,
             noticePeriodDays: cv.noticePeriodDays,
@@ -1025,7 +963,7 @@ Return ONLY valid JSON matching this schema:
           industry: synthesized?.targetDomain || job.clientIndustry,
           mustHaves: [...(synthesized?.coreDomainSkills ?? []), ...(job.requiredSkills ?? [])].slice(0, 8),
           summary: job.jobDescription,
-        }, tokenLogs);
+        });
       }
 
       // Slice the top 30 ordered highest to lowest
@@ -1047,12 +985,6 @@ Return ONLY valid JSON matching this schema:
         status: "done",
       });
 
-      if (tokenLogs.length > 0) {
-        await ctx.runMutation(internal.stats.stats.logNvidiaCallsBatchMutation, {
-          logs: tokenLogs,
-        });
-      }
-
     } catch (e) {
       console.error("Reverse match vector search error:", e);
       const job = await ctx.runQuery(internal.jobs.jobs.getJob, { jobId: args.jobId });
@@ -1061,16 +993,6 @@ Return ONLY valid JSON matching this schema:
         results: job?.reverseMatchResults || [],
         status: "error",
       });
-
-      if (tokenLogs.length > 0) {
-        try {
-          await ctx.runMutation(internal.stats.stats.logNvidiaCallsBatchMutation, {
-            logs: tokenLogs,
-          });
-        } catch (logErr) {
-          console.error("Failed to write token logs on error path:", logErr);
-        }
-      }
     }
   },
 });
@@ -1105,7 +1027,6 @@ export const backfillCandidateEmbeddings = internalAction({
     }
 
     let processed = 0;
-    const tokenLogs: any[] = [];
     for (const resume of missing) {
       try {
         if (resume.rawText && resume.rawText.trim()) {
@@ -1116,13 +1037,6 @@ export const backfillCandidateEmbeddings = internalAction({
             candidateId: resume.candidateId,
             embedding,
           });
-          tokenLogs.push({
-            taskType: "embedding",
-            model: embedResult.usage.model,
-            promptTokens: embedResult.usage.promptTokens,
-            completionTokens: 0,
-            success: true,
-          });
           processed++;
         } else {
           // If candidate resume has no raw text, embed a dummy text to avoid infinite loops
@@ -1132,35 +1046,10 @@ export const backfillCandidateEmbeddings = internalAction({
             candidateId: resume.candidateId,
             embedding,
           });
-          tokenLogs.push({
-            taskType: "embedding",
-            model: embedResult.usage.model,
-            promptTokens: embedResult.usage.promptTokens,
-            completionTokens: 0,
-            success: true,
-          });
           processed++;
         }
       } catch (err) {
         console.error(`Failed to backfill embedding for candidate ${resume.candidateId}:`, err);
-        tokenLogs.push({
-          taskType: "embedding",
-          model: "nvidia/llama-3.2-nv-embedqa-1b-v2",
-          promptTokens: 0,
-          completionTokens: 0,
-          success: false,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
-
-    if (tokenLogs.length > 0) {
-      try {
-        await ctx.runMutation(internal.stats.stats.logNvidiaCallsBatchMutation, {
-          logs: tokenLogs,
-        });
-      } catch (logErr) {
-        console.error("Failed to write backfill token logs:", logErr);
       }
     }
 

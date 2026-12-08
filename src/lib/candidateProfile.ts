@@ -139,7 +139,7 @@ export function mapProfile(raw: RawProfile): CandidateProfile {
     roleFamily: str(c.roleFamily),
     sector: str(c.sector),
     source: str(c.firstSourceChannel) ?? str(c.sourceChannel),
-    availability: str(c.availability),
+    availability: str(c.noticePeriod),
     employmentStatus: str(c.employmentStatus),
     noticePeriodText: str(c.noticePeriod),
     age: typeof c.age === "number" ? c.age : null,

@@ -102,7 +102,7 @@ When `main` has moved on, bring it into your branch before asking for review
 
 ## Plan 2 — on the server
 
-One VPS (94.136.189.48). Code reaches it **only** through the release pipeline.
+One VPS (213.136.65.161, Contabo; moved from 94.136.189.48 in Dec 2026). Code reaches it **only** through the release pipeline.
 Details and addresses: [`deploy/production/README.md`](../deploy/production/README.md).
 
 | Piece | Runs as | Changed by |

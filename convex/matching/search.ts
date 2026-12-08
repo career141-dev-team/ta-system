@@ -2,7 +2,6 @@ import { v } from "convex/values";
 import { internalQuery, internalMutation, internalAction } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { logLLMUsage, OPENROUTER_PRIMARY_MODEL } from "../lib/llm";
 import { extractConversationRequirements, buildSearchTerms, type SearchRequirements } from "../lib/jdParser";
 import { employerMatch, excludedByEmployer } from "../lib/employers";
 import { cvFileMissing } from "../../src/lib/cvMissing";
@@ -233,7 +232,6 @@ export const aiSearch = internalAction({
   }> => {
     const fetchLimit = 100;
     const isQueryEmpty = !args.query || !args.query.trim();
-    const tokenLogs: any[] = [];
     // How long each step took, logged once per search — the first thing to read
     // when a search feels slow.
     const t0 = Date.now();
@@ -281,13 +279,6 @@ export const aiSearch = internalAction({
       const parseResult = await extractConversationRequirements(args.query.split(/\n+/));
       mark("read_query", parseStarted);
       parsedReq = parseResult.requirements;
-      tokenLogs.push({
-        taskType: "jd_extraction",
-        model: parseResult.usage.model,
-        promptTokens: parseResult.usage.promptTokens,
-        completionTokens: parseResult.usage.completionTokens,
-        success: true,
-      });
     }
 
     const effectiveReq: SearchRequirements = {
@@ -313,24 +304,9 @@ export const aiSearch = internalAction({
       const embedResult = await embedding;
       if ("embedding" in embedResult) {
         queryEmbedding = embedResult.embedding;
-        tokenLogs.push({
-          taskType: "embedding",
-          model: embedResult.usage.model,
-          promptTokens: embedResult.usage.promptTokens,
-          completionTokens: 0,
-          success: true,
-        });
       } else {
         const err = embedResult.error;
         console.error("NVIDIA embedding call failed, falling back to keyword-only search:", err);
-        tokenLogs.push({
-          taskType: "embedding",
-          model: "nvidia/llama-3.2-nv-embedqa-1b-v2",
-          promptTokens: 0,
-          completionTokens: 0,
-          success: false,
-          error: err instanceof Error ? err.message : String(err),
-        });
       }
     }
 
@@ -743,16 +719,8 @@ export const aiSearch = internalAction({
       if (batchToScore.length > 0) {
         const rescoreStarted = Date.now();
         try {
-          const { evaluations, usage } = await scoreBatchWithLLM(batchToScore, effectiveReq, "search_ranking");
+          const { evaluations } = await scoreBatchWithLLM(batchToScore, effectiveReq, "search_ranking");
           mark("rescore", rescoreStarted);
-          tokenLogs.push({
-            taskType: "search_ranking",
-            model: usage.model,
-            promptTokens: usage.promptTokens,
-            completionTokens: usage.completionTokens,
-            success: true,
-            provider: "nvidia",
-          });
 
           scoredAmbiguousBatch = batchToScore.map((c) => {
             const evalResult = evaluations.get(c.index);
@@ -764,15 +732,6 @@ export const aiSearch = internalAction({
             };
           });
         } catch (err) {
-          tokenLogs.push({
-            taskType: "search_ranking",
-            model: "meta/llama-3.1-70b-instruct",
-            promptTokens: 0,
-            completionTokens: 0,
-            success: false,
-            error: err instanceof Error ? err.message : String(err),
-            provider: "nvidia",
-          });
           scoredAmbiguousBatch = batchToScore.map((c) => ({
             ...c,
             llmScore: { score: c.overallScore, reason: buildDeterministicTaReason(c, effectiveReq) },
@@ -823,16 +782,6 @@ export const aiSearch = internalAction({
         };
       });
 
-    if (tokenLogs.length > 0) {
-      try {
-        await ctx.runMutation(internal.stats.stats.logNvidiaCallsBatchMutation, {
-          logs: tokenLogs,
-        });
-      } catch (logErr) {
-        console.error("Failed to write token logs for aiSearch:", logErr);
-      }
-    }
-
     mark("total", t0);
     console.log(`[aiSearch] timings ms ${JSON.stringify(timings)} candidates=${candidates.length} results=${results.length}`);
     return { interpretation: interp, results };
@@ -880,37 +829,7 @@ export const semanticSearch = internalAction({
   handler: async (ctx, args) => {
     // 1. Embed query
     const { embedText } = await import("./agent2.js");
-    let queryEmbedding: number[];
-    try {
-      const embedResult = await embedText(args.query);
-      queryEmbedding = embedResult.embedding;
-
-      await ctx.runMutation(internal.stats.stats.logNvidiaCallsBatchMutation, {
-        logs: [
-          {
-            taskType: "embedding",
-            model: embedResult.usage.model,
-            promptTokens: embedResult.usage.promptTokens,
-            completionTokens: 0,
-            success: true,
-          }
-        ]
-      });
-    } catch (err) {
-      await ctx.runMutation(internal.stats.stats.logNvidiaCallsBatchMutation, {
-        logs: [
-          {
-            taskType: "embedding",
-            model: "nvidia/llama-3.2-nv-embedqa-1b-v2",
-            promptTokens: 0,
-            completionTokens: 0,
-            success: false,
-            error: err instanceof Error ? err.message : String(err),
-          }
-        ]
-      });
-      throw err;
-    }
+    const { embedding: queryEmbedding } = await embedText(args.query);
 
     // 2. Vector search
     const results = await ctx.vectorSearch("candidateResumes", "vector_index_candidates", {
