@@ -232,6 +232,7 @@ Pre-merge checklist:
 6. Anything changing what users see or what reaches candidates is flagged for the owner; any live change goes only through the release pipeline (never `convex deploy/run/import/env set` from a laptop, never point a local run at a live address). Use /merge-teammate for teammate branches.
 
 ## History
+- 2026-12-08 `sanjeev200009/sharepoint-fingerprints`: `pastWork/fingerprints:run` reads every file the copy put in R2 and keeps one `pastFiles` row each (year, client, position from the folders, name, size, SHA-256 = `cvUploads.fileHash`, kind cv/sheet/other; private to the partner API). `{"dryRun": true}` counts: files in R2, fingerprinted, and over those the CVs we hold (fingerprint in `cvUploads` or `candidates`), repeats inside SharePoint, new unique CVs. `{"dryRun": false}` hashes 12 at a time for 4 minutes a run until done (one-off; restarts itself if a run dies, starting again resumes). R2 only read. Rules `convex/lib/sharePointFiles.ts`, test `tests/sharepointfiles.test.ts`. Next: the batch-002 hand-over list for the bulk reading, then the Master Sheet folder screens.
 - 2026-12-07 `sanjeev200009/sharepoint-copy`: `pastWork/copySharePoint:run` copies the old CV library (SharePoint `CVUploads/ORIGINAL`: every CV and master sheet, 2022-2026 and OLD DATA) into R2 file for file under `sharepoint/CVUploads/ORIGINAL/...`. `{"dryRun": true}` counts (also the progress check); `{"dryRun": false}` hands over to the server, one run lists SharePoint and R2, then runs copy four files at a time (streamed) for 4 minutes each until done. A file already in R2 at the same size is left, so starting again resumes. Left: the top `OLD DATA.zip` (a zipped copy of OLD DATA), `~$` temp files and files over 300 MB. Rules in `convex/lib/sharePointCopy.ts`, test `tests/sharepointcopy.test.ts`. Nothing reads the copies yet.
 - 2026-12-03 New UI Excel Tables redrawn to the designer's frame (Figma 1705:5273): person cards instead of a table; L-sheets under one sheet pill; eye-marked / added by / when / gender / education / location / notice under "Filters"; "Add-ons" is a toggle; "View all N" replaces "Show 25 more". The card's number is the bulk pick box. Same actions and rules (`apps/new-ui/src/app/openings/[id]/ExcelTablesView.tsx`).
 - 2026-12-02 `sanjeev200009/referee-reread`: a one-off re-read (`admin/cvRereadRun:run`, dry run first) gives referees to people whose CV has a referee section but none saved, through `saveExtractedReferees` with `onlyIfNone`; `hasRefereeSection` in `convex/lib/refereeCheck.ts`. More referees for Referral Search; nothing in this feature's code changes.
@@ -281,9 +282,9 @@ Pre-merge checklist:
 - 2026-11-18 Similar designation feeds Suggestions: Research's other names for the job are searched first (src/lib/similarTitles.ts, sourcing + claudeSourcing prompts), no extra queries.
 
 <!-- skill-meta
-verified-commit: dacbabd1
-verified-hash: 819fa22a70681a50d70aa7016c166c836f53eca9
-verified-date: 2026-12-03
+verified-commit: c5de0798
+verified-hash: f38ea4a3ca5d697d21f17ef3389f972e6546a377
+verified-date: 2026-12-08
 sources:
   src/app/openings/[id]/hh/**
   src/app/openings/[id]/sourcingGate.ts
