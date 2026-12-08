@@ -1,0 +1,42 @@
+# Requests for compare.ts, one per line; ">>" starts the next message of the same chat.
+# From the graded test jobs (tests/chipsearch/holdout.json, 26 Nov 2026). Add real ones from the Database chat.
+acct colombo 5y big4
+snr accountant dubai cima part
+internal auditor doha acca
+bank credit analyst kandy
+fin analyst london cfa >> women only pls
+hr exec colombo 3-5 yrs chrm
+recruiter dubai female under 35
+HR manager bangalore cipd
+hr officer galle >> add kurunegala too
+sales exec manchester / birmingham 2y
+area sales mgr fmcg sri lanka
+key account manager riyadh arabic
+bde mumbai male 25-32
+java dev colombo 4+ yrs
+qa eng istqb chennai
+data scientist aws cert uk
+it support dubai >> srilankans only >> with ccna
+devops eng gulf exp
+civil eng 8 yrs gulf worked ceng
+QS colombo rics
+senior QS abu dhabi
+mech engineer qatar nebosh
+elec eng 28-40 male kerala
+hse officer oman nebosh
+staff nurse dubai dha
+nurse riyadh scfhs female
+RN uk nmc 3 yrs
+icu nurse colombo >> slnc registered >> asiri exp
+chef de partie 5 star dubai
+front office exec hotel colombo or galle
+steward maldives resort under 30
+sous chef male kandy
+pa to ceo colombo female
+admin officer jaffna
+receptionist doha
+office mgr pune 6y
+procurement exec colombo 2-4y
+merchandiser brandix mas
+driver gcc licence
+accountant kuwait >> not big4 >> aat or acca

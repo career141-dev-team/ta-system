@@ -28,3 +28,15 @@ chmod 600 "$file"
 echo "Backup: $file ($(du -h "$file" | cut -f1))"
 
 ls -1t "$DIR"/convex-*.dump 2>/dev/null | tail -n +8 | xargs -r rm -f
+
+# The chip search's own store (8 Dec 2026), when it exists: its cards cost AI to rebuild. A failed dump of it
+# is reported and does not stop the release.
+if [ "$(docker exec "$CONTAINER" psql -U "$PGUSER" -d "$DB" -Atc "select 1 from pg_database where datname = 'chip_search'")" = "1" ]; then
+  chip="$DIR/chip-search-$(date -u +%Y%m%dT%H%M%SZ)-${COMMIT}.dump"
+  if docker exec "$CONTAINER" pg_dump -U "$PGUSER" -d chip_search -Fc > "$chip.partial"; then
+    mv "$chip.partial" "$chip" && chmod 600 "$chip" && echo "Backup: $chip ($(du -h "$chip" | cut -f1))"
+  else
+    rm -f "$chip.partial"; echo "::warning::The chip_search backup failed; the release goes on."
+  fi
+  ls -1t "$DIR"/chip-search-*.dump 2>/dev/null | tail -n +8 | xargs -r rm -f
+fi

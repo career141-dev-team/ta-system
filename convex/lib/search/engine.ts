@@ -140,6 +140,17 @@ export class Engine {
     }
   }
 
+  /** One card in, replacing any earlier card for the same person (a card built at extraction, 8 Dec 2026). */
+  add(p: Profile): void {
+    const out = (l: Profile[]) => { const i = l.findIndex((x) => x.id === p.id); if (i >= 0) l.splice(i, 1); };
+    out(this.profiles); out(this.noRole);
+    for (const l of this.byRole.values()) out(l);
+    if (!p.searchable) return;
+    this.profiles.push(p);
+    if (!p.roles.length) this.noRole.push(p);
+    for (const r of p.roles) { let l = this.byRole.get(r); if (!l) this.byRole.set(r, (l = [])); l.push(p); }
+  }
+
   /** Who could pass the musts: a current-role must narrows to that role (and people with no role, counted as unknown). */
   private pool(musts: Chip[]): Profile[] {
     const role = musts.find((c) => c.field === "role" && !c.not && c.qualifier !== "ever");

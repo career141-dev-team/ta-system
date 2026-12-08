@@ -171,8 +171,12 @@ const TOOLS = [
   },
 ];
 
-export function createAgent(cards: any[], search: ReturnType<typeof createSearch>, callModel: AgentModelCaller) {
-  const byId = new Map<string, any>(cards.map((c) => [c.id, c]));
+/** The cards in memory, or (Stage 2, pool.ts) fetched by id, with the word scan run in Postgres. */
+export type Agent1CardSource = any[] | { byIds: (ids: string[]) => Promise<Map<string, any>>; wordScan?: (must: string[], any: string[], limit: number) => Promise<any[]> };
+
+export function createAgent(cards: Agent1CardSource, search: ReturnType<typeof createSearch>, callModel: AgentModelCaller) {
+  const inMemory = Array.isArray(cards);
+  const memById = inMemory ? new Map<string, any>(cards.map((c) => [c.id, c])) : null;
 
   const summaryOf = (c: any, genders: Record<string, "f" | "m">, score?: number, why?: string[]) => {
     const g = genders[c.id] ?? normGender(c.gender);
@@ -216,12 +220,21 @@ export function createAgent(cards: any[], search: ReturnType<typeof createSearch
     };
   };
 
-  return async function runAgent(input: AgentInput): Promise<AgentResult | null> {
+  return Object.assign(async function runAgent(input: AgentInput): Promise<AgentResult | null> {
     const t0 = Date.now();
+    const byId = memById ?? new Map<string, any>();
+    const loadIds = async (ids: string[]) => {
+      if (inMemory) return;
+      const missing = [...new Set(ids.map(String).filter((id) => id && !byId.has(id)))];
+      if (!missing.length) return;
+      const fetched = await (cards as { byIds: (ids: string[]) => Promise<Map<string, any>> }).byIds(missing);
+      for (const [id, c] of fetched) byId.set(id, c);
+    };
     const genders = input.genders ?? {};
     const want = normGender(input.wantGender ?? null);
     const wrong = want === "f" ? "m" : want === "m" ? "f" : null;
     const seenIds = new Set<string>();
+    await loadIds(input.currentIds ?? []);
     const currentIds = (input.currentIds ?? []).filter((id) => byId.has(id)).slice(0, 40);
     for (const id of currentIds) seenIds.add(id);
 
@@ -341,6 +354,7 @@ export function createAgent(cards: any[], search: ReturnType<typeof createSearch
             };
           } else if (call.name === "inspect_cards") {
             const ids = (Array.isArray(call.input.ids) ? call.input.ids : []).map(String).slice(0, 30);
+            await loadIds(ids);
             const found = ids
               .map((id) => byId.get(id))
               .filter((c): c is any => !!c && isAllowedGender(c.id));
@@ -354,10 +368,18 @@ export function createAgent(cards: any[], search: ReturnType<typeof createSearch
               .map((w) => String(w ?? "").toLowerCase().trim())
               .filter(Boolean);
             const lim = Math.max(1, Math.min(60, Number(call.input.limit) || 40));
-            const pool =
-              Array.isArray(call.input.withinIds) && call.input.withinIds.length
-                ? call.input.withinIds.map((id) => byId.get(String(id))).filter(Boolean)
-                : cards;
+            let pool: any[] = [];
+            if (Array.isArray(call.input.withinIds) && call.input.withinIds.length) {
+              const wIds = call.input.withinIds.map((id) => String(id));
+              await loadIds(wIds);
+              pool = wIds.map((id) => byId.get(id)).filter(Boolean);
+            } else if (inMemory) {
+              pool = cards as any[];
+            } else if ((cards as { wordScan?: unknown }).wordScan) {
+              // No cards in memory (Stage 2): the database finds who holds the words; the checks below still run.
+              pool = await (cards as { wordScan: (m: string[], a: string[], l: number) => Promise<any[]> }).wordScan(must, any, lim);
+              for (const c of pool) byId.set(c.id, c);
+            }
             const matches: any[] = [];
             for (const c of pool) {
               if (!isAllowedGender(c.id)) continue;
@@ -390,5 +412,5 @@ export function createAgent(cards: any[], search: ReturnType<typeof createSearch
     }
 
     return null;
-  };
+  }, { /** A card built since the load (POST /cards). */ add: (c: any) => { if (memById) memById.set(c.id, c); } });
 }

@@ -152,18 +152,16 @@ const SIMILAR_TOOL = {
   input_schema: { type: "object", properties: { text: { type: "string", description: "One sentence describing the person wanted." }, sql: { type: "string", description: "Optional: a SELECT returning ids (up to 5,000) to search among." } }, required: ["text"] },
 };
 
-export function createQueryAgent(cards: any[], query: Query, tables: string, callModel: AgentModelCaller, extras: Extras = {}) {
-  const byId = new Map<string, any>(cards.map((c) => [c.id, c]));
+export type AgentCardSource = any[] | { byIds: (ids: string[]) => Promise<Map<string, any>> };
+
+export function createQueryAgent(cards: AgentCardSource, query: Query, tables: string, callModel: AgentModelCaller, extras: Extras = {}) {
+  const inMemory = Array.isArray(cards);
+  const memById = inMemory ? new Map<string, any>(cards.map((c) => [c.id, c])) : null;
   const sys = system(tables)
     + (extras.rank ? "\n- A list too big to read is put in order with rank before you choose from it." : "")
     + (extras.similar ? "\n- For a kind of person or experience, rather than a fact or a word, use similar - on its own, or among the people your query kept." : "");
   const tools = [TOOLS[0], TOOLS[1], ...(extras.rank ? [RANK_TOOL] : []), ...(extras.similar ? [SIMILAR_TOOL] : []), TOOLS[2]];
-  const brief = (c: any) => ({ title: c.title || c.jobs?.[0]?.title || "", company: c.jobs?.[0]?.company || "", place: PLACE_BY_ID.get(c.place)?.name ?? null, years: c.years ?? null });
-  /** The ids a SELECT returns, as people we hold. */
-  const idsOf = async (sql: string): Promise<{ ids: string[] } | { error: string }> => {
-    const a = await query(sql, LIST_MAX);
-    return a.ok ? { ids: [...new Set(a.rows.map((r) => String(r[0])).filter((id) => byId.has(id)))] } : { error: a.error };
-  };
+  const brief = (c: any) => ({ title: c?.title || c?.jobs?.[0]?.title || "", company: c?.jobs?.[0]?.company || "", place: PLACE_BY_ID.get(c?.place)?.name ?? null, years: c?.years ?? null });
 
   const cardOf = (c: any, genders: Record<string, "f" | "m">) => {
     const lv = c.level ?? c.jobs?.[0]?.level;
@@ -183,9 +181,25 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
     };
   };
 
-  return async function runQueryAgent(input: AgentInput & { last?: LastSearch | null }): Promise<QueryAgentResult | null> {
+  return Object.assign(async function runQueryAgent(input: AgentInput & { last?: LastSearch | null }): Promise<QueryAgentResult | null> {
     const t0 = Date.now();
+    const byId = memById ?? new Map<string, any>();
+    const loadIds = async (ids: string[]) => {
+      if (inMemory) return;
+      const missing = [...new Set(ids.map(String).filter((id) => id && !byId.has(id)))];
+      if (!missing.length) return;
+      const fetched = await (cards as { byIds: (ids: string[]) => Promise<Map<string, any>> }).byIds(missing);
+      for (const [id, c] of fetched) byId.set(id, c);
+    };
+    const idsOf = async (sql: string): Promise<{ ids: string[] } | { error: string }> => {
+      const a = await query(sql, LIST_MAX);
+      if (!a.ok) return { error: a.error };
+      const raw = a.rows.map((r) => String(r[0]));
+      await loadIds(raw);
+      return { ids: [...new Set(raw.filter((id) => byId.has(id)))] };
+    };
     const genders = input.genders ?? {};
+    await loadIds(input.currentIds ?? []);
     const current = (input.currentIds ?? []).filter((id) => byId.has(id)).slice(0, 40);
     // Everyone a query or a card read returned this turn, plus who is on screen. Nobody else can be shown.
     const seen = new Set<string>(current);
@@ -422,6 +436,7 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
         if (call.name === "query") {
           const a = await query(String(call.input.sql ?? ""));
           if (a.ok) {
+            await loadIds(a.rows.flatMap((row) => row.filter((v): v is string => typeof v === "string")));
             for (const row of a.rows) for (const v of row) note(v);
             const listed = a.rows.map((r) => String(r[0])).filter((id) => byId.has(id));
             if (listed.length) lastIds = listed;
@@ -432,7 +447,9 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
           } else out = { error: a.error };
         } else if (call.name === "read_people") {
           const withCv = call.input.with_cv === true;
-          const found = (Array.isArray(call.input.ids) ? call.input.ids : []).map((id) => byId.get(String(id))).filter(Boolean).slice(0, withCv ? 10 : 30);
+          const reqIds = (Array.isArray(call.input.ids) ? call.input.ids : []).map((id) => String(id)).slice(0, withCv ? 10 : 30);
+          await loadIds(reqIds);
+          const found = reqIds.map((id) => byId.get(id)).filter(Boolean);
           for (const c of found) seen.add(c.id);
           // The ids are our own (looked up in the cards above), so they can go into the query as they are.
           const cv = new Map<string, string>();
@@ -473,6 +490,7 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
             const r = await extras.similar(String(call.input.text ?? ""), list ? list.ids : null, SHOWN_MAX);
             if (!r.ok) out = { error: r.error };
             else {
+              await loadIds(r.hits.map((h) => h.id));
               const hits = r.hits.filter((h) => byId.has(h.id));
               for (const h of hits) seen.add(h.id);
               lastPeople = hits.map((h) => ({ id: h.id, fit: Math.max(40, Math.min(95, Math.round(h.similarity * 100) + 30)) }));
@@ -488,5 +506,5 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
       messages.push({ role: "user", content: results });
     }
     return salvage(MAX_STEPS);
-  };
+  }, { /** A card built since the load (POST /cards). */ add: (c: any) => { if (memById) memById.set(c.id, c); } });
 }
