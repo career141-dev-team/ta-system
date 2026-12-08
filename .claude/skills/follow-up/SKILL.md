@@ -341,13 +341,14 @@ Repo hard rules that apply: never run `convex deploy|run|import|env set` against
 - 2026-11-10 `jobPosts.publicUrl` (the job's public linkedin.com/jobs/view page, edited on the post as "Public job link", validated in `updatePost`): `roleLink` takes its job number first, then `externalUrl`'s (usually the Recruiter link, which carries none). The post card warns when a LinkedIn post has no public link.
 - 2026-11-10 Marketing cutoff (owner): before sending `career141_application_connect`, `sendMetaTemplate` asks Meta (`GET {wabaId}/message_templates?name=...`, wabaId from `wabaForPhone`, else `META_WABA_ID`, else the main account) and `applicationTemplateHold` holds the send unless it is APPROVED + UTILITY (also when Meta cannot be asked): logged failed, `retryTemplateTomorrow`, admins belled once a day (`tellAdminsTemplateHeld`, appSettings key `application_template_held`). The Marketing fallback for applicants is removed: an applicant never gets `career141_initial_outreach`.
 - 2026-11-10 Two main templates for everyone (owner): the first WhatsApp to ANY candidate, applied or headhunted, is `career141_application_connect`; the reminder is `career141_followup_reminder`. `career141_initial_outreach` (Marketing) is sent to nobody. `REQUIRED_TEMPLATES` (Check with Meta / Ready) is now those two. The Settings demo's first button sends the application template (third button removed).
+- 2026-12-08 The first WhatsApp is now `career141_candidate_connect` (owner; every old `career141_application_connect`, `career141_initial_outreach` and `career141_application_update` deleted on all TA accounts the same day, submitted first on Shakya's account). Six blanks: name, the TA's first name (`taFirstName`, owner else first assigned TA via `getOpeningLinks.taName`), role, `industryPhrase` ("apparel company" from `jobs.clientIndustry`; "company" alone when the field holds a word of `clientName`, so the client is never named), link, `applicationDetails`. Old name cannot be reused for ~4 weeks.
 - 2026-11-10 The Marketing cutoff covers the reminder too: `career141_followup_reminder` is checked with Meta before each send the same way (`applicationTemplateHold(found, name)`); a re-labelled or missing reminder is held, retried tomorrow, admins belled "Automatic WhatsApp to candidates stopped".
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 
 <!-- skill-meta
-verified-commit: 26216025
-verified-hash: 7cb4f662187c6c85cd44291147d6d431d6da5140
-verified-date: 2026-12-02
+verified-commit: 1a72f2ee
+verified-hash: 20692d5bcc444a33ae76beb810263c10b13efe87
+verified-date: 2026-12-08
 sources:
   convex/lib/jdFacts.ts
   tests/jdfacts.test.ts
