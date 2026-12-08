@@ -35,6 +35,7 @@ import { r2FromEnv, r2Get, cachePath } from "./r2";
 import { scrub, searchText } from "./read";
 import { cleanChipSettings, type ChipSettings } from "../../convex/lib/search/chipSettings";
 import { storeIsPg, writerPool, readerPool, pgQuerier, ensureSchema, readCards, upsertCards, upsertCvRows } from "./pg";
+import { engineIsPg, countCards, cardsByIds, poolCards, distinctCompanies } from "./pool";
 import { agentTablesExist, upsertPerson } from "./pgtable";
 import { describeTableWith } from "./table";
 import { card as cardOf } from "../../convex/lib/search/card";
@@ -312,6 +313,7 @@ let cardList: any[] = [];
 let wantAgent = false;
 // Where the cards came from at the last load: "file" also when the store was switched on but empty.
 let storeNow: "postgres" | "file" = "file";
+let engineNow: "postgres" | "memory" = "memory";
 // Ranked lists waiting for their AI check (/check), by the search words.
 const ranked = new Map<string, any>();
 // Cached agent answers (15 min) so repeating the exact same prompt returns consistent results.
@@ -371,15 +373,36 @@ async function loadFromPg(): Promise<any[]> {
 async function load(): Promise<void> {
   const t0 = Date.now();
   let pgStore = storeIsPg();
-  let list: any[] = pgStore ? await loadFromPg().catch((e) => { log("the Postgres store could not be read", String(e)); return []; }) : [];
-  // An empty or unreadable store (switched on before the first import finished) must not empty the search:
-  // the cards file answers, as before the switch (8 Dec 2026).
-  if (pgStore && list.length < 1000) {
-    log(`the Postgres store holds ${list.length} cards - reading the cards file instead`);
-    pgStore = false;
-    list = [];
+  let pgEngine = pgStore && engineIsPg();
+  let pgCount = 0;
+  let list: any[] = [];
+  if (pgEngine) {
+    try {
+      const pool = writerPool();
+      await ensureSchema(pool);
+      pgCount = await countCards(pool);
+      if (pgCount < 1000) {
+        log(`the Postgres store holds ${pgCount} cards - reading the cards file instead`);
+        pgStore = false;
+        pgEngine = false;
+      }
+    } catch (e) {
+      log("the Postgres store could not be read", String(e));
+      pgStore = false;
+      pgEngine = false;
+    }
+  } else if (pgStore) {
+    list = await loadFromPg().catch((e) => { log("the Postgres store could not be read", String(e)); return []; });
+    // An empty or unreadable store (switched on before the first import finished) must not empty the search:
+    // the cards file answers, as before the switch (8 Dec 2026).
+    if (list.length < 1000) {
+      log(`the Postgres store holds ${list.length} cards - reading the cards file instead`);
+      pgStore = false;
+      list = [];
+    }
   }
   storeNow = pgStore ? "postgres" : "file";
+  engineNow = pgEngine ? "postgres" : "memory";
   if (!pgStore) {
     const rl = readline.createInterface({ input: fs.createReadStream(FILE, "utf8"), crlfDelay: Infinity });
     for await (const line of rl) {
@@ -403,13 +426,14 @@ async function load(): Promise<void> {
       log(`gender from first names: ${filled} cards`);
     } catch { /* no file yet: the cards keep their own */ }
   }
-  cardList = list;
-  search = createSearch(list, ask);
-  agent = createAgent(list, search, callAgentModel);
+  cardList = pgEngine ? [] : list;
+  const cardFetcher = pgEngine ? { byIds: (ids: string[]) => cardsByIds(writerPool(), ids) } : list;
+  search = createSearch(pgEngine ? { cardsFor: (q) => poolCards(writerPool(), q) } : list, ask);
+  agent = createAgent(cardFetcher, search, callAgentModel);
   agentCache.clear();
-  cards = list.length;
+  cards = pgEngine ? pgCount : list.length;
   loadedAt = new Date().toISOString();
-  log(`loaded ${cards} cards in ${Date.now() - t0} ms`);
+  log(`loaded ${cards} cards (${engineNow}) in ${Date.now() - t0} ms`);
   // 28 Nov 2026: the same cards as a table the query agent searches (table.ts, agent2.ts).
   // Built into a file in the container's own temp folder, which the query worker opens
   // read-only (query.ts); the old file goes once the new one is in use.
@@ -448,13 +472,13 @@ async function load(): Promise<void> {
     const scorer = search;
     const similar = createSimilar();
     const rank = async (ids: Set<string>, job: string, max = 60) => {
-      const r = await scorer!([job], { inspect: false, keepAll: true });
+      const r = await scorer!([job], { inspect: false, keepAll: true, ids: [...ids] });
       const hits = (r.all as any[]).filter((h) => ids.has(h.card.id));
       return { placed: hits.length, hits: hits.slice(0, max).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
     };
-    const employers = companyIndex(list.flatMap((c) => (Array.isArray(c.jobs) ? c.jobs.map((j: any) => String(j?.company ?? "")) : [])));
+    const employers = companyIndex(pgEngine ? await distinctCompanies(writerPool()) : list.flatMap((c) => (Array.isArray(c.jobs) ? c.jobs.map((j: any) => String(j?.company ?? "")) : [])));
     fast = createFast({ ask, query: querier.query, rank, employers, cvText: built.cvRows > 0, pg: pgStore });
-    agent2 = createQueryAgent(list, querier.query, built.tables, callAgent2Model, {
+    agent2 = createQueryAgent(cardFetcher, querier.query, built.tables, callAgent2Model, {
       rank,
       ...(similar ? { similar } : {}),
       cvFull: async (ids) => cvFull(ids),
@@ -518,13 +542,17 @@ async function newCard(secret: unknown, b: any): Promise<{ code: number; body: u
   const extra = { id, t: searchText(rec, Array.isArray(b.jobs) ? b.jobs : undefined, text), n: name, e: typeof rec.hasEmail === "boolean" ? rec.hasEmail : undefined, p: rec.hasPhone === true, k: typeof rec.rawTextKey === "string" && rec.rawTextKey ? rec.rawTextKey : undefined };
   await upsertCvRows(pool, [extra]);
   try { if (await agentTablesExist(pool)) await upsertPerson(pool, c, extra); } catch (e) { log("card: the agent's tables were not updated (the next rebuild has it)", String(e)); }
-  const i = cardList.findIndex((x) => x.id === id);
-  if (i >= 0) cardList[i] = c; else cardList.push(c);
-  search?.add(c);
-  agent?.add(c);
-  agent2?.add(c);
+  if (engineNow === "memory") {
+    const i = cardList.findIndex((x) => x.id === id);
+    if (i >= 0) cardList[i] = c; else cardList.push(c);
+    search?.add(c);
+    agent?.add(c);
+    agent2?.add(c);
+    cards = cardList.length;
+  } else {
+    cards = await countCards(pool);
+  }
   agentCache.clear();
-  cards = cardList.length;
   log(`card built at extraction${c.searchable ? "" : " (not searchable)"}`);
   return { code: 200, body: { ok: true, builtAt: c.builtAt } };
 }
@@ -536,7 +564,7 @@ const send = (res: http.ServerResponse, status: number, body: unknown) => {
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, store: storeNow, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: agentModel(), agent2Model: agent2Model(), agent2Effort: agent2Effort(), fast: fastMode(), settingsFrom: Object.keys(dash).length ? "dashboard" : "agent.env", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
+    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, store: storeNow, engine: engineNow, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: agentModel(), agent2Model: agent2Model(), agent2Effort: agent2Effort(), fast: fastMode(), settingsFrom: Object.keys(dash).length ? "dashboard" : "agent.env", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
     if (req.method === "POST" && (req.url === "/reload" || req.url === "/reload?agent=1")) { if (req.url.endsWith("agent=1")) wantAgent = true; reload(); return send(res, 202, { ok: true }); }
     if (req.method !== "POST" || (req.url !== "/search" && req.url !== "/check" && req.url !== "/agent" && req.url !== "/cards")) return send(res, 404, { ok: false, message: "Not found." });
     let raw = "";

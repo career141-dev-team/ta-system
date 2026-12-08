@@ -33,12 +33,15 @@ const TABLES: Record<string, Col[]> = {
   cv_keys: [["person_id", "text"], ["key", "text"]],
 };
 const ddl = (s: string) =>
-  Object.entries(TABLES).map(([t, cols]) => {
-    const body = cols.map(([n, ty]) => `"${n}" ${ty}`).join(", ");
-    const extra = t === "people" ? `, primary key (id)` : t === "levels" ? ", primary key (level)" : t === "cv_text" ? ", body_tsv tsvector generated always as (to_tsvector('simple', coalesce(body, ''))) stored" : "";
-    return `create table ${s}.${t} (${body}${extra});`;
-  }).join("\n");
-// table.ts INDEXES, plus the CV text's word index.
+  [
+    ...Object.entries(TABLES).map(([t, cols]) => {
+      const body = cols.map(([n, ty]) => `"${n}" ${ty}`).join(", ");
+      const extra = t === "people" ? `, primary key (id)` : t === "levels" ? ", primary key (level)" : t === "cv_text" ? ", body_tsv tsvector generated always as (to_tsvector('simple', coalesce(body, ''))) stored" : "";
+      return `create table ${s}.${t} (${body}${extra});`;
+    }),
+    `create table ${s}.people_titles (person_id text, words text[], now integer);`,
+  ].join("\n");
+// table.ts INDEXES, plus the CV text's word index and Stage 2 title-words GIN index.
 const indexes = (s: string) => `
 create index on ${s}.people (province, district, town);
 create index on ${s}.people (role);
@@ -51,7 +54,9 @@ create index on ${s}.skills (person_id);
 create index on ${s}.languages (person_id);
 create index on ${s}.cv_text (person_id);
 create index on ${s}.cv_text using gin (body_tsv);
-create index on ${s}.cv_keys (person_id);`;
+create index on ${s}.cv_keys (person_id);
+create index on ${s}.people_titles using gin (words);
+create index on ${s}.people_titles (person_id);`;
 
 const value = (v: unknown, t: Col[1]) => (v == null ? null : t === "integer" ? Math.round(Number(v)) : t === "real" ? Number(v) : pgText(String(v)));
 
@@ -80,6 +85,14 @@ async function insertChildren(c: pg.PoolClient, schema: string, rs: AgentRows[])
   await insert(c, schema, "qualifications", rs.flatMap((r) => r.quals));
   await insert(c, schema, "skills", rs.flatMap((r) => r.skills));
   await insert(c, schema, "languages", rs.flatMap((r) => r.langs));
+  const titles = rs.flatMap((r) => r.titles);
+  for (let i = 0; i < titles.length; i += 5000) {
+    const part = titles.slice(i, i + 5000);
+    await c.query(
+      `insert into ${schema}.people_titles (person_id, words, now) select x.pid, string_to_array(x.w, ' '), x.n from unnest($1::text[], $2::text[], $3::integer[]) as x(pid, w, n)`,
+      [part.map((r) => r[0]), part.map((r) => r[1]), part.map((r) => r[2])],
+    );
+  }
 }
 
 /**
@@ -128,7 +141,7 @@ export async function writeAgentTables(pool: pg.Pool, cards: AsyncIterable<any> 
     await flush();
     await insert(c, "agent_new", "people", [...byId.values()].filter((p) => !any || reachable(p)).map(personValues));
     // The people who left (unreachable) take their other rows with them, as in the SQLite build.
-    await c.query(["jobs", "job_company_types", "qualifications", "skills", "languages", "cv_text", "cv_keys"]
+    await c.query(["jobs", "job_company_types", "qualifications", "skills", "languages", "cv_text", "cv_keys", "people_titles"]
       // NOT EXISTS is an anti-join; NOT IN (subquery) ran as a nested scan, over 10 minutes on 564k job rows (8 Dec 2026 test).
       .map((t) => `delete from agent_new.${t} as x where not exists (select 1 from agent_new.people p where p.id = x.person_id);`).join("\n"));
     await c.query(indexes("agent_new"));
@@ -162,7 +175,7 @@ export async function upsertPerson(pool: pg.Pool, card: any, extra?: CvExtra): P
   try {
     await c.query("begin");
     await c.query("delete from agent.people where id = $1", [id]);
-    for (const t of ["jobs", "job_company_types", "qualifications", "skills", "languages", "cv_text", "cv_keys"]) await c.query(`delete from agent.${t} where person_id = $1`, [id]);
+    for (const t of ["jobs", "job_company_types", "qualifications", "skills", "languages", "cv_text", "cv_keys", "people_titles"]) await c.query(`delete from agent.${t} where person_id = $1`, [id]);
     if (keep) {
       await insertPeople(c, "agent", [r!]);
       if (extra?.t) await insert(c, "agent", "cv_text", [[id, extra.t]]);

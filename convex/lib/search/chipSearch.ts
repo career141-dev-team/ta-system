@@ -121,8 +121,16 @@ export function yearsAsked(text: string): { min: number; max: number | null; har
 const impliedMax = (min: number) => min + Math.max(3, Math.round(min * 0.6));
 const parseJson = (t: string | null) => { if (!t) return null; try { return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); } catch { return null; } };
 
-export function createSearch(cards: any[], ask: Ask) {
-  const engine = new Engine(cards);
+export type CardPoolQuery = {
+  nameWords: string[][];
+  rolesKept: string[];
+  keepAll?: boolean;
+  ids?: string[];
+  gender?: "male" | "female" | null;
+};
+export type CardSource = any[] | { cardsFor: (q: CardPoolQuery) => Promise<any[]> };
+
+function buildTitleIndex(cards: any[]) {
   const byId = new Map(cards.map((c) => [c.id, c]));
   const titleWords = new Map<string, { now: Set<string>[]; past: Set<string>[] }>();
   const keepTitles = (c: any) => {
@@ -132,20 +140,19 @@ export function createSearch(cards: any[], ask: Ask) {
     titleWords.set(c.id, { now: now.filter(Boolean).map((t: string) => new Set(words(t))), past: past.filter(Boolean).map((t: string) => new Set(words(t))) });
   };
   for (const c of cards) keepTitles(c);
+  return { byId, titleWords, keepTitles };
+}
+
+export function createSearch(cardsOrSource: CardSource, ask: Ask) {
+  const inMemory = Array.isArray(cardsOrSource);
+  const memEngine = inMemory ? new Engine(cardsOrSource) : null;
+  const memIdx = inMemory ? buildTitleIndex(cardsOrSource) : null;
   /** A card built since the load (8 Dec 2026, POST /cards): searchable at once, no reload. */
-  const add = (c: any) => { engine.add(c); byId.set(c.id, c); keepTitles(c); };
-  const titleMatch = (id: string, names: string[][]) => {
-    const t = titleWords.get(id)!;
-    let len = 0;
-    for (const set of t.now) for (const n of names) if (n.every((w) => hasW(set, w))) len = Math.max(len, n.length);
-    if (len) return { th: 2, len };
-    if (t.past.some((set) => names.some((n) => n.every((w) => hasW(set, w))))) return { th: 1, len: 0 };
-    return { th: 0, len: 0 };
-  };
-  const exactNow = (id: string, job: string[]) => job.length > 0 && titleWords.get(id)!.now.some((set) => job.every((w) => set.has(w) || set.has(w + "s")));
-  const placeIn = (pid: string | null | undefined, want: string[]) => {
-    for (let id = pid ?? undefined, i = 0; id && i < 8; id = PLACE_BY_ID.get(id)?.parent, i++) if (want.includes(id)) return true;
-    return false;
+  const add = (c: any) => {
+    if (!memEngine || !memIdx) return;
+    memEngine.add(c);
+    memIdx.byId.set(c.id, c);
+    memIdx.keepTitles(c);
   };
   const settle = (spec: any) => {
     for (const c of spec.chips) {
@@ -221,7 +228,7 @@ export function createSearch(cards: any[], ask: Ask) {
    * dropped for the job title or for years, they are only scored. Before, everyone whose title did not hold
    * the job's words fell out of the ranking and was shown last in no order.
    */
-  const search = async function search(turns: string[], opts: { inspect?: boolean; keepAll?: boolean } = {}) {
+  const search = async function search(turns: string[], opts: { inspect?: boolean; keepAll?: boolean; ids?: string[] } = {}) {
     const all = turns.join("\n");
     const [read, jobRaw] = await Promise.all([readAi(turns), ask(JOB_SYSTEM, all)]);
     const jo = parseJson(jobRaw) ?? {};
@@ -254,6 +261,20 @@ export function createSearch(cards: any[], ask: Ask) {
     const abroadJob = wantPlace.length > 0 && wantPlace.every((v) => (PLACE_BY_ID.get(v)?.country ?? "LK") !== "LK");
     const jobExact = job.job ? words(job.job).filter((w) => !SMALL.has(w)) : [];
     const chips = spec.chips.filter((c: any) => c !== roleChip && !(c.field === "years" && !c.not)).map((c: any) => ({ ...c, must: c.not || c.field === "gender" || c.field === "age" ? c.must : false }));
+    const genderChip = spec.chips.find((c: any) => c.field === "gender" && !c.not && c.must);
+    const genderVal = genderChip?.values?.[0] === "female" || genderChip?.values?.[0] === "male" ? genderChip.values[0] : null;
+    const poolCardsList = inMemory ? null : await (cardsOrSource as { cardsFor: (q: CardPoolQuery) => Promise<any[]> }).cardsFor({ nameWords, rolesKept, keepAll: opts.keepAll, ids: opts.ids, gender: genderVal });
+    const engine = memEngine ?? new Engine(poolCardsList!);
+    const { byId, titleWords } = memIdx ?? buildTitleIndex(poolCardsList!);
+    const titleMatch = (id: string, names: string[][]) => {
+      const t = titleWords.get(id)!;
+      let len = 0;
+      for (const set of t.now) for (const n of names) if (n.every((w) => hasW(set, w))) len = Math.max(len, n.length);
+      if (len) return { th: 2, len };
+      if (t.past.some((set) => names.some((n) => n.every((w) => hasW(set, w))))) return { th: 1, len: 0 };
+      return { th: 0, len: 0 };
+    };
+    const exactNow = (id: string, job: string[]) => job.length > 0 && titleWords.get(id)!.now.some((set) => job.every((w) => set.has(w) || set.has(w + "s")));
     const r = await engine.search({ ...spec, chips }, { limit: 1000000 });
     // No years asked (26 Nov 2026): a range from the job level stands in, a little wider than
     // an asked one, so a 2-year "director" and a 25-year group head both leave a Head of Finance list.
