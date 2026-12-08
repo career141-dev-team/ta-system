@@ -1,12 +1,13 @@
 /**
  * Stage 2 Postgres pool mode (services/chip-search/pool.ts, chipSearch.ts,
- * agent2.ts, table.ts): verifies that `rowsFor` builds normalized singular/plural
- * `titles` tokens, `createSearch({ cardsFor })` matches in-memory `createSearch`,
+ * agent2.ts, pg.ts): verifies that `cardDerived` builds normalized singular/plural
+ * title words, `createSearch({ cardsFor })` matches in-memory `createSearch`,
  * and `createQueryAgent({ byIds })` runs without holding cards in memory.
+ * The same rule against real Postgres: tests/chippg.test.ts.
  */
 import assert from "node:assert/strict";
 import { createSearch } from "../convex/lib/search/chipSearch";
-import { rowsFor } from "../services/chip-search/table";
+import { cardDerived } from "../services/chip-search/pg";
 import { createQueryAgent } from "../services/chip-search/agent2";
 
 const cards = [
@@ -52,11 +53,10 @@ const cards = [
   },
 ];
 
-// 1. rowsFor generates singular/plural title tokens for GIN matching
-const r1 = rowsFor(cards[0]);
-assert.ok(r1, "rowsFor should return rows");
-assert.ok(r1.titles.length >= 1, "titles should be populated");
-const tokSet = new Set(r1.titles[0][1].split(" "));
+// 1. cardDerived gives each title's words, singular and plural, for the GIN match
+const d1 = cardDerived(cards[0]);
+assert.ok(d1.titles.length >= 1, "titles should be populated");
+const tokSet = new Set(d1.titles[0]);
 assert.ok(tokSet.has("accountant") && tokSet.has("accountants"), "should include singular and plural");
 
 // 2. createSearch({ cardsFor }) matches in-memory createSearch(cards)
@@ -66,9 +66,9 @@ const poolSearch = createSearch(
   {
     cardsFor: async (q) => {
       if (q.keepAll && q.ids) return cards.filter((c) => q.ids!.includes(c.id));
+      if (q.everyone) return cards;
       return cards.filter((c) => {
-        const toks = new Set(rowsFor(c)!.titles.flatMap((t) => t[1].split(" ")));
-        const titleHit = q.nameWords.some((nw) => nw.every((w) => toks.has(w)));
+        const titleHit = cardDerived(c).titles.some((t) => q.nameWords.some((nw) => nw.every((w) => t.includes(w))));
         const roleHit = q.rolesKept.some((r) => c.roles.includes(r));
         return titleHit || roleHit;
       });

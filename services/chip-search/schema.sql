@@ -21,5 +21,19 @@ create table if not exists cv_rows (
   built_at timestamptz not null default now()
 );
 
+-- Stage 2 (CHIP_ENGINE=postgres, pool.ts): what a search's first pass reads instead of every card in memory.
+-- Built from every card in the store (pg.ts cardDerived), unreachable people included, as the search sees them.
+create table if not exists card_titles (
+  id text not null references cards (id) on delete cascade,
+  words text[] not null    -- one title's words, each also with an s and without one (chipSearch hasW)
+);
+create index if not exists card_titles_words on card_titles using gin (words);
+create index if not exists card_titles_id on card_titles (id);
+create table if not exists card_blobs (
+  id text primary key references cards (id) on delete cascade,
+  blob text not null       -- titles, employers, skills, qualifications and the card's text, lower case (agent.ts word scan)
+);
+create index if not exists cards_roles on cards using gin ((card -> 'roles'));
+
 -- SQLite's instr, which the fast path and the agent's own SQL use.
 create or replace function instr(text, text) returns integer language sql immutable as 'select strpos($1, $2)';

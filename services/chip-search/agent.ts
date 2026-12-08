@@ -171,7 +171,8 @@ const TOOLS = [
   },
 ];
 
-export type Agent1CardSource = any[] | { byIds: (ids: string[]) => Promise<Map<string, any>> };
+/** The cards in memory, or (Stage 2, pool.ts) fetched by id, with the word scan run in Postgres. */
+export type Agent1CardSource = any[] | { byIds: (ids: string[]) => Promise<Map<string, any>>; wordScan?: (must: string[], any: string[], limit: number) => Promise<any[]> };
 
 export function createAgent(cards: Agent1CardSource, search: ReturnType<typeof createSearch>, callModel: AgentModelCaller) {
   const inMemory = Array.isArray(cards);
@@ -374,6 +375,10 @@ export function createAgent(cards: Agent1CardSource, search: ReturnType<typeof c
               pool = wIds.map((id) => byId.get(id)).filter(Boolean);
             } else if (inMemory) {
               pool = cards as any[];
+            } else if ((cards as { wordScan?: unknown }).wordScan) {
+              // No cards in memory (Stage 2): the database finds who holds the words; the checks below still run.
+              pool = await (cards as { wordScan: (m: string[], a: string[], l: number) => Promise<any[]> }).wordScan(must, any, lim);
+              for (const c of pool) byId.set(c.id, c);
             }
             const matches: any[] = [];
             for (const c of pool) {

@@ -121,12 +121,18 @@ export function yearsAsked(text: string): { min: number; max: number | null; har
 const impliedMax = (min: number) => min + Math.max(3, Math.round(min * 0.6));
 const parseJson = (t: string | null) => { if (!t) return null; try { return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); } catch { return null; } };
 
+/**
+ * What a search needs from a card store that does not hold every card (Stage 2, services/chip-search/pool.ts):
+ * the people the rule below would keep - a title now or before holding all the words of one of the job's
+ * names, or one of the kept roles; everyone when no job and no role was read (`everyone`); only `ids` for a
+ * list chosen elsewhere (`keepAll`). Everything after (the hard chips, ranking, the AI check) runs on them as on all.
+ */
 export type CardPoolQuery = {
   nameWords: string[][];
   rolesKept: string[];
+  everyone: boolean;
   keepAll?: boolean;
   ids?: string[];
-  gender?: "male" | "female" | null;
 };
 export type CardSource = any[] | { cardsFor: (q: CardPoolQuery) => Promise<any[]> };
 
@@ -261,9 +267,8 @@ export function createSearch(cardsOrSource: CardSource, ask: Ask) {
     const abroadJob = wantPlace.length > 0 && wantPlace.every((v) => (PLACE_BY_ID.get(v)?.country ?? "LK") !== "LK");
     const jobExact = job.job ? words(job.job).filter((w) => !SMALL.has(w)) : [];
     const chips = spec.chips.filter((c: any) => c !== roleChip && !(c.field === "years" && !c.not)).map((c: any) => ({ ...c, must: c.not || c.field === "gender" || c.field === "age" ? c.must : false }));
-    const genderChip = spec.chips.find((c: any) => c.field === "gender" && !c.not && c.must);
-    const genderVal = genderChip?.values?.[0] === "female" || genderChip?.values?.[0] === "male" ? genderChip.values[0] : null;
-    const poolCardsList = inMemory ? null : await (cardsOrSource as { cardsFor: (q: CardPoolQuery) => Promise<any[]> }).cardsFor({ nameWords, rolesKept, keepAll: opts.keepAll, ids: opts.ids, gender: genderVal });
+    // The same keep rule as the filter after scoring below: everyone only when no job and no role was read.
+    const poolCardsList = inMemory ? null : await (cardsOrSource as { cardsFor: (q: CardPoolQuery) => Promise<any[]> }).cardsFor({ nameWords, rolesKept, everyone: !roleChip && !nameWords.length, keepAll: opts.keepAll, ids: opts.ids });
     const engine = memEngine ?? new Engine(poolCardsList!);
     const { byId, titleWords } = memIdx ?? buildTitleIndex(poolCardsList!);
     const titleMatch = (id: string, names: string[][]) => {

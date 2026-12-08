@@ -134,20 +134,9 @@ Table cv_text (person_id, body): each person's CV as text, with contact details 
 export const PEOPLE_COLS = ["id", "name", "title", "role", "family", "level", "level_name", "years", "age", "gender", "town", "district", "province", "country", "country_code", "nationality", "notice_days", "salary_usd_month", "current_company", "has_email", "has_phone", "cv_date", "search_text", "gender_from"] as const;
 export type PersonRow = Record<(typeof PEOPLE_COLS)[number], any>;
 /** One card's rows for every table. Null for a card that is left out (merged duplicate, CV file lost). */
-export type AgentRows = { person: PersonRow; jobs: unknown[][]; jct: unknown[][]; quals: unknown[][]; skills: unknown[][]; langs: unknown[][]; titles: [string, string, number][] };
+export type AgentRows = { person: PersonRow; jobs: unknown[][]; jct: unknown[][]; quals: unknown[][]; skills: unknown[][]; langs: unknown[][] };
 /** A line of cvtext.jsonl: CV text, name, contact flags, gender by name, R2 key. */
 export type CvExtra = { id: string; t?: string; n?: string; e?: boolean; p?: boolean; g?: string; k?: string };
-
-const titleTokens = (s: string): string[] => {
-  const raw = (s || "").toLowerCase().replace(/[^a-z0-9+#&]+/g, " ").split(" ").filter(Boolean);
-  const out = new Set<string>();
-  for (const w of raw) {
-    out.add(w);
-    out.add(w + "s");
-    if (w.endsWith("s") && w.length > 1) out.add(w.slice(0, -1));
-  }
-  return [...out];
-};
 
 /** The rows one card gives (shared by the SQLite build below and the Postgres one, pgtable.ts). */
 export function rowsFor(c: any, year = Date.now() / (365.25 * 864e5)): AgentRows | null {
@@ -168,18 +157,10 @@ export function rowsFor(c: any, year = Date.now() / (365.25 * 864e5)): AgentRows
     has_email: flag(c.hasEmail), has_phone: flag(c.hasPhone), cv_date: str(c.cvDate), search_text: str(c.text),
     gender_from: c.gender === "female" || c.gender === "male" ? "record" : null,
   };
-  const out: AgentRows = { person, jobs: [], jct: [], quals: [], skills: [], langs: [], titles: [] };
-  if (c.title) {
-    const toks = titleTokens(String(c.title));
-    if (toks.length) out.titles.push([c.id, toks.join(" "), 1]);
-  }
+  const out: AgentRows = { person, jobs: [], jct: [], quals: [], skills: [], langs: [] };
   jobs.forEach((j, n) => {
     out.jobs.push([c.id, n, str(j.title), str(j.company), str(j.country), num(j.level), str(j.start), str(j.end), j.end === "present" ? 1 : 0, j.internship ? 1 : 0]);
     for (const t of new Set<string>(j.companyTypes ?? [])) out.jct.push([c.id, n, String(t)]);
-    if (j.title) {
-      const toks = titleTokens(String(j.title));
-      if (toks.length) out.titles.push([c.id, toks.join(" "), j.end === "present" ? 1 : 0]);
-    }
   });
   for (const q of c.quals ?? []) out.quals.push([c.id, String(q.id ?? q), str(q.status)]);
   for (const s of new Set<string>((c.skills ?? []).map((x: unknown) => String(x).toLowerCase().trim()).filter(Boolean))) out.skills.push([c.id, s]);

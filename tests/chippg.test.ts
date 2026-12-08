@@ -14,7 +14,11 @@ import path from "node:path";
 import pg from "pg";
 import { buildTable, runQuery } from "../services/chip-search/table";
 import { writeAgentTables, upsertPerson, agentTablesExist } from "../services/chip-search/pgtable";
-import { pgQuerier, ensureSchema, upsertCards, readCards, syncFile, pgJson } from "../services/chip-search/pg";
+import { pgQuerier, ensureSchema, upsertCards, readCards, syncFile, pgJson, upsertCvRows, withNameGender, fillDerivedIfEmpty, cardDerived } from "../services/chip-search/pg";
+import { poolCards, wordScan, cardsByIds } from "../services/chip-search/pool";
+import { createSearch } from "../convex/lib/search/chipSearch";
+import { ROLES } from "../convex/lib/search/lists/roles";
+import { byScore, readRequests } from "../services/chip-search/compare";
 import { predicate, linkedPredicate } from "../services/chip-search/fast";
 import { describeTableWith } from "../services/chip-search/table";
 import { resolvePlace } from "../convex/lib/search/lists/places";
@@ -130,7 +134,7 @@ try {
 
   console.log("the store");
   await ensureSchema(writer);
-  await writer.query("truncate cards, cv_rows");
+  await writer.query("truncate cards, cv_rows cascade");
   await upsertCards(writer, [{ id: "s1", title: "from the CV" }], "extraction");
   await upsertCards(writer, [{ id: "s1", title: "from the summary" }, { id: "s2", title: "nightly" }], "nightly");
   const got = Object.fromEntries((await readCards(writer)).map((c) => [c.id, c.title]));
@@ -153,6 +157,77 @@ try {
   try { await syncFile(writer, file, "cards", since); } catch { refused = true; }
   ok("a file of a handful of rows is not trusted to empty the store", refused && (await readCards(writer)).length > 1000);
   fs.rmSync(dir, { recursive: true, force: true });
+
+  console.log("Stage 2: the pool keeps exactly who the in-memory search keeps");
+  {
+    await writer.query("truncate cards, cv_rows cascade");
+    let seed = 11;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
+    const towns = ["Colombo", "Kandy", "Galle", "Gampaha", "Jaffna", "Dubai", "Doha", "London"].map((t) => place(t));
+    const lv = ["", "Senior ", "Assistant ", "Head of "];
+    const gen: any[] = [], cvRows: any[] = [];
+    for (let i = 0; i < 600; i++) {
+      const r = pick(ROLES), r2 = pick(ROLES);
+      const base = r.label.split(" /")[0];
+      const title = `${pick(lv)}${i % 7 === 0 ? `${base}s` : base}`;
+      const id = `p${String(i).padStart(4, "0")}`;
+      gen.push(person(id, null, {
+        place: pick(towns), title, roles: i % 9 === 0 ? [r.id, r2.id] : [r.id], level: Math.floor(rnd() * 6), years: rnd() < 0.1 ? null : Math.floor(rnd() * 20),
+        gender: rnd() < 0.3 ? null : rnd() < 0.5 ? "female" : "male", searchable: rnd() > 0.03, hasEmail: i % 50 !== 0, hasPhone: i % 50 !== 0,
+        quals: rnd() < 0.4 ? [{ id: pick(["cima", "acca", "mba", "cipd", "nebosh"]), status: "member" }] : [],
+        jobs: [{ title, company: `Firm ${i % 30}`, companyTypes: [pick(["bank", "hotel", "apparel", "software"])], country: "LK", start: "2021", end: "present" }, { title: pick(ROLES).label.split(" /")[0], company: `Old ${i % 20}`, companyTypes: [], start: "2015", end: "2020" }],
+        skills: [pick(["Excel", "SAP", "Python", "AutoCAD"])], text: title.toLowerCase(),
+        companyTypesNow: ["bank"], companyTypesEver: ["bank", "hotel"], employers: [`Firm ${i % 30}`], workedCountries: ["LK"], languages: ["English"],
+      }));
+      // Every 50th: no name, no email, no phone (unreachable: out of the agent's tables, still in the search).
+      cvRows.push({ id, n: i % 50 === 0 ? undefined : `Person ${i}`, e: i % 50 !== 0, p: i % 50 !== 0, g: i % 4 === 0 ? "f" : i % 4 === 1 ? "m" : undefined, t: title });
+    }
+    await upsertCards(writer, gen, "nightly");
+    await upsertCvRows(writer, cvRows);
+    const list = await readCards(writer);
+    const gOf = new Map(cvRows.map((r) => [r.id, r.g]));
+    for (const c of list) withNameGender(c, gOf.get(c.id));
+    // The job reading the search would get from the AI, for a few requests; the rest are read by the word rules.
+    const jobs: Record<string, object> = {
+      "senior accountant colombo": { job: "Senior Accountant", names: ["Accountants"] },
+      "software engineer kandy 3 years": { job: "Software Engineer", names: ["Developer"] },
+      "hr manager female": { job: "HR Manager", names: ["Human Resources Manager"] },
+      "staff nurse dubai": { job: "Staff Nurse", names: ["Nurse"] },
+      "civil engineers galle": { job: "Civil Engineer", names: [] },
+    };
+    const ask = async (system: string, user: string) => (/^A recruiter in Sri Lanka typed/.test(system) ? JSON.stringify(jobs[user.trim()] ?? {}) : null);
+    const mem = createSearch(list, ask);
+    const pgs = createSearch({ cardsFor: (q) => poolCards(writer, q) }, ask);
+    const requests = [...Object.keys(jobs).map((k) => [k]), ["female cima in kandy"], ["people in jaffna with an email"], ...readRequests(fs.readFileSync("services/chip-search/compare-requests.txt", "utf8"))];
+    let same = 0;
+    const off: string[] = [];
+    for (const t of requests) {
+      const a = await mem(t, { inspect: false }), b = await pgs(t, { inspect: false });
+      const ia = byScore(a.all.map((h: any) => ({ id: h.card.id, score: h.score }))), ib = byScore(b.all.map((h: any) => ({ id: h.card.id, score: h.score })));
+      if (ia.join() === ib.join()) same++; else off.push(`${t.join(" >> ")} (${ia.length}/${ib.length})`);
+    }
+    ok(`every request keeps the same people, scored the same (${same} of ${requests.length})`, same === requests.length, off.slice(0, 5).join("; "));
+    const everyone = await pgs(["female cima in kandy"], { inspect: false });
+    ok("a request naming no job still finds people", everyone.all.length > 0, String(everyone.all.length));
+    const unreachable = (await pgs(["senior accountant colombo"], { inspect: false })).all.length;
+    ok("the pool reads every card, not only the agent's tables", unreachable === (await mem(["senior accountant colombo"], { inspect: false })).all.length);
+    const twoRoles = gen.find((c) => c.roles.length === 2 && c.searchable);
+    const byId = await cardsByIds(writer, [twoRoles.id]);
+    ok("a second role is kept on the fetched card", JSON.stringify(byId.get(twoRoles.id)?.roles) === JSON.stringify(twoRoles.roles));
+    const named = list.find((c) => c.genderFrom === "name");
+    ok("gender from the first name comes with a fetched card", !!named && (await cardsByIds(writer, [named.id])).get(named.id)?.gender === named.gender);
+    const kept = new Set((await poolCards(writer, { nameWords: [["accountants"]], rolesKept: [], everyone: false })).map((c) => c.id));
+    ok("a plural in the request finds the singular title", list.filter((c) => /accountant\b/i.test(c.title)).every((c) => kept.has(c.id)) && kept.size > 0, String(kept.size));
+    const scan = new Set((await wordScan(writer, ["excel"], ["firm 1", "firm 2"], 1000)).map((c) => c.id));
+    const scanMem = new Set(list.filter((c) => { const b = cardDerived(c).blob; return b.includes("excel") && (b.includes("firm 1") || b.includes("firm 2")); }).map((c) => c.id));
+    ok("the word scan finds who the in-memory scan finds", scan.size === scanMem.size && [...scan].every((id) => scanMem.has(id)), `${scan.size}/${scanMem.size}`);
+    await writer.query("delete from card_titles; delete from card_blobs;");
+    const filled = await fillDerivedIfEmpty(writer);
+    ok("a store from before Stage 2 gets its title words once", filled === list.length && (await fillDerivedIfEmpty(writer)) === 0, String(filled));
+    await writer.query("delete from cards where id = $1", [list[0].id]);
+    ok("a card that leaves takes its title words with it", (await writer.query("select count(*) as n from card_titles where id = $1", [list[0].id])).rows[0].n === 0);
+  }
 } finally {
   await writer.end();
   await reader.end();

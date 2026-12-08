@@ -34,8 +34,8 @@ import { agentOpenRouter } from "./openrouter";
 import { r2FromEnv, r2Get, cachePath } from "./r2";
 import { scrub, searchText } from "./read";
 import { cleanChipSettings, type ChipSettings } from "../../convex/lib/search/chipSettings";
-import { storeIsPg, writerPool, readerPool, pgQuerier, ensureSchema, readCards, upsertCards, upsertCvRows } from "./pg";
-import { engineIsPg, countCards, cardsByIds, poolCards, distinctCompanies } from "./pool";
+import { storeIsPg, writerPool, readerPool, pgQuerier, ensureSchema, readCards, upsertCards, upsertCvRows, withNameGender, fillDerivedIfEmpty } from "./pg";
+import { engineIsPg, countCards, cardsByIds, poolCards, distinctCompanies, wordScan } from "./pool";
 import { agentTablesExist, upsertPerson } from "./pgtable";
 import { describeTableWith } from "./table";
 import { card as cardOf } from "../../convex/lib/search/card";
@@ -349,13 +349,8 @@ async function cvFull(ids: string[]): Promise<Map<string, string>> {
 }
 
 /** Reads the cards line by line (the file is ~400 MB); the model's raw answer is dropped to save memory. */
-/** Gender read from the first name, only where a card has none of its own. */
-const byName = (c: any, g: unknown) => {
-  if (!c || c.gender === "female" || c.gender === "male" || (g !== "f" && g !== "m")) return false;
-  c.gender = g === "f" ? "female" : "male";
-  c.genderFrom = "name";
-  return true;
-};
+/** Gender read from the first name, only where a card has none of its own (pg.ts, shared with the Stage 2 pool). */
+const byName = withNameGender;
 
 /** The cards from the chip_search database, with gender by name from its cv_rows. */
 async function loadFromPg(): Promise<any[]> {
@@ -381,6 +376,9 @@ async function load(): Promise<void> {
       const pool = writerPool();
       await ensureSchema(pool);
       pgCount = await countCards(pool);
+      // A store filled before Stage 2 gets its title words and text once (about a minute at 96k cards).
+      const filled = pgCount >= 1000 ? await fillDerivedIfEmpty(pool) : 0;
+      if (filled) log(`title words and text built for ${filled} cards`);
       if (pgCount < 1000) {
         log(`the Postgres store holds ${pgCount} cards - reading the cards file instead`);
         pgStore = false;
@@ -427,7 +425,7 @@ async function load(): Promise<void> {
     } catch { /* no file yet: the cards keep their own */ }
   }
   cardList = pgEngine ? [] : list;
-  const cardFetcher = pgEngine ? { byIds: (ids: string[]) => cardsByIds(writerPool(), ids) } : list;
+  const cardFetcher = pgEngine ? { byIds: (ids: string[]) => cardsByIds(writerPool(), ids), wordScan: (must: string[], any: string[], limit: number) => wordScan(writerPool(), must, any, limit) } : list;
   search = createSearch(pgEngine ? { cardsFor: (q) => poolCards(writerPool(), q) } : list, ask);
   agent = createAgent(cardFetcher, search, callAgentModel);
   agentCache.clear();

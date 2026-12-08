@@ -5,6 +5,8 @@
 #
 #   sh compare.sh          the word search with no AI (free; the two lists must be identical)
 #   sh compare.sh agent    the Database chat's query agent, with AI (about 120 agent runs: costs a few dollars)
+#   sh compare.sh search stage2   (or: agent stage2) the Postgres copy also searches without cards in memory
+#                          (CHIP_ENGINE=postgres, pool.ts): the check before Stage 2 goes live
 #
 # Needs db.env (the Postgres logins) and about 6 GB of free memory: each copy holds every card. Run it in a quiet hour.
 # The Postgres copy builds the agent's tables in chip_search if they are not there yet.
@@ -34,7 +36,10 @@ start() {
     $KEYS $AGENTENV "$@" $IMG node --experimental-strip-types --no-warnings --import ./reg.mjs server.ts >/dev/null
 }
 start chip-cmp-file -e CHIP_STORE=file
-start chip-cmp-pg --env-file "$D/db.env" -e CHIP_STORE=postgres
+ENGINE="-e CHIP_ENGINE=memory"
+[ "${2:-}" = stage2 ] && ENGINE="-e CHIP_ENGINE=postgres"
+# shellcheck disable=SC2086
+start chip-cmp-pg --env-file "$D/db.env" -e CHIP_STORE=postgres $ENGINE
 # Ready = cards loaded and the agent's table built (the file copy's SQLite build takes a few minutes).
 for name in chip-cmp-file chip-cmp-pg; do
   i=0
@@ -46,5 +51,8 @@ for name in chip-cmp-file chip-cmp-pg; do
   echo "$name ready: $(docker exec "$name" wget -qO- http://127.0.0.1:3311/health | cut -c1-160)"
 done
 docker exec chip-cmp-pg wget -qO- http://127.0.0.1:3311/health | grep -q '"store":"postgres"' || { echo "chip-cmp-pg is not reading Postgres (store empty?) - nothing compared"; exit 1; }
+if [ "${2:-}" = stage2 ]; then
+  docker exec chip-cmp-pg wget -qO- http://127.0.0.1:3311/health | grep -q '"engine":"postgres"' || { echo "chip-cmp-pg is not searching without cards in memory - nothing compared"; exit 1; }
+fi
 docker run --rm --network career141_default -v "$D/code:/app:ro" -w /app/services/chip-search $IMG \
   node --experimental-strip-types --no-warnings --import ./reg.mjs compare.ts http://chip-cmp-file:3311 http://chip-cmp-pg:3311 "$MODE"

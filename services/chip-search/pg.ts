@@ -99,7 +99,8 @@ export async function* readCvRows(pool = writerPool(), page = 2000): AsyncGenera
 
 /**
  * Cards in. A card built from the CV at extraction is never replaced by the nightly one, which is built from a
- * short summary of the record (`source`). Returns how many rows were written.
+ * short summary of the record (`source`). The cards written get their title words and text (Stage 2). Returns
+ * how many rows were written.
  */
 export async function upsertCards(pool: pg.Pool, cards: any[], source: "extraction" | "nightly"): Promise<number> {
   let n = 0;
@@ -110,12 +111,74 @@ export async function upsertCards(pool: pg.Pool, cards: any[], source: "extracti
       `insert into cards (id, card, source, built_at)
        select x.id, x.card::jsonb, $3, now() from unnest($1::text[], $2::text[]) as x(id, card)
        on conflict (id) do update set card = excluded.card, source = excluded.source, built_at = excluded.built_at
-       where $3 = 'extraction' or cards.source <> 'extraction'`,
+       where $3 = 'extraction' or cards.source <> 'extraction'
+       returning id`,
       [part.map((c) => String(c.id)), part.map((c) => pgJson(c)), source],
     );
     n += r.rowCount ?? 0;
+    const written = new Set(r.rows.map((x) => String(x.id)));
+    await writeDerived(pool, part.filter((c) => written.has(String(c.id))));
   }
   return n;
+}
+
+/**
+ * A title's words as the search compares them (chipSearch `words`, then `hasW`): each word, also with an s and
+ * without a final s, so "accountants" in a request finds "Accountant" and the other way round.
+ */
+export function titleTokens(s: string): string[] {
+  const out = new Set<string>();
+  for (const w of (s || "").toLowerCase().replace(/[^a-z0-9+#&]+/g, " ").split(" ").filter(Boolean)) {
+    out.add(w);
+    out.add(w + "s");
+    if (w.endsWith("s") && w.length > 1) out.add(w.slice(0, -1));
+  }
+  return [...out];
+}
+
+/** What the first pass searches for one card: a word list per title (now and before), and the word-scan text. */
+export function cardDerived(c: any): { titles: string[][]; blob: string } {
+  const jobs: any[] = Array.isArray(c?.jobs) ? c.jobs : [];
+  const titles = [c?.title, ...jobs.map((j) => j?.title)].filter((t) => typeof t === "string" && t.trim()).map(titleTokens).filter((t) => t.length);
+  // The same text the backup agent scans in memory (agent.ts search_cv_text).
+  const blob = `${c?.title ?? ""} ${jobs.map((j: any) => `${j?.title ?? ""} ${j?.company ?? ""}`).join(" ")} ${(c?.skills ?? []).join(" ")} ${(c?.quals ?? []).map((q: any) => q?.id ?? q).join(" ")} ${c?.text ?? ""}`.toLowerCase();
+  return { titles, blob };
+}
+
+/** The title words and text of these cards, replaced. */
+async function writeDerived(pool: pg.Pool, cards: any[]): Promise<void> {
+  if (!cards.length) return;
+  const ids = cards.map((c) => String(c.id));
+  const d = cards.map(cardDerived);
+  const tid: string[] = [], tw: string[] = [];
+  d.forEach((x, i) => { for (const t of x.titles) { tid.push(ids[i]); tw.push(t.join(" ")); } });
+  await pool.query("delete from card_titles where id = any($1::text[])", [ids]);
+  if (tid.length) await pool.query("insert into card_titles (id, words) select x.id, string_to_array(x.w, ' ') from unnest($1::text[], $2::text[]) as x(id, w)", [tid, tw]);
+  await pool.query(
+    "insert into card_blobs (id, blob) select * from unnest($1::text[], $2::text[]) on conflict (id) do update set blob = excluded.blob",
+    [ids, d.map((x) => pgText(x.blob))],
+  );
+}
+
+/** A store filled before Stage 2 has no title words yet: built once, a page of cards at a time. */
+export async function fillDerivedIfEmpty(pool = writerPool()): Promise<number> {
+  const r = await pool.query("select exists (select 1 from card_blobs) as has, exists (select 1 from cards) as cards");
+  if (r.rows[0].has || !r.rows[0].cards) return 0;
+  let n = 0, page: any[] = [];
+  for await (const c of iterCards(pool)) {
+    page.push(c);
+    if (page.length >= 2000) { await writeDerived(pool, page); n += page.length; page = []; }
+  }
+  if (page.length) { await writeDerived(pool, page); n += page.length; }
+  return n;
+}
+
+/** Gender read from the first name, only where a card has none of its own (cv_rows.g: 'f' | 'm'). */
+export function withNameGender(c: any, g: unknown): boolean {
+  if (!c || c.gender === "female" || c.gender === "male" || (g !== "f" && g !== "m")) return false;
+  c.gender = g === "f" ? "female" : "male";
+  c.genderFrom = "name";
+  return true;
 }
 
 /**
