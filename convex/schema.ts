@@ -933,6 +933,10 @@ export default defineSchema({
     shortlistCopy: v.optional(v.boolean()),
     /** A newer CV of the same person took this file's place (cvs/cvReplace.ts, 2 Oct). The file is kept (5 Oct). */
     replacedByUploadId: v.optional(v.id("cvUploads")),
+    /** A CV brought in from the old SharePoint library (8 Dec 2026): the year folder it
+     *  sat in, OLD DATA = 0. It never takes the place of a CV that arrived the normal way,
+     *  and among library CVs an earlier year never replaces a later one (lib/libraryCv.ts). */
+    libraryYear: v.optional(v.number()),
     /** An extraction is reading this upload right now (cvs/cvUploads.ts lockExtraction, 2 Oct). */
     extractionLockedAt: v.optional(v.number()),
     /**

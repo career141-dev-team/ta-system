@@ -111,6 +111,7 @@ UI translation of stage -> label/percent/estimate is `convex/lib/cvUploadProgres
 Two systems, do not confuse them:
 - Backend merge on arrival: `convex/lib/sameCandidate.ts:findSameCandidate` (proof only, 1 Oct 59d0d0a): same file hash (`by_fileHash`), else same LinkedIn slug (`by_linkedinUrl`, variants), else an email (`by_email`) or phone (`by_phoneClean`, forms `pk`, `0pk`, `94pk`) held by exactly ONE person AND `samePerson.namesAgree`. A CV with no name never merges on contact alone. Used by `updateCandidateFields` and `createCandidate`.
 - In `updateCandidateFields` a "ghost" is merged only if `!fillBlanksOnly` AND the candidate has no application. Merge relinks the upload, deletes the ghost's `candidateResumes`, moves its `referees` to the survivor, deletes the ghost, then `cvReplace.replaceHeldCv(survivor, survivor.cvUploadId, newUploadId)`: applications on the old file move to the new one; the old upload row stays, `status:"replaced"`, `replacedByUploadId` (file kept, owner 5 Oct e42ce08, because two people had once been taken for one and 2,977 CVs were already missing). Only an identical copy (same hash) is ever removed (`reuseHeldFile`, after `stillUsed` checks `by_fileHash` and `by_candidateId`, `take(50)`).
+- Old-library CVs (8 Dec 2026, `cvUploads.libraryYear`, rule `convex/lib/libraryCv.ts:historyOnly`, applied by `cvReplace.keepAsHistory` before the merge writes anything): a CV from the old SharePoint library never takes the place of a CV that came the normal way, and between two library CVs the earlier year folder never replaces the later (OLD DATA = 0). Such a CV is filed on the person with `replacedByUploadId` = the held upload (status stays `processed`), fills only empty fields (no file keys, no salary/notice), leaves the held CV text, job history and search vector, and adds referees only when the person has none. Update returns `historyCv`. Normal CVs (no `libraryYear`) replace as before. The SharePoint import sets `libraryYear` (not built yet).
 - `createCandidate` on a match returns the held id and skips detail/CV updates unless that person has no applications, or is in `follow_up`, or auto-rejected "Did not complete requirements within 7-day window".
 - The merged row of a ghost keeps `mergedInto`; `createApplication`, `fileHeadhunt`, `fileScoop`, `status` queries follow `mergedInto`.
 - `shortlistCopy` (our own boxed Prepared CV arriving at shortlists@, 2 Oct 53c03dc): if it matches someone held, `updateCandidateFields` returns `{keptAsIs:true}` right after the merge: no details, file, referees, embedding or matching.
@@ -240,6 +241,7 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` or any 
 
 ## History
 - 2026-12-08 `hdbinath/dev` (owner: build the chip-search card when the CV is read, so new people are found the same day): step 12a, `convex/search/chipCard.ts`. Off by default; turned on with `C141_CHIP_CARDS_AT_EXTRACTION=on` once the service runs `CHIP_STORE=postgres`. Test `tests/chipcard.test.ts`.
+- 2026-12-08 `sanjeev200009/cv-date-check`: old SharePoint library CVs never replace a held CV (owner). `cvUploads.libraryYear` (optional, schema = full release), `lib/libraryCv.ts` + `tests/librarycv.test.ts`, `cvReplace.keepAsHistory`, `updateCandidateFields` fills blanks only and keeps the held file/text/vector, extraction skips the embedding and adds referees only if none. Dates were rejected: library dates change when files are moved or re-saved. Not yet used: the importer must set `libraryYear`.
 - 2026-12-07 `sanjeev200009/ai-cap-open-on-read-fail`: a $5 total that cannot be read is now OPEN (Haiku answers, uncounted), not closed. Live logs 7 Dec: every backend Haiku call logged `[ai-spend] could not read today's API spend` and fell to DeepSeek, whose credit had run out, so every AURA chat said "could not answer" while the Anthropic bill was $0.09. Over $5 still goes to DeepSeek. The backend reader (`convex/lib/llm.ts`) now names why the read failed (no `CONVEX_SITE_URL`, no `C141_CLAUDE_BRIDGE_SECRET`, or the HTTP status) in that warning. The 2026-12-01 lines in the other skills that say "or when the total cannot be read" are out of date.
 - 2026-12-07 The stored `extractionModel` and the healer status said DeepSeek after the move to Haiku: `extractText` hard-coded `"deepseek-v4-flash"` (kept when structuring does not run, e.g. ZIP `skipLLM`), and `healer.ts:getHealerStatus` listed DeepSeek as primary. Both now name the model that is on (`OPENROUTER_CV_EXTRACTION_MODEL`; the healer reads the same env, since `lib/llm.ts` is "use node"). A CV that Haiku read already stored `claude-haiku-5-5`; one stored as `deepseek/deepseek-v4-flash` was really read by DeepSeek (over the $5 day cap, or Haiku failed).
 - 2026-12-02 `sanjeev200009/referee-reading`: referees were missing on about 1 in 4 CVs with a referee section (read-only check of 49,214 live CV texts: 2,083 of 8,125). Three reading fixes: long CVs also send their last 4,000 characters (`cvTextForModel`); the prompt splits referees printed side by side in two columns; names with a list number or a "(Retd)" note are cleaned and kept (`cleanRefereeName`). Not fixed here: about 1,659 of the 2,083 had a CV never fully read (no job history either) and need a re-read migration.
@@ -285,9 +287,9 @@ When `ANTHROPIC_API_KEY` is set on Convex and `C141_LLM_PROVIDER` is not `openro
 **Haiku only, and cached (5 Nov 2026, later):** with the key set there is no other model behind it: the adapter ignores the caller's model name, the DeepSeek and NVIDIA fallbacks and the CLI vision bridge (`callHaikuVisionOCR` returns "") are not used, so a Haiku failure throws after its 2 tries. The system prompt is sent as a block with `cache_control: ephemeral`; measured on the API, prompts of about 770 tokens and up are cached (473 is not), so the ~1,000-token structuring prompt is read from cache on repeats within the 5-minute window. A `cache_control` on a user content part is passed through for a repeated job block.
 
 <!-- skill-meta
-verified-commit: 89cc6f1
-verified-hash: 7829f9a2a4652eff494d4aed4a9fa28be111518d
-verified-date: 2026-11-03
+verified-commit: d7601001
+verified-hash: 9c024fac2b116c572b2ddcc08282ea807f369776
+verified-date: 2026-12-08
 sources:
   convex/candidates/place.ts
   src/components/HhUpload.tsx
@@ -299,6 +301,7 @@ sources:
   convex/cvs/cvExtraction.ts
   convex/cvs/cvUploads.ts
   convex/cvs/cvReplace.ts
+  convex/lib/libraryCv.ts
   convex/cvs/cvScoringActions.ts
   convex/cvs/healer.ts
   convex/cvs/healerActions.ts

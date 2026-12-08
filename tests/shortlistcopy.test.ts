@@ -25,7 +25,7 @@ ok("extraction reads the mark and hands it to the candidate write", /const short
 ok("a matched person is returned before any patch is written",
   candidates.indexOf("if (shortlistCopy) return { targetCandidateId: targetId, keptAsIs: true }") > 0 &&
   candidates.indexOf("if (shortlistCopy) return") < candidates.indexOf("await ctx.db.patch(targetId, definedPatches)"));
-ok("referees and embedding are not rewritten for a person we hold", /!keptAsIs && extracted\.referees/.test(extraction) && /if \(!keptAsIs\) \{/.test(extraction));
+ok("referees and embedding are not rewritten for a person we hold", /!keptAsIs && extracted\.referees/.test(extraction) && /if \(!keptAsIs(?: && !historyCv)?\) \{/.test(extraction));
 ok("a shortlist copy is not matched against every open job", /else if \(shortlistCopy\)/.test(extraction));
 
 // 22 Oct: the TA's own end-of-day copy always carries CVs, and was filed as the

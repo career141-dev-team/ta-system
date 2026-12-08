@@ -15,6 +15,7 @@ import { internalMutation } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
+import { historyOnly } from "../lib/libraryCv";
 
 type Upload = Doc<"cvUploads">;
 
@@ -78,6 +79,22 @@ export async function replaceHeldCv(ctx: MutationCtx, candidateId: Id<"candidate
   // if the match was wrong — two people taken for one, as on 1 Oct — deleting
   // would lose a real person's CV for good, and 2,977 CVs are already missing.
   await ctx.db.patch(oldUploadId, { replacedByUploadId: newUploadId, status: "replaced" });
+  return true;
+}
+
+/**
+ * An old-library CV of someone held that may not replace their CV (8 Dec 2026,
+ * lib/libraryCv.ts): the held CV stays theirs.
+ * The arriving one is filed on the person as history, marked replaced by the held
+ * one, its file kept. Its status is left to the extraction, which marks it processed
+ * straight after; replacedByUploadId is what says it is not the current CV.
+ * Returns false when it may replace (the normal replace runs).
+ */
+export async function keepAsHistory(ctx: MutationCtx, candidateId: Id<"candidates">, heldUploadId: Id<"cvUploads"> | undefined | null, newUploadId: Id<"cvUploads"> | undefined | null) {
+  if (!heldUploadId || !newUploadId || heldUploadId === newUploadId) return false;
+  const [held, fresh] = await Promise.all([ctx.db.get(heldUploadId), ctx.db.get(newUploadId)]);
+  if (!historyOnly(fresh, held)) return false;
+  await ctx.db.patch(newUploadId, { candidateId, replacedByUploadId: heldUploadId });
   return true;
 }
 

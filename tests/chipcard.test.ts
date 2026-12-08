@@ -45,7 +45,7 @@ const ext = fs.readFileSync("convex/cvs/cvExtraction.ts", "utf8");
 const at = (s: string) => ext.indexOf(s);
 const send = at("chipCardRef, { candidateId, rawText: cappedRawText }");
 ok("sent after the embedding is scheduled", send > at("internal.matching.agent2.generateAndStoreEmbedding") && at("internal.matching.agent2.generateAndStoreEmbedding") > 0);
-const guarded = ext.slice(ext.lastIndexOf("if (!keptAsIs) {", send), send);
+const guarded = ext.slice(ext.lastIndexOf("if (!keptAsIs && !historyCv) {", send), send);
 ok("inside the kept-as-is guard", guarded.split("{").length - guarded.split("}").length >= 1, guarded.slice(0, 200));
 ok("a bulk batch is left to the night", /if \(!cvUpload\.batchId\) await ctx\.scheduler\.runAfter\(0, chipCardRef/.test(ext));
 const cc = fs.readFileSync("convex/search/chipCard.ts", "utf8");
