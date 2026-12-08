@@ -203,6 +203,7 @@ import type * as lib_pastList from "../lib/pastList.js";
 import type * as pastWork_copySharePoint from "../pastWork/copySharePoint.js";
 import type * as pastWork_fingerprints from "../pastWork/fingerprints.js";
 import type * as pastWork_fingerprintsDb from "../pastWork/fingerprintsDb.js";
+import type * as pastWork_handover from "../pastWork/handover.js";
 import type * as pastWork_importSharePoint from "../pastWork/importSharePoint.js";
 import type * as lib_shortlistDecision from "../lib/shortlistDecision.js";
 import type * as lib_shortlistMail from "../lib/shortlistMail.js";
@@ -867,6 +868,7 @@ declare const fullApi: ApiFromModules<{
   "pastWork/copySharePoint": typeof pastWork_copySharePoint;
   "pastWork/fingerprints": typeof pastWork_fingerprints;
   "pastWork/fingerprintsDb": typeof pastWork_fingerprintsDb;
+  "pastWork/handover": typeof pastWork_handover;
   "pastWork/importSharePoint": typeof pastWork_importSharePoint;
   "lib/shortlistDecision": typeof lib_shortlistDecision;
   "lib/shortlistMail": typeof lib_shortlistMail;

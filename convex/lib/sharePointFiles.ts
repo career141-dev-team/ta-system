@@ -45,3 +45,40 @@ export function tally(rows: Fingerprint[]) {
   }
   return out;
 }
+
+/** A saved file with what the batch-002 list needs. */
+export type ListedFile = Fingerprint & { key: string; size: number; year: string; client?: string; position?: string; name: string };
+
+const csvCell = (s: string | number | undefined) => {
+  const t = String(s ?? "");
+  return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
+
+/**
+ * Batch-002 for the bulk reading (8 Dec 2026): one row per CV fingerprint that the
+ * database does not hold and batch-001's ledger.csv never saw, so no CV is read twice.
+ * Of the copies of one file the latest year folder is the one listed (OLD DATA = 0).
+ * `skipped` counts the new fingerprints left out by their ledger status.
+ */
+export function batch002(rows: ListedFile[], ledger: Map<string, string>) {
+  const best = new Map<string, { row: ListedFile; copies: number }>();
+  for (const r of rows) {
+    if (r.kind !== "cv" || r.held) continue;
+    const had = best.get(r.sha256);
+    const year = (x: ListedFile) => (/^\d{4}$/.test(x.year) ? Number(x.year) : 0);
+    if (!had) best.set(r.sha256, { row: r, copies: 1 });
+    else {
+      had.copies++;
+      if (year(r) > year(had.row) || (year(r) === year(had.row) && r.key < had.row.key)) had.row = r;
+    }
+  }
+  const skipped: Record<string, number> = {};
+  const lines = ["fileHash,r2Key,ext,size,year,client,position,fileName,copies"];
+  for (const [sha, { row, copies }] of [...best].sort((a, b) => a[1].row.key.localeCompare(b[1].row.key))) {
+    const status = ledger.get(sha);
+    if (status !== undefined) { skipped[status || "unknown"] = (skipped[status || "unknown"] ?? 0) + 1; continue; }
+    const ext = /\.([^.]+)$/.exec(row.name)?.[1]?.toLowerCase() ?? "";
+    lines.push([sha, row.key, ext, row.size, row.year, row.client, row.position, row.name, copies].map(csvCell).join(","));
+  }
+  return { csv: lines.join("\n") + "\n", listed: lines.length - 1, newUnique: best.size, skipped };
+}

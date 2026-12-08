@@ -1,6 +1,6 @@
 /** Fingerprint rules for the copied CV library (8 Dec 2026). Made-up names only. */
 import assert from "node:assert/strict";
-import { kindOf, placeOf, tally } from "../convex/lib/sharePointFiles";
+import { batch002, kindOf, placeOf, tally, type ListedFile } from "../convex/lib/sharePointFiles";
 
 assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/2025/SAMPLE CO/ROLE A/Sample Person.pdf"),
   { year: "2025", client: "SAMPLE CO", position: "ROLE A", name: "Sample Person.pdf" });
@@ -25,5 +25,25 @@ const t = tally([
   { sha256: "s", kind: "sheet", held: false },
 ]);
 assert.deepEqual(t, { files: 6, cvFiles: 5, sheets: 1, other: 0, uniqueCvs: 3, repeats: 2, held: 1, newUnique: 2 });
+
+// Batch-002: new CVs only, one row per fingerprint, latest year's copy, ledger hashes left out.
+const f = (sha256: string, key: string, year: string, held = false, kind: "cv" | "sheet" = "cv"): ListedFile =>
+  ({ sha256, key, year, held, kind, size: 10, client: "SAMPLE, CO", position: "ROLE", name: key.split("/").pop()! });
+const b = batch002([
+  f("a", "x/2022/a.pdf", "2022", true),       // held: out
+  f("b", "x/OLD/b old.doc", "OLD DATA"),
+  f("b", "x/2024/b new.DOCX", "2024"),        // latest copy wins
+  f("c", "x/2023/c.pdf", "2023"),             // in batch-001: out
+  f("d", "x/2025/d.pdf", "2025"),
+  f("s", "x/2025/s.xlsx", "2025", false, "sheet"),
+], new Map([["c", "known_person"]]));
+assert.equal(b.newUnique, 3);
+assert.equal(b.listed, 2);
+assert.deepEqual(b.skipped, { known_person: 1 });
+assert.deepEqual(b.csv.trim().split("\n"), [
+  "fileHash,r2Key,ext,size,year,client,position,fileName,copies",
+  'b,x/2024/b new.DOCX,docx,10,2024,"SAMPLE, CO",ROLE,b new.DOCX,2',
+  'd,x/2025/d.pdf,pdf,10,2025,"SAMPLE, CO",ROLE,d.pdf,1',
+]);
 
 console.log("sharepointfiles ok");
