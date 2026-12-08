@@ -10,7 +10,7 @@ export const page = internalQuery({
   handler: async (ctx, { paginationOpts, held }) => {
     const out = await ctx.db.query("pastFiles").paginate(paginationOpts);
     const rows = await Promise.all(out.page.map(async (r) => ({
-      key: r.key, sha256: r.sha256, kind: r.kind,
+      key: r.key, sha256: r.sha256, kind: r.kind, size: r.size, year: r.year, client: r.client, position: r.position, name: r.name,
       held: !!held && r.kind === "cv"
         ? !!(await ctx.db.query("cvUploads").withIndex("by_fileHash", (q) => q.eq("fileHash", r.sha256)).first())
           || !!(await ctx.db.query("candidates").withIndex("by_fileHash", (q) => q.eq("fileHash", r.sha256)).first())
