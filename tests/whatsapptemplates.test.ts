@@ -83,24 +83,40 @@ test("{{3}} with neither link is the owner's sentence, and the stored text match
   assert.match(text, /following details:\n\n• CV \/ Resume\n\nWe would appreciate/);
 });
 
-test("an applicant gets career141_application_connect: CV plus at most three questions, never empty", async () => {
-  const { applicationDetails, applicationConnectText, REQUIRED_TEMPLATES } = await import("../convex/lib/whatsappTemplates");
-  assert.equal(TEMPLATE_NAME.application, "career141_application_connect");
-  assert.equal(TEMPLATE_PARAMS.application, 4);
+test("every candidate gets career141_candidate_connect: TA, role, industry, CV plus at most three questions", async () => {
+  const { applicationDetails, applicationConnectText, taFirstName, REQUIRED_TEMPLATES } = await import("../convex/lib/whatsappTemplates");
+  assert.equal(TEMPLATE_NAME.application, "career141_candidate_connect");
+  assert.equal(TEMPLATE_PARAMS.application, 6);
   // The two main templates (owner, 10 Nov): first message and reminder, both Utility.
-  assert.deepEqual(REQUIRED_TEMPLATES, ["career141_application_connect", "career141_followup_reminder"]);
+  assert.deepEqual(REQUIRED_TEMPLATES, ["career141_candidate_connect", "career141_followup_reminder"]);
   assert.equal(applicationDetails(true, ["Degree?", "6 months onsite?", "Start 13 Nov?", "Python 1-10?"]),
     "• CV / Resume • Degree? • 6 months onsite? • Start 13 Nov?");
   assert.equal(applicationDetails(false, []), "• Any updates to your CV");
-  // Salary and notice are fixed in the template, so they are never repeated in {{4}}.
+  // Salary and notice are fixed in the template, so they are never repeated in {{6}}.
   assert.doesNotMatch(applicationDetails(true, []), /Salary|Notice/);
   const demo = demoTemplateParams("application", { candidateName: "Kamal", jobTitle: "Intern", questions: ["Degree?"] });
-  assert.equal(demo.length, 4);
-  assert.equal(demo[3], "• CV / Resume • Degree?");
-  const text = applicationConnectText("Kamal", "Intern", "https://x", "• CV / Resume");
-  assert.match(text, /Having reviewed your application/);
+  assert.equal(demo.length, 6);
+  assert.equal(demo[5], "• CV / Resume • Degree?");
+  const text = applicationConnectText("Kamal", "Shamra", "Intern", "apparel company", "https://x", "• CV / Resume");
+  assert.match(text, /This is Shamra from Career141\. Having reviewed your application/);
+  assert.match(text, /the Intern role with a leading apparel company\./);
   assert.match(text, /- Current Salary\n- Expected Salary\n- Notice Period/);
-  assert.equal(templatePayload("application", "94771234567", demo, "en").template.name, "career141_application_connect");
+  assert.equal(templatePayload("application", "94771234567", demo, "en").template.name, "career141_candidate_connect");
+  assert.equal(taFirstName("Shamra Rizvi"), "Shamra");
+  assert.equal(taFirstName(""), "the Talent Acquisition team");
+});
+
+test("the client's name never reaches the candidate (owner, 8 Dec 2026)", async () => {
+  const { industryPhrase } = await import("../convex/lib/whatsappTemplates");
+  assert.equal(industryPhrase("Apparel", "Hirdaramani Group"), "apparel company");
+  assert.equal(industryPhrase("Automobile manufacturer", "Toyota Lanka"), "automobile manufacturer");
+  // Someone typed the client into the industry field: nothing of it is used.
+  assert.equal(industryPhrase("Hirdaramani apparel", "Hirdaramani Group"), "company");
+  assert.equal(industryPhrase("DOREEN", "Doreen (Pvt) Ltd"), "company");
+  // Shared words like Lanka or Group are not the client's name.
+  assert.equal(industryPhrase("Sri Lanka apparel group", "Brandix Lanka Group"), "sri lanka apparel group");
+  assert.equal(industryPhrase("", "X"), "company");
+  assert.equal(industryPhrase("Other", "X"), "company");
 });
 
 test("the candidate's link is the public job page a TA saved, ahead of the Recruiter link", () => {

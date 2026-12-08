@@ -15,7 +15,7 @@ import type { ActionResult } from "@/lib/inlineResult";
  * (convex/communications/demoSend.ts). Admins only, like the rest of Settings.
  */
 
-// The demo's first message is the one candidates get: career141_application_connect (10 Nov).
+// The demo's first message is the one candidates get: career141_candidate_connect (8 Dec 2026).
 const WHATSAPP = { initial: "application", reminder: "reengagement", application: "application" } as const;
 
 const answer = (r: { ok: boolean; message: string }): ActionResult => ({
