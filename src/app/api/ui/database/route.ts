@@ -87,13 +87,17 @@ export async function POST(req: NextRequest) {
       return answer(req, { ok: false, message: safeErrorMessage(e, "The database could not be searched. Try again.") }, 502);
     }
     const terms = booleanTerms(q);
-    const { results, total } = repo.searchDatabase(EMPTY_CRITERIA, { boolean: q, limit: Number.MAX_SAFE_INTEGER });
-    const rows = results
-      .map((r) => ({ c: r.candidate, s: booleanScore(terms, r.candidate) }))
-      .sort((a, b) => (b.s?.overall ?? 0) - (a.s?.overall ?? 0))
-      .slice(0, ROWS)
-      .map(({ c, s }) => personOf(c, s?.overall ?? null, s?.reasons[0] ?? ""));
-    return answer(req, { ok: true, total, rows: await withCvs(rows), read: null, chips: [], refining: false, problem: total ? null : "Nothing in the database matched that search." });
+    const { results } = repo.searchDatabase(EMPTY_CRITERIA, { boolean: q, limit: Number.MAX_SAFE_INTEGER });
+    const ranked = oneEach(
+      results
+        .filter((r) => reachable(r.candidate))
+        .map((r) => ({ c: r.candidate, s: booleanScore(terms, r.candidate) }))
+        .sort((a, b) => (b.s?.overall ?? 0) - (a.s?.overall ?? 0))
+        .map(({ c, s }) => ({ c, fit: s?.overall ?? null, why: s?.reasons[0] ?? "", name: c.fullName, company: c.currentEmployer ?? "" })),
+    );
+    const rows = ranked.slice(0, ROWS).map(({ c, fit, why }) => personOf(c, fit, why));
+    const rest = moreOf(ranked.slice(ROWS, 5000).map(({ c, fit, why }) => ({ id: c.id, fit: fit ?? 50, reason: why })));
+    return answer(req, { ok: true, total: ranked.length, rows: await withCvs(rows), ...(rest.length ? { more: rest } : {}), read: null, chips: [], refining: false, problem: ranked.length ? null : "Nothing in the database matched that search." });
   }
 
   // 26 Nov 2026: the chip search answers first (one final answer, no quick pass);
@@ -274,7 +278,11 @@ export async function POST(req: NextRequest) {
         rows.push(...near.rows.slice(0, short));
       }
       if (rows.length || ed.note) {
-        return answer(req, { ok: true, total: askedLimit || edu ? rows.length : Math.max(rows.length, chip.total), rows: await withCvs(rows), read: chipReadLine(chip) || null, chips: [], refining: false, problem: ed.note });
+        const shownIds = new Set(rows.map((r) => r.id));
+        const spare = askedLimit || edu ? [] : moreOf(ed.rows.slice(cap).filter((r) => !shownIds.has(r.id)).map((r) => ({ id: r.id, fit: r.score ?? 50, reason: r.why })));
+        const tail = askedLimit || edu || checked.length >= 5 ? [] : moreOf(chip.hits.slice(pool.length, 5000).filter((h) => !shownIds.has(h.id)).map((h) => ({ id: h.id, fit: chipScore(h.score), reason: h.aiWhy || h.why.join(" · ") })));
+        const rest = [...spare, ...tail];
+        return answer(req, { ok: true, total: askedLimit || edu ? rows.length : Math.max(rows.length + rest.length, chip.total), rows: await withCvs(rows), ...(rest.length ? { more: rest } : {}), read: chipReadLine(chip) || null, chips: [], refining: false, problem: ed.note });
       }
     } catch {
       // The records could not be read: the old engine below answers instead.
@@ -322,13 +330,15 @@ export async function POST(req: NextRequest) {
     edu,
   );
   const rows = ed.rows.slice(0, ROWS);
+  const rest = edu ? [] : moreOf(results.slice(ROWS, 5000).filter((r) => reachable(r.candidate)).map((r) => { const h = hits.get(r.candidate.id); return { id: r.candidate.id, fit: h ? h.score : 50, reason: h?.reason ?? "" }; }));
   if (ed.note && !problem) problem = ed.note;
   if (engine?.incomplete?.length) problem = incompleteProblem(engine.incomplete);
   else if (!problem && !total) problem = "Nothing in the database matched that search.";
   return answer(req, {
     ok: true,
-    total: edu ? rows.length : total,
+    total: edu ? rows.length : Math.max(rows.length + rest.length, total),
     rows: await withCvs(rows),
+    ...(rest.length ? { more: rest } : {}),
     read: engine?.interpretation?.interpretation || null,
     chips: describe(criteria).map((c) => c.label),
     refining,

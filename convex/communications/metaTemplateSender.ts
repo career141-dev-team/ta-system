@@ -11,8 +11,10 @@ import {
   applicationTemplateHold,
   applicationConnectText,
   applicationDetails,
+  industryPhrase,
   initialOutreachText,
   roleLink,
+  taFirstName,
   templatePayload,
   type TemplateType,
 } from "../lib/whatsappTemplates";
@@ -236,7 +238,10 @@ export const sendMetaTemplate = internalAction({
       // {{3}} is where the candidate reads the role — the LinkedIn job, else
       // the short apply link, else a sentence (the owner, 30 Oct). It used to
       // be a skills list or a cut of the job description.
-      const links = await ctx.runQuery(internal.communications.metaTemplateSender.getOpeningLinks, { jobId: job._id });
+      const links = await ctx.runQuery(internal.communications.metaTemplateSender.getOpeningLinks, {
+        jobId: job._id,
+        ownerTaId: app?.ownerTaId,
+      });
       const link = roleLink(links.posts, links.shortApplyLink);
 
       parameters = [
@@ -248,17 +253,20 @@ export const sendMetaTemplate = internalAction({
 
       loggedBody = initialOutreachText(candidateName, jobTitle, link, missingFormatted);
 
-      // Every candidate's first message is the Utility career141_application_connect,
-      // applied or headhunted (owner, 10 Nov: "two main templates"). The
-      // Marketing initial_outreach is no longer sent to anyone.
+      // Every candidate's first message is the Utility career141_candidate_connect
+      // (owner, 8 Dec 2026): the TA who reaches out by name, and "a leading
+      // <industry> company" - never the client's name. The Marketing
+      // initial_outreach is no longer sent to anyone.
       {
         const details = sanitizeParam(
           applicationDetails(!hasCV, customQuestions.filter((q: string) => !customAnswers[q])),
         );
+        const ta = taFirstName(links.taName);
+        const industry = industryPhrase(job.clientIndustry, job.clientName);
         plans.unshift({
           type: "application",
-          params: [candidateName, jobTitle, link, details],
-          body: applicationConnectText(candidateName, jobTitle, link, details),
+          params: [candidateName, ta, jobTitle, industry, link, details],
+          body: applicationConnectText(candidateName, ta, jobTitle, industry, link, details),
         });
       }
     } else {
@@ -477,8 +485,13 @@ export const getJobById = internalQuery({
 
 /** The opening's adverts and short apply link, for `roleLink`. */
 export const getOpeningLinks = internalQuery({
-  args: { jobId: v.id("jobs") },
+  args: { jobId: v.id("jobs"), ownerTaId: v.optional(v.id("users")) },
   handler: async (ctx, args) => {
+    // The TA named in the first message: the candidate's owner, else the
+    // opening's first assigned TA - the same order the sending number follows.
+    const job = await ctx.db.get(args.jobId);
+    const taId = args.ownerTaId ?? job?.assignedTaIds?.[0];
+    const ta = taId ? await ctx.db.get(taId) : null;
     const posts = await ctx.db
       .query("jobPosts")
       .withIndex("by_opening", (q) => q.eq("openingId", args.jobId))
@@ -490,6 +503,7 @@ export const getOpeningLinks = internalQuery({
     return {
       posts: posts.map((p) => ({ channel: p.channel, status: p.status, externalUrl: p.externalUrl, publicUrl: p.publicUrl })),
       shortApplyLink: assets?.shortApplyLink ?? null,
+      taName: ta?.fullName ?? null,
     };
   },
 });

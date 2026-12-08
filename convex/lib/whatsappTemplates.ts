@@ -14,10 +14,10 @@ import { linkedinJobId } from "./postRouting";
 export const TEMPLATE_NAME = {
   initial_outreach: "career141_initial_outreach",
   reengagement: "career141_followup_reminder",
-  // Utility, approved 9 Nov (madam's wording, "profile" -> "application"):
-  // the first message to someone who APPLIED. Headhunted people keep the
-  // Marketing initial_outreach - sending this to them would get it re-labelled.
-  application: "career141_application_connect",
+  // Utility, the first message to every candidate. career141_application_connect
+  // (9 Nov) was deleted from every account on 8 Dec 2026 (owner): this one names
+  // the TA and says "a leading <industry> company", never the client.
+  application: "career141_candidate_connect",
 } as const;
 
 /** The two every number sends and must have approved before it is Ready
@@ -29,11 +29,11 @@ export const REQUIRED_TEMPLATES = [TEMPLATE_NAME.application, TEMPLATE_NAME.reen
 export type TemplateType = keyof typeof TEMPLATE_NAME;
 
 /** The parameter count each template was approved with — Meta refuses any other. */
-export const TEMPLATE_PARAMS: Record<TemplateType, number> = { initial_outreach: 4, reengagement: 2, application: 4 };
+export const TEMPLATE_PARAMS: Record<TemplateType, number> = { initial_outreach: 4, reengagement: 2, application: 6 };
 
 
 /**
- * `{{4}}` of career141_application_connect. Salary and notice are fixed text in
+ * `{{6}}` of career141_candidate_connect. Salary and notice are fixed text in
  * the template, so this carries only the CV (when missing) and at most three of
  * the opening's own questions: Meta caps the whole message near 1,024
  * characters, and the template already uses about 640 (owner, 9 Nov: "only the
@@ -59,7 +59,7 @@ export const STANDARD_ASKS = ["CV / Resume", "Current Salary", "Expected Salary"
 export function demoTemplateParams(type: TemplateType, o: { candidateName: string; jobTitle: string; questions?: string[] }): string[] {
   if (type === "reengagement") return [o.candidateName, o.jobTitle];
   if (type === "application")
-    return [o.candidateName, o.jobTitle, "https://www.linkedin.com/jobs/view/4300000000", applicationDetails(true, o.questions ?? [])];
+    return [o.candidateName, "Shamra", o.jobTitle, "apparel company", "https://www.linkedin.com/jobs/view/4300000000", applicationDetails(true, o.questions ?? [])];
   return [
     o.candidateName,
     o.jobTitle,
@@ -120,7 +120,7 @@ export function initialOutreachText(name: string, jobTitle: string, link: string
 }
 
 /**
- * Whether career141_application_connect may still go on this account (10 Nov,
+ * Whether the first-message template may still go on this account (10 Nov,
  * the owner: "if Meta marks it Marketing, the automatic messages stop"). Meta
  * can re-label an approved template at any time; Marketing costs about 35
  * times as much, so anything but an approved Utility template holds the send.
@@ -139,18 +139,39 @@ export function applicationTemplateHold(
   return null;
 }
 
-/** The text of career141_application_connect as approved, filled in. */
-export function applicationConnectText(name: string, jobTitle: string, link: string, details: string): string {
+/**
+ * `{{4}}` of career141_candidate_connect: "a leading {{4}}" (owner, 8 Dec 2026).
+ * Built from the opening's industry only - the client is confidential, and the
+ * owner's one hard rule is that its name never reaches the candidate. If the
+ * industry field holds a word of the client's name (someone typed the client
+ * there), the industry is not used at all: "a leading company".
+ */
+const COMMON = new Set(["the", "and", "pvt", "ltd", "plc", "inc", "llc", "lanka", "sri", "group", "company", "holdings", "international", "limited", "private"]);
+export function industryPhrase(industry: string | null | undefined, clientName: string | null | undefined): string {
+  const ind = templateParam(industry ?? "").toLowerCase().replace(/[^a-z0-9&,\- ]/g, "").trim();
+  const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !COMMON.has(w));
+  const indWords = new Set(words(ind));
+  const named = words(templateParam(clientName ?? "")).some((w) => indWords.has(w));
+  if (!ind || named || /^(other|others|n\/?a|none|general|unknown)$/.test(ind)) return "company";
+  return /\b(company|companies|group|manufacturer|organi[sz]ation|firm|bank|hotel|hospital)$/.test(ind) ? ind : `${ind} company`;
+}
+
+/** `{{2}}`: the TA's first name, or the team when there is none. */
+export function taFirstName(fullName: string | null | undefined): string {
+  return templateParam(fullName ?? "").split(" ")[0] || "the Talent Acquisition team";
+}
+
+/** The text of career141_candidate_connect as submitted, filled in. */
+export function applicationConnectText(
+  name: string, ta: string, jobTitle: string, industry: string, link: string, details: string,
+): string {
   return [
     `Hi ${name},`,
-    `Having reviewed your application, we would like to connect with you regarding the ${jobTitle} role within Career141.`,
+    `This is ${ta} from Career141. Having reviewed your application, we would like to connect with you regarding the ${jobTitle} role with a leading ${industry}.`,
     "Our team will reach out to you shortly to discuss your application in more detail and share further information about the role.",
-    "In the meantime, kindly review the role requirements using the LinkedIn job post link below:",
-    link,
-    "To proceed with your application, we would appreciate it if you could share the following details:",
-    details,
-    "- Current Salary\n- Expected Salary\n- Notice Period",
-    "We would appreciate if you could reply directly to this chat with the requested details.",
+    `In the meantime, kindly review the role requirements using the link below:\n${link}`,
+    `To proceed with your application, we would appreciate it if you could share the following details:\n${details}\n- Current Salary\n- Expected Salary\n- Notice Period`,
+    "We would appreciate it if you could reply directly to this chat with the requested details.",
     "Thank you, and we look forward to connecting with you!",
   ].join("\n\n");
 }

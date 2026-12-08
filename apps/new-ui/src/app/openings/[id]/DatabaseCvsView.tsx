@@ -331,6 +331,11 @@ export function periodOf(start: string | null, end: string | null): string {
 /** A database search's "see all": the same page, with the people the search found instead of an opening's matches. */
 export type SearchResults = {
   people: Person[];
+  /** Total people found across all pages, and how many remain to load via See more (7 Dec 2026). */
+  total?: number;
+  more?: number;
+  loadingMore?: boolean;
+  onMore?: () => void;
   /** Where a Shortlist can go; asked for each time, as a search belongs to no job. */
   jobs: { id: string; label: string }[];
   ticked: string[];
@@ -356,11 +361,12 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
   const live = useLive();
   const job = live && !search ? jobFromAddress() : null;
   const [rows, setRows] = useState<Person[]>(() => (search ? search.people.map(fromSearch) : live ? [] : [...POOL].sort((a, b) => b.score - a.score)));
-  // The search's fuller answer replaces its quick one while the page is open.
+  const [leftIds, setLeftIds] = useState<string[]>([]);
+  // The search's fuller answer (or next "See more" page) updates the list while keeping shortlisted people off it.
   const [seenFound, setSeenFound] = useState(search?.people);
   if (search?.people !== seenFound) {
     setSeenFound(search?.people);
-    if (search) setRows(search.people.map(fromSearch));
+    if (search) setRows(search.people.filter((p) => !leftIds.includes(p.id)).map(fromSearch));
   }
   // Live: the opening's real matches (ui/opening:matches), best first; anyone taken
   // off with "Not for this job" is already left out by the backend.
@@ -447,6 +453,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
   const leave = (p: Person) => {
     const i = shown.indexOf(p);
     setPickedId((shown[i + 1] ?? shown[i - 1])?.id ?? "");
+    setLeftIds((ids) => (ids.includes(p.id) ? ids : [...ids, p.id]));
     setRows((r) => r.filter((x) => x.id !== p.id));
   };
   const shortlistInto = (p: Person, to: { id: string; label: string }) => {
@@ -586,7 +593,8 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
         {search ? (
           <>
             <p className="flex items-baseline gap-2 text-small text-ink-2">
-              <Count n={rows.length} className="text-h2 text-ink" /> people found
+              <Count n={search.more ? Math.max(search.total ?? 0, rows.length + search.more) : rows.length} className="text-h2 text-ink" /> people found
+              {!!search.more && <span className="text-ink-3">· {rows.length.toLocaleString()} shown</span>}
             </p>
             <label className="flex items-center gap-2 text-small text-ink-2">
               <input
@@ -595,7 +603,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
                 onChange={(e) => setTicked(e.target.checked ? shown.map((p) => p.id) : [])}
                 className="size-[max(1.15rem,15px)] cursor-pointer accent-brand"
               />
-              Tick all {shown.length}
+              Tick all {shown.length.toLocaleString()}
             </label>
           </>
         ) : (
@@ -770,6 +778,20 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
               </li>
             );
           })}
+          {search && (search.more ?? 0) > 0 && search.onMore && (
+            <li className="flex items-center justify-center py-[max(1.25rem,14px)]">
+              <button
+                type="button"
+                disabled={search.loadingMore}
+                onClick={search.onMore}
+                className="flex h-[max(2.6rem,34px)] items-center gap-2 rounded-full border border-border-strong bg-surface px-5 text-small font-medium text-ink transition-colors hover:border-brand hover:bg-brand-tint hover:text-brand disabled:opacity-50"
+              >
+                {search.loadingMore
+                  ? `Loading ${Math.min(60, search.more!).toLocaleString()} more… · ${search.more!.toLocaleString()} remaining`
+                  : `See ${Math.min(60, search.more!).toLocaleString()} more · ${search.more!.toLocaleString()} remaining`}
+              </button>
+            </li>
+          )}
         </ul>
 
         {/* The CV and details open in the middle over a blurred page (owner, 2 Dec 2026); their parts keep Figma 1515:7813's sizes. */}

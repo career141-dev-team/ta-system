@@ -27,7 +27,7 @@ import { useSignedInPerson } from "@/lib/role";
 import { useSpeech } from "@/lib/useSpeech";
 import type { MyDay } from "@/lib/askAura";
 import { replyLines } from "./replyLines";
-import { chipsOf, jobIn, parseSavedTurns, pastChats, personOf, readLive, serializeTurns, whoIn, type LiveAnswer, type MoreRow } from "./live";
+import { chipsOf, jobIn, parseSavedTurns, pastChats, personOf, readLive, serializeTurns, turnTotal, whoIn, type LiveAnswer, type MoreRow } from "./live";
 
 /** The one small pill for every quiet action on this page: AURA's next steps, the
  *  examples on a new chat (owner 28 Nov 2026: one height, one hover). */
@@ -407,6 +407,7 @@ export default function DatabaseView() {
   };
   const [mode, setMode] = useState<Mode>("people");
   const [thinking, setThinking] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [look, setLook] = useState<Look | null>(null);
   // The chat the search is running for: only that chat shows it (2 Dec 2026: every chat looked busy).
   const [lookChat, setLookChat] = useState("");
@@ -585,28 +586,50 @@ ${t}` : t;
     setLook(null);
   };
 
-  // The next page of everyone a search found (2 Dec 2026, owner: "found 800, showed 66 - show everything").
-  // Best first, as the search ranked them; a person already on the list is not added twice.
+  // The next page of everyone a search found (2 Dec 2026, owner: "found 800, showed 66 - show everything"),
+  // loaded from the bottom of the See all list. Best first, as the search ranked them; no duplicates.
   const loadMore = async (chatId: string, turnId: string) => {
     const turn = threads.find((x) => x.id === chatId)?.turns.find((x) => x.id === turnId);
     const more = turn && turn.from === "aura" ? turn.more ?? [] : [];
-    if (!more.length || thinking) return;
+    if (!more.length || loadingMore) return;
     const { alive, signal } = begin();
-    setThinking(true);
-    const a = await searchLive({ page: more.slice(0, 60) }, signal);
-    if (!alive()) return;
-    setThinking(false);
-    if (!a.ok) return petSay("failed", a.message);
+    setLoadingMore(true);
     const key = (p: Person) => `${p.name.trim().toLowerCase()}|${p.company.trim().toLowerCase()}`;
+    const initialHad = turn && turn.from === "aura" ? turn.people ?? [] : [];
+    const seen = new Set([...initialHad.map((p) => p.id), ...initialHad.map(key)]);
+    const collected: Person[] = [];
+    let offset = 0;
+    try {
+      for (let tries = 0; tries < 4 && offset < more.length && collected.length === 0; tries++) {
+        const a = await searchLive({ page: more.slice(offset, offset + 60) }, signal);
+        if (!alive()) return;
+        if (!a.ok) {
+          petSay("failed", a.message);
+          return;
+        }
+        offset += 60;
+        for (const p of cardsOf(a)) {
+          if (!seen.has(p.id) && !seen.has(key(p))) {
+            seen.add(p.id);
+            seen.add(key(p));
+            collected.push(p);
+          }
+        }
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+    if (!alive()) return;
     setThreads((all) =>
       all.map((x) => {
         if (x.id !== chatId) return x;
         const turns = x.turns.map((y) => {
           if (y.id !== turnId || y.from !== "aura") return y;
           const had = y.people ?? [];
-          const seen = new Set([...had.map((p) => p.id), ...had.map(key)]);
-          const added = cardsOf(a).filter((p) => !seen.has(p.id) && !seen.has(key(p)));
-          return { ...y, people: [...had, ...added], more: more.slice(60) };
+          const hadSeen = new Set([...had.map((p) => p.id), ...had.map(key)]);
+          const added = collected.filter((p) => !hadSeen.has(p.id) && !hadSeen.has(key(p)));
+          const rest = (y.more ?? []).slice(offset);
+          return { ...y, people: [...had, ...added], more: rest.length ? rest : undefined };
         });
         if (live) void record({ chatId, title: x.title, query: x.q ?? x.title, count: contextOf(turns).last.length, turnsJson: serializeTurns(turns) });
         return { ...x, turns };
@@ -659,9 +682,10 @@ ${t}` : t;
       const ran = mode === "natural" ? q : undefined;
       const show = (x: LiveAnswer) => {
         const people = cardsOf(x, skip);
+        const total = x.more?.length ? Math.max(x.total, people.length + x.more.length) : people.length;
         put(
-          { text: foundLine(x, what, people.length), chips: chipsOf(x.chips), people, actions: liveNext(people, q), warn: !people.length && !x.reply, ran, ...(x.more?.length ? { more: x.more } : {}), ...(x.reply && x.read ? { searched: x.read } : {}), ...(x.trail?.length ? { trail: x.trail } : {}), ...(mode === "boolean" ? { boolean: q } : {}) },
-          { query: q, count: people.length },
+          { text: foundLine(x, what, people.length), chips: chipsOf(x.chips), people, ...(total ? { total } : {}), actions: liveNext(people, q), warn: !people.length && !x.reply, ran, ...(x.more?.length ? { more: x.more } : {}), ...(x.reply && x.read ? { searched: x.read } : {}), ...(x.trail?.length ? { trail: x.trail } : {}), ...(mode === "boolean" ? { boolean: q } : {}) },
+          { query: q, count: total },
         );
       };
       show(a);
@@ -901,18 +925,23 @@ ${t}` : t;
     : undefined;
 
   const all = thread?.turns.find((t) => t.id === seeAll);
-  const allPeople = all?.from === "aura" ? all.people : undefined;
+  const allTurn = all?.from === "aura" ? all : undefined;
+  const allPeople = allTurn?.people;
   // The page and the talk change places by the one switch.
   const talk = useRef<HTMLDivElement>(null);
   useSwap(talk, !!allPeople);
 
   return (
     <>
-    {allPeople && (
+    {allPeople && allTurn && (
       <ResultsPage
         key={seeAll}
         search={{
           people: allPeople,
+          total: turnTotal(allTurn),
+          more: allTurn.more?.length ?? 0,
+          loadingMore,
+          onMore: thread && allTurn.more?.length ? () => void loadMore(thread.id, seeAll) : undefined,
           jobs: live ? positions.map((j) => ({ id: j.id, label: `${j.title} · ${j.client}` })) : JOBS.map((j) => ({ id: j, label: j })),
           ticked: peopleTicks[seeAll] ?? [],
           setTicked: tickPeople(seeAll),
@@ -1073,7 +1102,6 @@ ${t}` : t;
                     onAll={() => setSeeAll(t.id)}
                     onPick={pick}
                     onSend={send}
-                    onMore={() => void loadMore(thread.id, t.id)}
                     busy={thinking}
                     basket={basket}
                     onDownload={(f) => void downloadCvs(f)}
@@ -1528,13 +1556,11 @@ function Answer({
   onAll,
   onPick,
   onSend,
-  onMore,
   busy,
   basket,
   onDownload,
 }: {
   t: Extract<Turn, { from: "aura" }>;
-  onMore: () => void;
   latest: boolean;
   ticked: string[];
   setTicked: (ids: string[]) => void;
@@ -1653,10 +1679,9 @@ function Answer({
           <Results
             onDownload={(ps) => onDownload(filesOf(ps))}
             people={t.people}
+            total={turnTotal(t)}
             ticked={ticked}
             setTicked={setTicked}
-            more={t.more?.length ?? 0}
-            onMore={onMore}
             picked={picked}
             busy={busy}
             onAll={onAll}
@@ -1728,6 +1753,7 @@ const TINTS = ["bg-info-soft text-info", "bg-violet-soft text-violet", "bg-warn-
  *  the talk; ticked people can be exported, added to an opening or their CVs downloaded. */
 function Results({
   people,
+  total,
   ticked,
   setTicked,
   picked,
@@ -1736,16 +1762,13 @@ function Results({
   onPick,
   onShortlist,
   onDownload,
-  more = 0,
-  onMore,
 }: {
   onDownload: (people: Person[]) => void;
   people: Person[];
+  /** Total people the search found across all pages, shown on the "see all" tile. */
+  total: number;
   ticked: string[];
   setTicked: (ids: string[]) => void;
-  /** How many more the search found, not loaded yet, and the press that loads the next page. */
-  more?: number;
-  onMore?: () => void;
   picked?: string;
   busy: boolean;
   onAll: () => void;
@@ -1758,10 +1781,11 @@ function Results({
   const withCv = people.filter((p) => p.cv && ticked.includes(p.id));
   const all = people.length > 0 && people.every((p) => ticked.includes(p.id));
   const toggle = (id: string) => setTicked(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]);
+  const showSeeAll = people.length > 4 || total > 4;
   return (
     <div className="@container">
       {/* As wide as the tiles, so the buttons above end where the tiles end. */}
-      <div className="flex max-w-[calc(2*max(13.6rem,176px)+max(0.75rem,8px))] flex-col gap-[max(0.75rem,8px)] @min-[430px]:max-w-[calc(4*max(13.6rem,176px)+max(5.5rem,72px)+4*max(0.75rem,8px))]">
+      <div className="flex max-w-[calc(2*max(13.6rem,176px)+max(0.75rem,8px))] flex-col gap-[max(0.75rem,8px)] @min-[430px]:max-w-[calc(4*max(13.6rem,176px)+max(6.4rem,86px)+4*max(0.75rem,8px))]">
       <div className="flex flex-wrap items-center gap-3 text-small">
         <label className="flex items-center gap-2 text-ink-2">
           <input type="checkbox" checked={all} onChange={() => setTicked(all ? [] : people.map((p) => p.id))} className="size-[max(1.3rem,20px)] cursor-pointer accent-[var(--color-brand)]" />
@@ -1788,7 +1812,7 @@ function Results({
       {/* The four in one line, beside an open CV too (owner, 2 Dec 2026), "see all" after them; only a phone goes two by two.
           A tile is the Figma one (1271:21087), 188.4 × 197.4 at 1920×950 (1rem = 15.32px), and narrows when the chat does. Slightly wider since 3 Dec 2026, and the name, job and reason wrap
           instead of being cut off, so they can be read (owner, 3 Dec 2026). */}
-      <ul className={"grid grid-cols-2 gap-[max(0.75rem,8px)] " + (people.length > 4 ? "@min-[430px]:grid-cols-[repeat(4,minmax(0,1fr))_max(5.5rem,72px)]" : "@min-[430px]:grid-cols-[repeat(4,minmax(0,max(13.6rem,176px)))]")} aria-label="People found">
+      <ul className={"grid grid-cols-2 gap-[max(0.75rem,8px)] " + (showSeeAll ? "@min-[430px]:grid-cols-[repeat(4,minmax(0,1fr))_max(6.4rem,86px)]" : "@min-[430px]:grid-cols-[repeat(4,minmax(0,max(13.6rem,176px)))]")} aria-label="People found">
         {people.slice(0, 4).map((p, i) => {
           const on = picked === p.id;
           // The line under the rule (Figma 1271:21075): the search's own reasons, years and notice among them.
@@ -1840,26 +1864,16 @@ function Results({
             </li>
           );
         })}
-        {people.length > 4 && (
+        {showSeeAll && (
           <li data-lift className="flex pb-[calc(max(2rem,28px)+max(0.5rem,6px))]">
-            <button type="button" onClick={onAll} aria-label={`See all ${people.length}`} className="flex w-full flex-col items-center justify-center gap-1 rounded-lg border border-border bg-surface py-4 hover:border-brand hover:bg-brand-tint">
-              <span className="text-h2 text-ink">{people.length}</span>
+            <button type="button" onClick={onAll} aria-label={`See all ${total.toLocaleString()}`} className="flex w-full flex-col items-center justify-center gap-1 rounded-lg border border-border bg-surface px-2 py-4 hover:border-brand hover:bg-brand-tint">
+              <span className="whitespace-nowrap text-h2 text-ink">{total.toLocaleString()}</span>
               <span className="whitespace-nowrap text-small text-ink-3">see all</span>
             </button>
           </li>
         )}
       </ul>
       </div>
-      {more > 0 && onMore && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onMore}
-          className="self-start rounded-full border border-border px-4 py-1.5 text-small font-medium text-ink hover:bg-surface-2 disabled:opacity-40"
-        >
-          Show {Math.min(60, more)} more · {more} not shown yet
-        </button>
-      )}
     </div>
   );
 }

@@ -289,6 +289,8 @@ export type Reply = {
   warn?: boolean;
   /** Referees named on our CVs (Referees mode, ./referees.ts). */
   referees?: import("./referees").Referee[];
+  /** Total people the search found across all pages (live only). */
+  total?: number;
   /** Everyone else the search found, not loaded yet (live only, 2 Dec 2026). */
   more?: import("./live").MoreRow[];
 };

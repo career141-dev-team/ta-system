@@ -3138,6 +3138,14 @@ export default defineSchema({
     sheet: v.number(), name: v.string(), top: v.array(v.string()),
   }).index("by_assignment", ["assignmentId"]),
 
+  /** One file of the old CV library copied into R2 (sharepoint/CVUploads/ORIGINAL/...), with
+   *  its SHA-256 - the same fingerprint as cvUploads.fileHash (8 Dec). Rules: lib/sharePointFiles.ts. */
+  pastFiles: defineTable({
+    key: v.string(), year: v.string(), client: v.optional(v.string()), position: v.optional(v.string()),
+    name: v.string(), size: v.number(), sha256: v.string(),
+    kind: v.union(v.literal("cv"), v.literal("sheet"), v.literal("other")),
+  }).index("by_key", ["key"]).index("by_sha256", ["sha256"]).index("by_year_client", ["year", "client"]),
+
   /** Calls made to find a contact number for somebody being headhunted. */
   refereeCalls: defineTable({
     openingId: v.id("jobs"),
