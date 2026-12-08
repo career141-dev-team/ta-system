@@ -168,6 +168,7 @@ import type * as lib_jdParser from "../lib/jdParser.js";
 import type * as lib_jobRequirements from "../lib/jobRequirements.js";
 import type * as lib_jobSynthesizer from "../lib/jobSynthesizer.js";
 import type * as lib_jsonAnswer from "../lib/jsonAnswer.js";
+import type * as lib_libraryCv from "../lib/libraryCv.js";
 import type * as lib_llm from "../lib/llm.js";
 import type * as lib_locationResolver from "../lib/locationResolver.js";
 import type * as lib_mailCursor from "../lib/mailCursor.js";
@@ -536,6 +537,7 @@ declare const fullApi: ApiFromModules<{
   "lib/jobRequirements": typeof lib_jobRequirements;
   "lib/jobSynthesizer": typeof lib_jobSynthesizer;
   "lib/jsonAnswer": typeof lib_jsonAnswer;
+  "lib/libraryCv": typeof lib_libraryCv;
   "lib/llm": typeof lib_llm;
   "lib/locationResolver": typeof lib_locationResolver;
   "lib/mailCursor": typeof lib_mailCursor;
@@ -832,6 +834,7 @@ declare const fullApi: ApiFromModules<{
   "lib/jobRequirements": typeof lib_jobRequirements;
   "lib/jobSynthesizer": typeof lib_jobSynthesizer;
   "lib/jsonAnswer": typeof lib_jsonAnswer;
+  "lib/libraryCv": typeof lib_libraryCv;
   "lib/llm": typeof lib_llm;
   "lib/locationResolver": typeof lib_locationResolver;
   "lib/mailCursor": typeof lib_mailCursor;

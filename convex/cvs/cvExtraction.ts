@@ -1573,6 +1573,9 @@ async function runCvExtractionLocked(
       }
       // A shortlist copy of someone we hold: their referees and embedding stay.
       const keptAsIs = !!updateRes?.keptAsIs;
+      // An old-library CV of someone held (8 Dec 2026): history only. Its referees fill a
+      // gap; the person's search vector and card stay those of their newer CV.
+      const historyCv = !!updateRes?.historyCv;
 
       if (!keptAsIs && extracted.referees && extracted.referees.length > 0) {
         const validReferees = extracted.referees
@@ -1591,13 +1594,13 @@ async function runCvExtractionLocked(
           await ctx.runMutation(internal.candidates.referees.saveExtractedReferees, {
             candidateId,
             referees: validReferees,
-            ...(keepDetails ? { onlyIfNone: true } : {}),
+            ...(keepDetails || historyCv ? { onlyIfNone: true } : {}),
           });
         }
       }
 
       // Always schedule embedding as a background task — directly upserts to Qdrant without saving vector arrays in Convex
-      if (!keptAsIs) {
+      if (!keptAsIs && !historyCv) {
         console.log(`[CvExtraction] Scheduling background Qdrant embedding for candidate ${candidateId}...`);
         await ctx.scheduler.runAfter(0, internal.matching.agent2.generateAndStoreEmbedding, {
           candidateId,

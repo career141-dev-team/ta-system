@@ -9,7 +9,7 @@ import { requireFullAccess } from "../lib/permissions";
 import { answersById } from "../lib/followUpScope";
 import { CV_DETAIL_FACTS, CV_FILE_KEYS, cvDetailsPatch, fillBlanksOnly } from "../lib/fillBlanks";
 import { findSameCandidate } from "../lib/sameCandidate";
-import { replaceHeldCv } from "../cvs/cvReplace";
+import { keepAsHistory, replaceHeldCv } from "../cvs/cvReplace";
 import { employersTextOf } from "../lib/employers";
 
 export const listCandidates = internalQuery({
@@ -540,6 +540,10 @@ export const updateCandidateFields = internalMutation({
       // details and their CV file stay exactly as they were.
       if (shortlistCopy) return { targetCandidateId: targetId, keptAsIs: true };
     }
+    // An old-library CV of someone we hold (8 Dec 2026, owner): it never takes the
+    // place of their CV; it stays filed as history and only fills what is empty.
+    // The SharePoint library holds CVs from 2022 on (lib/libraryCv.ts).
+    const historyCv = !!survivor && (await keepAsHistory(ctx, survivor._id, survivor.cvUploadId, args.cvUploadId));
     // ── END DEDUP ─────────────────────────────────────────────────────────────
 
     const patches: Record<string, any> = {
@@ -574,12 +578,14 @@ export const updateCandidateFields = internalMutation({
       delete definedPatches[k];
     }
     const held = (await ctx.db.get(targetId)) as Record<string, any> | null;
-    if (keepDetails) {
+    if (keepDetails || historyCv) {
       // Only the file and what was empty; the status is not reset either.
+      // An old-library CV does not even bring its file: the held one stays.
       delete definedPatches.status;
-      definedPatches = fillBlanksOnly(held, definedPatches, CV_FILE_KEYS);
+      definedPatches = fillBlanksOnly(held, definedPatches, historyCv ? [] : CV_FILE_KEYS);
     }
-    const details = cvDetailsPatch(held, cvRead, held?.cvDetailsRead);
+    // Salary and notice of an old-library CV are older than what is held: left out.
+    const details = historyCv ? { patch: {}, held: held?.cvDetailsRead } : cvDetailsPatch(held, cvRead, held?.cvDetailsRead);
     Object.assign(definedPatches, details.patch);
     if (Object.keys(details.patch).length > 0) definedPatches.cvDetailsRead = details.held;
 
@@ -590,7 +596,7 @@ export const updateCandidateFields = internalMutation({
       await ctx.scheduler.runAfter(0, internal.candidates.place.one, { candidateId: targetId });
     // One CV file per person (2 Oct): a different file of someone we already hold
     // takes the old one's place on every opening, and the old file is removed.
-    if (survivor && args.cvUploadId) await replaceHeldCv(ctx, survivor._id, survivor.cvUploadId, args.cvUploadId);
+    if (survivor && args.cvUploadId && !historyCv) await replaceHeldCv(ctx, survivor._id, survivor.cvUploadId, args.cvUploadId);
 
     // Sync to candidateResumes table
     if (rawText !== undefined || rawTextKey !== undefined || jobHistory || embedding || hasEmbedding !== undefined) {
@@ -602,11 +608,13 @@ export const updateCandidateFields = internalMutation({
       if (existingResume) {
         const updatedEmbedding = embedding ?? existingResume.embedding;
         const resumeUpdates: Record<string, any> = {};
-        if (rawText !== undefined) resumeUpdates.rawText = rawText;
-        if (rawTextKey !== undefined) resumeUpdates.rawTextKey = rawTextKey;
+        // The held CV's text stays when an old-library CV arrives; it only fills a gap.
+        const keepText = historyCv && !!(existingResume.rawText || existingResume.rawTextKey);
+        if (rawText !== undefined && !keepText) resumeUpdates.rawText = rawText;
+        if (rawTextKey !== undefined && !keepText) resumeUpdates.rawTextKey = rawTextKey;
         // Work history the desk already has stays when a CV is replaced.
-        if (jobHistory !== undefined && !(keepDetails && existingResume.jobHistory?.length)) resumeUpdates.jobHistory = jobHistory;
-        if (updatedEmbedding !== undefined) {
+        if (jobHistory !== undefined && !((keepDetails || historyCv) && existingResume.jobHistory?.length)) resumeUpdates.jobHistory = jobHistory;
+        if (updatedEmbedding !== undefined && !keepText) {
           resumeUpdates.embedding = updatedEmbedding;
         }
         if (hasEmbedding !== undefined) {
@@ -643,7 +651,7 @@ export const updateCandidateFields = internalMutation({
       await syncCandidateSummaryToApplications(ctx, targetId);
       await syncCandidateOverallStatus(ctx, targetId);
     }
-    return { targetCandidateId: targetId };
+    return { targetCandidateId: targetId, historyCv };
   },
 });
 
