@@ -17,16 +17,21 @@ IMG=node:22-alpine
 [ -f "$D/db.env" ] || { echo "no $D/db.env - the Postgres logins are needed"; exit 1; }
 KEYS="-e ANTHROPIC_API_KEY= -e OPENROUTER_API_KEY="
 if [ "$MODE" = agent ]; then
-  KEYS="-e ANTHROPIC_API_KEY=$(grep '^ANTHROPIC_API_KEY=' /opt/ta-prod/.env.production | cut -d= -f2- || true) \
-    -e OPENROUTER_API_KEY=$(grep '^OPENROUTER_API_KEY=' /opt/ta-prod/.env.production | cut -d= -f2- || true) \
-    -e QDRANT_URL=${CHIP_QDRANT_URL:-http://qdrant:6333} \
-    -e QDRANT_API_KEY=$(grep '^QDRANT_API_KEY=' /opt/ta-prod/.env.production | cut -d= -f2- || true)"
+  # The keys go in a private file, not on the command line (8 Dec 2026: a space after "KEY=" in .env.production split
+  # the unquoted line and docker printed the key as the image name). Spaces and quotes around a value are dropped, as
+  # dotenv does; the last line wins.
+  KEYF=$(mktemp); chmod 600 "$KEYF"
+  for k in ANTHROPIC_API_KEY OPENROUTER_API_KEY QDRANT_API_KEY; do
+    printf '%s=%s\n' "$k" "$(grep "^$k=" /opt/ta-prod/.env.production | tail -n 1 | cut -d= -f2- | sed 's/^[[:space:]"'\'']*//; s/[[:space:]"'\'']*$//' || true)" >> "$KEYF"
+  done
+  printf 'QDRANT_URL=%s\n' "${CHIP_QDRANT_URL:-http://qdrant:6333}" >> "$KEYF"
+  KEYS="--env-file $KEYF"
 fi
 AGENTENV=""
 [ -f "$D/agent.env" ] && AGENTENV="--env-file $D/agent.env"
-gone() { docker rm -f chip-cmp-file chip-cmp-pg >/dev/null 2>&1 || true; }
+gone() { docker rm -f chip-cmp-file chip-cmp-pg >/dev/null 2>&1 || true; [ -n "${KEYF:-}" ] && rm -f "$KEYF"; true; }
 trap gone EXIT
-gone
+docker rm -f chip-cmp-file chip-cmp-pg >/dev/null 2>&1 || true
 start() {
   name=$1; shift
   # shellcheck disable=SC2086
