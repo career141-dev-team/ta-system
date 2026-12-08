@@ -133,7 +133,10 @@ export async function writeAgentTables(pool: pg.Pool, cards: AsyncIterable<any> 
       .map((t) => `delete from agent_new.${t} as x where not exists (select 1 from agent_new.people p where p.id = x.person_id);`).join("\n"));
     await c.query(indexes("agent_new"));
     // Read by the agent's login. CONNECT on this database is only the two chip logins (the setup revoked PUBLIC).
-    await c.query("grant usage on schema agent_new to public; grant select on all tables in schema agent_new to public; analyze;");
+    await c.query("grant usage on schema agent_new to public; grant select on all tables in schema agent_new to public;");
+    // Only the new tables, in their own statement: a bare "analyze" in the grant's transaction locked every table in
+    // the database until the end, and deadlocked with a writer (8 Dec 2026, 10:41: the build failed with 40P01).
+    await c.query(`analyze ${Object.keys(TABLES).map((t) => `agent_new.${t}`).join(", ")};`);
     await c.query("begin; drop schema if exists agent cascade; alter schema agent_new rename to agent; commit;");
     const n = await c.query("select (select count(*) from agent.people) as rows, (select count(*) from agent.people where name is not null) as names, (select count(*) from agent.cv_text) as cv");
     return { rows: n.rows[0].rows, names: n.rows[0].names, cvRows: n.rows[0].cv, ms: Date.now() - t0 };
