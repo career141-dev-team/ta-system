@@ -1,0 +1,8 @@
+{
+  "name": "chip-search",
+  "private": true,
+  "description": "Installed by the release (deploy-production.yml) and shipped with the service: the container installs nothing.",
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

@@ -20,7 +20,7 @@ import { DatabaseSync } from "node:sqlite";
 import { PLACE_BY_ID, COUNTRY_BY_CODE, lineage } from "../../convex/lib/search/lists/places";
 import { LEVELS } from "../../convex/lib/search/lists/levels";
 import { placeOfText } from "../../convex/lib/search/lkPlaces";
-import { runQuery } from "./sql";
+import { runQuery, type QueryAnswer } from "./sql";
 export { runQuery, type QueryAnswer } from "./sql";
 
 const SCHEMA = `
@@ -130,8 +130,60 @@ Table cv_text (person_id, body): each person's CV as text, with contact details 
   See why it matched: select person_id, snippet(cv_text, 1, '[', ']', ' ... ', 12) from cv_text where cv_text match '...'
   Join it to the other tables on person_id = people.id. A CV that does not mention something is not proof the person lacks it: say "not mentioned" rather than "no".`;
 
+/** The people columns, in SCHEMA order. */
+export const PEOPLE_COLS = ["id", "name", "title", "role", "family", "level", "level_name", "years", "age", "gender", "town", "district", "province", "country", "country_code", "nationality", "notice_days", "salary_usd_month", "current_company", "has_email", "has_phone", "cv_date", "search_text", "gender_from"] as const;
+export type PersonRow = Record<(typeof PEOPLE_COLS)[number], any>;
+/** One card's rows for every table. Null for a card that is left out (merged duplicate, CV file lost). */
+export type AgentRows = { person: PersonRow; jobs: unknown[][]; jct: unknown[][]; quals: unknown[][]; skills: unknown[][]; langs: unknown[][] };
+/** A line of cvtext.jsonl: CV text, name, contact flags, gender by name, R2 key. */
+export type CvExtra = { id: string; t?: string; n?: string; e?: boolean; p?: boolean; g?: string; k?: string };
+
+/** The rows one card gives (shared by the SQLite build below and the Postgres one, pgtable.ts). */
+export function rowsFor(c: any, year = Date.now() / (365.25 * 864e5)): AgentRows | null {
+  if (!c?.id || c.searchable === false) return null;
+  const pl = placeColumns(c.place, c.country);
+  const jobs: any[] = Array.isArray(c.jobs) ? c.jobs : [];
+  const lv = num(c.level) ?? num(jobs[0]?.level);
+  // A CV headline read as an undated first job while a dated job is "present" (129 cards; 1 Dec 2026: a
+  // machine operator listed as a civil engineer from "Civil Site Supervisor" at the top of his CV): the
+  // present job is the title, and the role group read from the headline is not trusted.
+  const now = !jobs[0]?.start && !jobs[0]?.end ? jobs.find((j, i) => i > 0 && j.end === "present" && j.start) : undefined;
+  const age = c.dob && Number.isFinite(Date.parse(c.dob)) ? Math.floor(year - Date.parse(c.dob) / (365.25 * 864e5)) : null;
+  const person: PersonRow = {
+    id: c.id, name: null, title: now ? str(now.title) : str(c.title) ?? str(jobs[0]?.title), role: now ? null : str(c.roles?.[0]), family: str(c.family), level: lv, level_name: lv != null ? LEVELS[lv]?.label ?? null : null,
+    years: num(c.years), age, gender: c.gender === "female" || c.gender === "male" ? c.gender : null,
+    town: pl.town, district: pl.district, province: pl.province, country: pl.country, country_code: pl.country_code, nationality: str(c.nationality),
+    notice_days: num(c.noticeDays), salary_usd_month: num(c.salary?.usdMonthly), current_company: str(jobs[0]?.company),
+    has_email: flag(c.hasEmail), has_phone: flag(c.hasPhone), cv_date: str(c.cvDate), search_text: str(c.text),
+    gender_from: c.gender === "female" || c.gender === "male" ? "record" : null,
+  };
+  const out: AgentRows = { person, jobs: [], jct: [], quals: [], skills: [], langs: [] };
+  jobs.forEach((j, n) => {
+    out.jobs.push([c.id, n, str(j.title), str(j.company), str(j.country), num(j.level), str(j.start), str(j.end), j.end === "present" ? 1 : 0, j.internship ? 1 : 0]);
+    for (const t of new Set<string>(j.companyTypes ?? [])) out.jct.push([c.id, n, String(t)]);
+  });
+  for (const q of c.quals ?? []) out.quals.push([c.id, String(q.id ?? q), str(q.status)]);
+  for (const s of new Set<string>((c.skills ?? []).map((x: unknown) => String(x).toLowerCase().trim()).filter(Boolean))) out.skills.push([c.id, s]);
+  for (const g of new Set<string>((c.languages ?? []).map((x: unknown) => String(x).toLowerCase().trim()).filter(Boolean))) out.langs.push([c.id, g]);
+  return out;
+}
+
+/**
+ * A cvtext line applied to a person row, by the rules the SQLite build applies with its updates below: a town
+ * from the CV's address when the card has none, the name, the contact flags, gender by name when the card has
+ * none. False when the person is then unreachable (no name, no email, no phone) and leaves the table.
+ */
+export function applyExtra(p: PersonRow, r: CvExtra): boolean {
+  const pl = !p.town && r.t ? placeFromText(r.t) : null;
+  if (pl) Object.assign(p, { town: pl.precision === "town" ? pl.name ?? null : null, district: pl.district ?? null, province: pl.province?.replace(/ Province$/, "") ?? null, country: "Sri Lanka", country_code: "LK" });
+  if (r.n) p.name = String(r.n);
+  if (typeof r.e === "boolean") { p.has_email = r.e ? 1 : 0; p.has_phone = r.p === true ? 1 : 0; }
+  if ((r.g === "f" || r.g === "m") && p.gender == null) { p.gender = r.g === "f" ? "female" : "male"; p.gender_from = "name"; }
+  return !(p.name == null && p.has_email === 0 && p.has_phone === 0);
+}
+
 /** Builds the read-only table from the cards. Merged duplicates and people whose CV file is lost are left out. */
-export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iterable<{ id: string; t?: string; n?: string; e?: boolean; p?: boolean; g?: string; k?: string }>, opts: { cvText?: boolean } = {}): DatabaseSync {
+export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iterable<CvExtra>, opts: { cvText?: boolean } = {}): DatabaseSync {
   const db = new DatabaseSync(file);
   // A throwaway copy rebuilt from the cards on every load: no journal, no waiting for the disk.
   db.exec("pragma journal_mode = off");
@@ -148,30 +200,14 @@ export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iter
   for (const l of LEVELS) level.run(l.rank, l.label);
   const year = Date.now() / (365.25 * 864e5);
   for (const c of cards) {
-    if (!c?.id || c.searchable === false) continue;
-    const pl = placeColumns(c.place, c.country);
-    const jobs: any[] = Array.isArray(c.jobs) ? c.jobs : [];
-    const lv = num(c.level) ?? num(jobs[0]?.level);
-    // A CV headline read as an undated first job while a dated job is "present" (129 cards; 1 Dec 2026: a
-    // machine operator listed as a civil engineer from "Civil Site Supervisor" at the top of his CV): the
-    // present job is the title, and the role group read from the headline is not trusted.
-    const now = !jobs[0]?.start && !jobs[0]?.end ? jobs.find((j, i) => i > 0 && j.end === "present" && j.start) : undefined;
-    const age = c.dob && Number.isFinite(Date.parse(c.dob)) ? Math.floor(year - Date.parse(c.dob) / (365.25 * 864e5)) : null;
-    person.run(
-      c.id, null, now ? str(now.title) : str(c.title) ?? str(jobs[0]?.title), now ? null : str(c.roles?.[0]), str(c.family), lv, lv != null ? LEVELS[lv]?.label ?? null : null,
-      num(c.years), age, c.gender === "female" || c.gender === "male" ? c.gender : null,
-      pl.town, pl.district, pl.province, pl.country, pl.country_code, str(c.nationality),
-      num(c.noticeDays), num(c.salary?.usdMonthly), str(jobs[0]?.company),
-      flag(c.hasEmail), flag(c.hasPhone), str(c.cvDate), str(c.text),
-      c.gender === "female" || c.gender === "male" ? "record" : null,
-    );
-    jobs.forEach((j, n) => {
-      job.run(c.id, n, str(j.title), str(j.company), str(j.country), num(j.level), str(j.start), str(j.end), j.end === "present" ? 1 : 0, j.internship ? 1 : 0);
-      for (const t of new Set<string>(j.companyTypes ?? [])) jct.run(c.id, n, String(t));
-    });
-    for (const q of c.quals ?? []) qual.run(c.id, String(q.id ?? q), str(q.status));
-    for (const s of new Set<string>((c.skills ?? []).map((x: unknown) => String(x).toLowerCase().trim()).filter(Boolean))) skill.run(c.id, s);
-    for (const g of new Set<string>((c.languages ?? []).map((x: unknown) => String(x).toLowerCase().trim()).filter(Boolean))) lang.run(c.id, g);
+    const r = rowsFor(c, year);
+    if (!r) continue;
+    person.run(...PEOPLE_COLS.map((k) => r.person[k]));
+    for (const x of r.jobs) job.run(...(x as any[]));
+    for (const x of r.jct) jct.run(...(x as any[]));
+    for (const x of r.quals) qual.run(...(x as any[]));
+    for (const x of r.skills) skill.run(...(x as any[]));
+    for (const x of r.langs) lang.run(...(x as any[]));
   }
   db.exec("commit");
   db.exec(INDEXES);
@@ -220,27 +256,57 @@ export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iter
   return db;
 }
 
-/** What the agent is told about the table: the columns, and the values the short columns really hold. */
-export function describeTable(db: DatabaseSync): string {
-  const list = (sql: string) => {
-    const a = runQuery(db, sql, 80);
-    return a.ok ? a.rows.map((r) => `${r[0]} (${r[1]})`).join(", ") : "";
-  };
-  const total = runQuery(db, "select count(*) from people");
-  const cv = runQuery(db, "select count(*) from cv_text");
+/** The same CV text table in Postgres (pgtable.ts): a word index instead of FTS5. */
+const CV_TEXT_NOTE_PG = `
+Table cv_text (person_id, body, body_tsv): each person's CV as text, with contact details removed. Use it for anything no column holds - a language, a tool, a school, an employer's kind of work, a kind of experience.
+  Search: select person_id from cv_text where body_tsv @@ websearch_to_tsquery('simple', 'tamil')          -- a word
+          ... websearch_to_tsquery('simple', '"team of 20"')    -- an exact phrase     ... websearch_to_tsquery('simple', 'sap or oracle')
+  See why it matched: select person_id, ts_headline('simple', body, websearch_to_tsquery('simple', '...'), 'StartSel=[,StopSel=],MaxWords=12,MinWords=4') from cv_text where body_tsv @@ websearch_to_tsquery('simple', '...')
+  Join it to the other tables on person_id = people.id. A CV that does not mention something is not proof the person lacks it: say "not mentioned" rather than "no".`;
+const PG_NOTE = "PostgreSQL: text columns compare and LIKE without case; use string_agg (not group_concat), strpos or instr, least/greatest; a condition must be true/false, not 1/0.";
+
+const DESCRIBE = {
+  total: "select count(*) from people",
+  cv: "select count(*) from cv_text",
+  provinces: "select province, count(*) from people where country_code='LK' and province is not null group by 1 order by 2 desc",
+  districts: "select district, count(*) from people where district is not null group by 1 order by 2 desc",
+  countries: "select country, count(*) from people where country is not null group by 1 order by 2 desc limit 25",
+  gender: "select coalesce(gender,'not on file'), count(*) from people group by 1",
+  email: "select case has_email when 1 then 'yes' when 0 then 'no' else 'not known yet' end, count(*) from people group by 1",
+  types: "select type, count(distinct person_id) from job_company_types group by 1 order by 2 desc",
+  quals: "select qual, count(*) from qualifications group by 1 order by 2 desc limit 40",
+  roles: "select role, count(*) from people where role is not null group by 1 order by 2 desc limit 80",
+};
+type Described = Record<keyof typeof DESCRIBE, QueryAnswer>;
+
+function describeText(a: Described, pg: boolean): string {
+  const list = (x: QueryAnswer) => (x.ok ? x.rows.map((r) => `${r[0]} (${r[1]})`).join(", ") : "");
+  const { total, cv } = a;
   return [
-    `Tables (SQLite, read only), ${total.ok ? total.rows[0][0] : "?"} people:`,
+    `Tables (${pg ? "PostgreSQL" : "SQLite"}, read only), ${total.ok ? total.rows[0][0] : "?"} people:`,
     SCHEMA.trim(),
-    ...(cv.ok && Number(cv.rows[0][0]) > 0 ? [`${CV_TEXT_NOTE.trim()}\n  ${cv.rows[0][0]} people have CV text.`] : []),
+    ...(cv.ok && Number(cv.rows[0][0]) > 0 ? [`${(pg ? CV_TEXT_NOTE_PG : CV_TEXT_NOTE).trim()}\n  ${cv.rows[0][0]} people have CV text.`] : []),
+    ...(pg ? [PG_NOTE] : []),
     "A null means not on file, never 'no'.",
     "Names are spelled many ways (initials first or last, a middle name, Mohamed / Mohammed): match each word of a name on its own with LIKE, and show near matches as 'maybe' rather than saying nobody is there.",
-    `Sri Lanka provinces: ${list("select province, count(*) from people where country_code='LK' and province is not null group by 1 order by 2 desc")}`,
-    `Sri Lanka districts: ${list("select district, count(*) from people where district is not null group by 1 order by 2 desc")}`,
-    `Countries: ${list("select country, count(*) from people where country is not null group by 1 order by 2 desc limit 25")}`,
-    `Gender: ${list("select coalesce(gender,'not on file'), count(*) from people group by 1")}. gender_from says how it is known: 'record' (on the CV or NIC) or 'name' (read from the first name - likely, not certain). Use gender for a gender asked, whatever gender_from says.`,
-    `Has an email: ${list("select case has_email when 1 then 'yes' when 0 then 'no' else 'not known yet' end, count(*) from people group by 1")}`,
-    `Employer types: ${list("select type, count(distinct person_id) from job_company_types group by 1 order by 2 desc")}`,
-    `Qualifications: ${list("select qual, count(*) from qualifications group by 1 order by 2 desc limit 40")}`,
-    `Role groups: ${list("select role, count(*) from people where role is not null group by 1 order by 2 desc limit 80")}`,
+    `Sri Lanka provinces: ${list(a.provinces)}`,
+    `Sri Lanka districts: ${list(a.districts)}`,
+    `Countries: ${list(a.countries)}`,
+    `Gender: ${list(a.gender)}. gender_from says how it is known: 'record' (on the CV or NIC) or 'name' (read from the first name - likely, not certain). Use gender for a gender asked, whatever gender_from says.`,
+    `Has an email: ${list(a.email)}`,
+    `Employer types: ${list(a.types)}`,
+    `Qualifications: ${list(a.quals)}`,
+    `Role groups: ${list(a.roles)}`,
   ].join("\n");
+}
+
+/** What the agent is told about the table: the columns, and the values the short columns really hold. */
+export function describeTable(db: DatabaseSync): string {
+  return describeText(Object.fromEntries(Object.entries(DESCRIBE).map(([k, sql]) => [k, runQuery(db, sql, 80)])) as Described, false);
+}
+
+/** The same description, read through a query function (the Postgres tables, pgtable.ts). */
+export async function describeTableWith(query: (sql: string, maxRows?: number) => Promise<QueryAnswer>): Promise<string> {
+  const entries = await Promise.all(Object.entries(DESCRIBE).map(async ([k, sql]) => [k, await query(sql, 80)] as const));
+  return describeText(Object.fromEntries(entries) as Described, true);
 }

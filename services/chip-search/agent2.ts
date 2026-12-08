@@ -183,7 +183,7 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
     };
   };
 
-  return async function runQueryAgent(input: AgentInput & { last?: LastSearch | null }): Promise<QueryAgentResult | null> {
+  return Object.assign(async function runQueryAgent(input: AgentInput & { last?: LastSearch | null }): Promise<QueryAgentResult | null> {
     const t0 = Date.now();
     const genders = input.genders ?? {};
     const current = (input.currentIds ?? []).filter((id) => byId.has(id)).slice(0, 40);
@@ -488,5 +488,5 @@ export function createQueryAgent(cards: any[], query: Query, tables: string, cal
       messages.push({ role: "user", content: results });
     }
     return salvage(MAX_STEPS);
-  };
+  }, { /** A card built since the load (POST /cards). */ add: (c: any) => void byId.set(c.id, c) });
 }

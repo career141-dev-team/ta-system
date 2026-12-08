@@ -10,8 +10,12 @@
  * and reads nothing but its cards file. It never writes anywhere.
  *
  *   POST /search  { turns: string[] }  -> the ranked people (ids, never names)
- *   POST /reload                        -> read the cards file again
+ *   POST /reload                        -> read the cards file again (?agent=1: and rebuild the agent's tables)
+ *   POST /cards   { id, cvText, ... }   -> build one card from a CV just read (Postgres store only, secret header)
  *   GET  /health                        -> card count and when they were read
+ *
+ * CHIP_STORE=postgres (8 Dec 2026): the cards and the agent's tables come from the chip_search database
+ * (pg.ts, pgtable.ts) instead of the files and the SQLite copy; the default keeps the files.
  */
 import http from "node:http";
 import fs from "node:fs";
@@ -28,8 +32,13 @@ import { createQuerier } from "./query";
 import { createSimilar } from "./vectors";
 import { agentOpenRouter } from "./openrouter";
 import { r2FromEnv, r2Get, cachePath } from "./r2";
-import { scrub } from "./read";
+import { scrub, searchText } from "./read";
 import { cleanChipSettings, type ChipSettings } from "../../convex/lib/search/chipSettings";
+import { storeIsPg, writerPool, readerPool, pgQuerier, ensureSchema, readCards, upsertCards, upsertCvRows } from "./pg";
+import { agentTablesExist, upsertPerson } from "./pgtable";
+import { describeTableWith } from "./table";
+import { card as cardOf } from "../../convex/lib/search/card";
+import { PROFILE_SYSTEM, profileUser } from "../../convex/lib/search/profile";
 
 const FILE = process.env.CHIP_CARDS || "/data/cards.jsonl";
 // Each candidate's CV text for the query agent's word search, written nightly by build.ts beside the cards.
@@ -145,7 +154,7 @@ const addSpend = (u: { input_tokens?: number; output_tokens?: number; prompt_tok
 };
 
 /** One text read: Anthropic primary, automatic fallback to OpenRouter DeepSeek V4 Flash. */
-async function ask(system: string, user: string): Promise<string | null> {
+async function ask(system: string, user: string, opts: { claudeOnly?: boolean } = {}): Promise<string | null> {
   if (!KEY && !OPENROUTER_KEY) return null;
   if (spend.day === today() && spend.usd >= DAILY_USD) return null;
 
@@ -177,7 +186,8 @@ async function ask(system: string, user: string): Promise<string | null> {
     }
   }
 
-  if (OPENROUTER_KEY) {
+  // A card is Haiku's (the profile prompt was tuned on it): no DeepSeek card, the nightly run builds it instead.
+  if (OPENROUTER_KEY && !opts.claudeOnly) {
     try {
       const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
@@ -297,6 +307,11 @@ let tableRows: number | null = null;
 let cvTextRows: number | null = null;
 let meaningSearch = false;
 let loading: Promise<void> | null = null;
+// The cards the search holds (POST /cards adds to it), and whether the next load rebuilds the agent's Postgres tables.
+let cardList: any[] = [];
+let wantAgent = false;
+// Where the cards came from at the last load: "file" also when the store was switched on but empty.
+let storeNow: "postgres" | "file" = "file";
 // Ranked lists waiting for their AI check (/check), by the search words.
 const ranked = new Map<string, any>();
 // Cached agent answers (15 min) so repeating the exact same prompt returns consistent results.
@@ -332,31 +347,63 @@ async function cvFull(ids: string[]): Promise<Map<string, string>> {
 }
 
 /** Reads the cards line by line (the file is ~400 MB); the model's raw answer is dropped to save memory. */
+/** Gender read from the first name, only where a card has none of its own. */
+const byName = (c: any, g: unknown) => {
+  if (!c || c.gender === "female" || c.gender === "male" || (g !== "f" && g !== "m")) return false;
+  c.gender = g === "f" ? "female" : "male";
+  c.genderFrom = "name";
+  return true;
+};
+
+/** The cards from the chip_search database, with gender by name from its cv_rows. */
+async function loadFromPg(): Promise<any[]> {
+  const pool = writerPool();
+  await ensureSchema(pool);
+  const list = await readCards(pool);
+  for (const c of list) delete c.raw;
+  const byId = new Map(list.map((c) => [c.id, c]));
+  let filled = 0;
+  for (const r of (await pool.query("select id, g from cv_rows where g in ('f', 'm')")).rows) if (byName(byId.get(r.id), r.g)) filled++;
+  log(`gender from first names: ${filled} cards`);
+  return list;
+}
+
 async function load(): Promise<void> {
   const t0 = Date.now();
-  const list: any[] = [];
-  const rl = readline.createInterface({ input: fs.createReadStream(FILE, "utf8"), crlfDelay: Infinity });
-  for await (const line of rl) {
-    if (!line) continue;
-    try {
-      const c = JSON.parse(line);
-      delete c.raw;
-      list.push(c);
-    } catch { /* a broken line is skipped, never the whole file */ }
+  let pgStore = storeIsPg();
+  let list: any[] = pgStore ? await loadFromPg().catch((e) => { log("the Postgres store could not be read", String(e)); return []; }) : [];
+  // An empty or unreadable store (switched on before the first import finished) must not empty the search:
+  // the cards file answers, as before the switch (8 Dec 2026).
+  if (pgStore && list.length < 1000) {
+    log(`the Postgres store holds ${list.length} cards - reading the cards file instead`);
+    pgStore = false;
+    list = [];
   }
-  // Gender read from first names (gender.ts, written by build.ts), only where a card has none of its own:
-  // the backup search and the first agent read the cards, so "female only" reaches them too.
-  try {
-    const byId = new Map(list.map((c) => [c.id, c]));
-    let filled = 0;
-    for (const l of fs.readFileSync(path.join(path.dirname(FILE), "name-gender.jsonl"), "utf8").split("\n")) {
-      if (!l) continue;
-      const { id, g } = JSON.parse(l);
-      const c = byId.get(id);
-      if (c && c.gender !== "female" && c.gender !== "male" && (g === "f" || g === "m")) { c.gender = g === "f" ? "female" : "male"; c.genderFrom = "name"; filled++; }
+  storeNow = pgStore ? "postgres" : "file";
+  if (!pgStore) {
+    const rl = readline.createInterface({ input: fs.createReadStream(FILE, "utf8"), crlfDelay: Infinity });
+    for await (const line of rl) {
+      if (!line) continue;
+      try {
+        const c = JSON.parse(line);
+        delete c.raw;
+        list.push(c);
+      } catch { /* a broken line is skipped, never the whole file */ }
     }
-    log(`gender from first names: ${filled} cards`);
-  } catch { /* no file yet: the cards keep their own */ }
+    // Gender read from first names (gender.ts, written by build.ts), only where a card has none of its own:
+    // the backup search and the first agent read the cards, so "female only" reaches them too.
+    try {
+      const byId = new Map(list.map((c) => [c.id, c]));
+      let filled = 0;
+      for (const l of fs.readFileSync(path.join(path.dirname(FILE), "name-gender.jsonl"), "utf8").split("\n")) {
+        if (!l) continue;
+        const { id, g } = JSON.parse(l);
+        if (byName(byId.get(id), g)) filled++;
+      }
+      log(`gender from first names: ${filled} cards`);
+    } catch { /* no file yet: the cards keep their own */ }
+  }
+  cardList = list;
   search = createSearch(list, ask);
   agent = createAgent(list, search, callAgentModel);
   agentCache.clear();
@@ -369,18 +416,34 @@ async function load(): Promise<void> {
   // Built by table-build.ts in a process of its own: with the CV text and its word index it is
   // many seconds of work that would otherwise hold every search. Until it is ready the table
   // from the last load (if any) keeps answering.
+  // A child process's answer: the SQLite file build (table-build.ts) or the Postgres one (agent-build.ts).
+  const child = <T,>(script: string, args: string[]) => new Promise<T>((done, fail) => {
+    const c = fork(fileURLToPath(new URL(script, import.meta.url)), args, { stdio: ["ignore", "inherit", "inherit", "ipc"] });
+    const timer = setTimeout(() => { c.kill("SIGKILL"); fail(new Error("the build took over 10 minutes")); }, 10 * 60_000);
+    c.once("message", (m) => { clearTimeout(timer); done(m as T); });
+    c.once("error", (e) => { clearTimeout(timer); fail(e); });
+    c.once("exit", (code) => { if (code) { clearTimeout(timer); fail(new Error(`the build ended with code ${code}`)); } });
+  });
   try {
-    const file = path.join(os.tmpdir(), `chip-table-${Date.now()}.db`);
-    const built = await new Promise<{ rows: number; names: number; cvRows: number; tables: string; note: string; ms: number }>((done, fail) => {
-      const child = fork(fileURLToPath(new URL("./table-build.ts", import.meta.url)), [FILE, CVTEXT_FILE, file], { stdio: ["ignore", "inherit", "inherit", "ipc"] });
-      const timer = setTimeout(() => { child.kill("SIGKILL"); fail(new Error("the build took over 10 minutes")); }, 10 * 60_000);
-      child.once("message", (m) => { clearTimeout(timer); done(m as never); });
-      child.once("error", (e) => { clearTimeout(timer); fail(e); });
-      child.once("exit", (code) => { if (code) { clearTimeout(timer); fail(new Error(`the build ended with code ${code}`)); } });
-    });
+    let built: { rows: number; names: number; cvRows: number; tables: string; note: string; ms: number };
     const old = { querier, tableFile };
-    querier = createQuerier(file);
-    tableFile = file;
+    if (pgStore) {
+      // The tables are rebuilt when the nightly run asks (?agent=1) or have never been built; a restart reuses them.
+      const rebuild = wantAgent || !(await agentTablesExist(writerPool()));
+      wantAgent = false;
+      const b = rebuild ? await child<{ rows: number; names: number; cvRows: number; ms: number }>("./agent-build.ts", []) : null;
+      const query = pgQuerier(readerPool());
+      querier = { query, close: () => {} };
+      tableFile = "";
+      const n = await query("select (select count(*) from people), (select count(*) from people where name is not null), (select count(*) from cv_text)");
+      const [rows, names, cvRows] = n.ok ? n.rows[0].map(Number) : [0, 0, 0];
+      built = { rows, names, cvRows, tables: await describeTableWith(query), note: b ? "rebuilt in Postgres" : "Postgres, as built before", ms: b?.ms ?? 0 };
+    } else {
+      const file = path.join(os.tmpdir(), `chip-table-${Date.now()}.db`);
+      built = await child("./table-build.ts", [FILE, CVTEXT_FILE, file]);
+      querier = createQuerier(file);
+      tableFile = file;
+    }
     // The chip search's own scoring, for the agent to order a big list with (agent2.ts Extras).
     const scorer = search;
     const similar = createSimilar();
@@ -390,7 +453,7 @@ async function load(): Promise<void> {
       return { placed: hits.length, hits: hits.slice(0, max).map((h) => ({ id: h.card.id, score: h.score, why: h.why })) };
     };
     const employers = companyIndex(list.flatMap((c) => (Array.isArray(c.jobs) ? c.jobs.map((j: any) => String(j?.company ?? "")) : [])));
-    fast = createFast({ ask, query: querier.query, rank, employers, cvText: built.cvRows > 0 });
+    fast = createFast({ ask, query: querier.query, rank, employers, cvText: built.cvRows > 0, pg: pgStore });
     agent2 = createQueryAgent(list, querier.query, built.tables, callAgent2Model, {
       rank,
       ...(similar ? { similar } : {}),
@@ -431,6 +494,41 @@ function answer(r: any, max = 200) {
   };
 }
 
+/**
+ * POST /cards (8 Dec 2026): one card built from a CV the backend has just read (convex/search/chipCard.ts), so
+ * the person is found the same day, not after the next night. Haiku only. It goes into the store as an
+ * "extraction" card (the nightly run never replaces it), the agent's tables and the search in memory.
+ * The service's only write, so it needs the shared secret (CHIP_CARD_SECRET in db.env and in the backend).
+ */
+const CARD_SECRET = (process.env.CHIP_CARD_SECRET || "").trim();
+async function newCard(secret: unknown, b: any): Promise<{ code: number; body: unknown }> {
+  if (CARD_SECRET.length < 16 || secret !== CARD_SECRET) return { code: 401, body: { ok: false, message: "Not allowed." } };
+  if (storeNow !== "postgres") return { code: 503, body: { ok: false, message: "Cards are built here only with the Postgres store (CHIP_STORE=postgres)." } };
+  const id = typeof b?.id === "string" ? b.id.trim() : "";
+  const text = typeof b?.cvText === "string" ? b.cvText : "";
+  if (!/^[a-z0-9]{10,40}$/i.test(id) || text.trim().length < 50) return { code: 400, body: { ok: false, message: "A candidate id and the CV's text are needed." } };
+  const rec = b.record && typeof b.record === "object" ? b.record : {};
+  const date = typeof b.cvDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.cvDate) ? b.cvDate : new Date().toISOString().slice(0, 10);
+  const answer = await ask(PROFILE_SYSTEM, profileUser(text, date), { claudeOnly: true });
+  if (answer == null) return { code: 502, body: { ok: false, message: "The card could not be built now; the nightly run builds it." } };
+  const c = cardOf({ id, text, date, c: rec }, answer);
+  const pool = writerPool();
+  await upsertCards(pool, [c], "extraction");
+  const name = typeof rec.fullName === "string" && rec.fullName.trim() && rec.fullName.trim() !== "Unnamed candidate" ? rec.fullName.trim().slice(0, 120) : undefined;
+  const extra = { id, t: searchText(rec, Array.isArray(b.jobs) ? b.jobs : undefined, text), n: name, e: typeof rec.hasEmail === "boolean" ? rec.hasEmail : undefined, p: rec.hasPhone === true, k: typeof rec.rawTextKey === "string" && rec.rawTextKey ? rec.rawTextKey : undefined };
+  await upsertCvRows(pool, [extra]);
+  try { if (await agentTablesExist(pool)) await upsertPerson(pool, c, extra); } catch (e) { log("card: the agent's tables were not updated (the next rebuild has it)", String(e)); }
+  const i = cardList.findIndex((x) => x.id === id);
+  if (i >= 0) cardList[i] = c; else cardList.push(c);
+  search?.add(c);
+  agent?.add(c);
+  agent2?.add(c);
+  agentCache.clear();
+  cards = cardList.length;
+  log(`card built at extraction${c.searchable ? "" : " (not searchable)"}`);
+  return { code: 200, body: { ok: true, builtAt: c.builtAt } };
+}
+
 const send = (res: http.ServerResponse, status: number, body: unknown) => {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
@@ -438,12 +536,18 @@ const send = (res: http.ServerResponse, status: number, body: unknown) => {
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: agentModel(), agent2Model: agent2Model(), agent2Effort: agent2Effort(), fast: fastMode(), settingsFrom: Object.keys(dash).length ? "dashboard" : "agent.env", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
-    if (req.method === "POST" && req.url === "/reload") { reload(); return send(res, 202, { ok: true }); }
-    if (req.method !== "POST" || (req.url !== "/search" && req.url !== "/check" && req.url !== "/agent")) return send(res, 404, { ok: false, message: "Not found." });
+    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, store: storeNow, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: agentModel(), agent2Model: agent2Model(), agent2Effort: agent2Effort(), fast: fastMode(), settingsFrom: Object.keys(dash).length ? "dashboard" : "agent.env", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
+    if (req.method === "POST" && (req.url === "/reload" || req.url === "/reload?agent=1")) { if (req.url.endsWith("agent=1")) wantAgent = true; reload(); return send(res, 202, { ok: true }); }
+    if (req.method !== "POST" || (req.url !== "/search" && req.url !== "/check" && req.url !== "/agent" && req.url !== "/cards")) return send(res, 404, { ok: false, message: "Not found." });
     let raw = "";
-    for await (const chunk of req) { raw += chunk; if (raw.length > MAX_CHARS * 8) return send(res, 413, { ok: false, message: "That search is too long." }); }
+    // A card's CV text is up to 150,000 characters (the extraction's cap); a search is far shorter.
+    const most = req.url === "/cards" ? 400_000 : MAX_CHARS * 8;
+    for await (const chunk of req) { raw += chunk; if (raw.length > most) return send(res, 413, { ok: false, message: req.url === "/cards" ? "That CV is too long." : "That search is too long." }); }
     const body = JSON.parse(raw || "{}");
+    if (req.url === "/cards") {
+      const status = await newCard(req.headers["x-chip-secret"], body);
+      return send(res, status.code, status.body);
+    }
     const turns = (Array.isArray(body.turns) ? body.turns : []).map((t: unknown) => String(t ?? "").trim()).filter(Boolean).slice(-MAX_TURNS);
     if (!turns.length) return send(res, 400, { ok: false, message: "Say who you are looking for." });
     if (!search || !agent) return send(res, 503, { ok: false, message: "The cards are still loading." });

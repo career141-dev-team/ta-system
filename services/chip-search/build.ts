@@ -21,7 +21,9 @@ import readline from "node:readline";
 import { lines, histories, cvText, cvDate, searchText } from "./read";
 import { r2FromEnv, rawText } from "./r2";
 import { firstNameOf, genderOfName, learnNames, readKnown, writeKnown } from "./gender";
-import { PROFILE_SYSTEM, profileUser, finishProfile, jsonOf } from "../../convex/lib/search/profile";
+import { PROFILE_SYSTEM, profileUser } from "../../convex/lib/search/profile";
+import { card, contactFlags, merged } from "../../convex/lib/search/card";
+import { storeIsPg, writerPool, ensureSchema, syncFile } from "./pg";
 
 const DIR = process.env.CHIP_DIR || "/data";
 const CARDS = path.join(DIR, "cards.jsonl");
@@ -31,32 +33,8 @@ const MAX = Number(process.env.CHIP_NIGHTLY_MAX || 3000);
 const PARALLEL = 4;
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 
-const merged = (c: any) => !!(c.mergedInto || c.mergedIntoId || c.mergedIntoCandidateId || c.status === "merged" || c.isDuplicate);
-const taYears = (c: any) => (typeof c.verifiedExperienceYears === "number" ? c.verifiedExperienceYears : typeof c.taExperienceYears === "number" ? c.taExperienceYears : null);
-const norm = (s: string) => (s || "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\b(pvt|private|ltd|limited|plc|inc|llc|co)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
-const IT = /\b(it|i\.t\.|ict|information technology|information systems|it infrastructure)\b/i;
-const BOSS = /\b(manager|head|director|lead|chief|cio|cto)\b/i;
-
-/** Whether the record holds an email / a phone (export.sql, 28 Nov 2026). Nothing when an older export has no flags. */
-export const contactFlags = (c: any): { hasEmail?: boolean; hasPhone?: boolean } => (typeof c?.hasEmail === "boolean" ? { hasEmail: c.hasEmail, hasPhone: c.hasPhone === true } : {});
-
-/** The model's answer into a card, with the same checks the first build ran (run.ts + fix4). */
-export function card(r: { id: string; text: string; date: string; c: any }, answer: string | null): any {
-  const p: any = finishProfile({ id: r.id, cvText: r.text, cvDate: r.date, taYears: taYears(r.c), mergedInto: merged(r.c) ? "merged" : null, cvFileMissing: false }, jsonOf(answer));
-  if (!p.gender && (r.c.gender === "Female" || r.c.gender === "Male")) { p.gender = r.c.gender.toLowerCase(); p.genderSource = `record:${r.c.genderSource ?? "unknown"}`; }
-  if (!p.dob && typeof r.c.dateOfBirth === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.c.dateOfBirth)) { p.dob = r.c.dateOfBirth; p.dobSource = `record:${r.c.dateOfBirthSource ?? "unknown"}`; }
-  p.answered = answer != null;
-  const t = p.title || "";
-  if ((IT.test(t) && BOSS.test(t) && !/project|product|program|sales|account|business|audit|risk|security officer|recruit|talent|hr|human|training|teacher|lecturer/i.test(t)) || /\b(cio|chief information officer|head of it)\b/i.test(t)) { p.roles = ["it_manager"]; p.family = "IT & Software"; }
-  const age = p.dob ? (Date.now() - Date.parse(p.dob)) / (365.25 * 864e5) : null;
-  if (p.years != null && (p.years > 45 || (age != null && p.years > age - 14))) { p.years = null; p.yearsSource = null; }
-  const now = p.jobs?.[0]?.company ?? "";
-  p.personKey = r.c.fileHash || `${norm(t)}|${norm(now)}|${p.years ?? ""}|${p.place ?? ""}`;
-  p.titleKey = `${norm(t)}|${norm(now)}|${p.years ?? ""}`;
-  p.builtAt = new Date().toISOString().slice(0, 10);
-  Object.assign(p, contactFlags(r.c));
-  return p;
-}
+/** The card itself (convex/lib/search/card.ts, shared with POST /cards since 8 Dec 2026). */
+export { contactFlags, card };
 
 async function haiku(user: string): Promise<string | null> {
   for (let t = 0; t < 3; t++) {
@@ -79,6 +57,23 @@ async function haiku(user: string): Promise<string | null> {
 }
 
 const [mode] = process.argv.slice(2);
+// CHIP_STORE=postgres (8 Dec 2026): the files are still written, then copied into the chip_search database (pg.ts),
+// which the service reads. "sync" copies the files as they are and stops: the first import. No export, no AI.
+const pg = storeIsPg() ? writerPool() : null;
+// The night's start by the database's own clock: what is written after it (a card built at extraction) stays.
+const started: Date = pg ? (await pg.query("select now() as t")).rows[0].t : new Date();
+const toStore = async (what: "cards" | "cv") => {
+  if (!pg) return;
+  await ensureSchema(pg);
+  const r = await syncFile(pg, path.join(DIR, what === "cards" ? "cards.jsonl" : "cvtext.jsonl"), what, started);
+  log(`${what === "cards" ? "cards" : "CV text"} into Postgres: ${r.written} written, ${r.removed} removed`);
+};
+if (mode === "sync") {
+  if (!pg) { log("CHIP_STORE is not postgres - nothing copied"); process.exit(1); }
+  await toStore("cards");
+  await toStore("cv");
+  process.exit(0);
+}
 const hist = histories(path.join(DIR, "res.jsonl"));
 const recs = new Map<string, { id: string; text: string; date: string; c: any }>();
 // 28 Nov 2026: every candidate's text for the query agent's search (cvtext.jsonl, one {id, t}
@@ -164,6 +159,7 @@ if (mode !== "plan") {
   fs.renameSync(CVTEXT + ".new", CVTEXT);
   fs.closeSync(gout);
   fs.renameSync(path.join(DIR, "name-gender.jsonl.new"), path.join(DIR, "name-gender.jsonl"));
+  await toStore("cv");
   log(`cv text for ${forText.length} people: ${got.disk} CVs from this disk, ${got.cloudflare} fetched from Cloudflare, ${got.none} with no CV text, ${got.failed} failed${r2 ? "" : " (Cloudflare keys not set: only the disk copy was read)"}`);
 }
 // "text": names and CV text only, for a run by hand in the day. No card is built, so no AI is used.
@@ -173,12 +169,22 @@ if (mode === "text") process.exit(0);
 const keep: string[] = [];
 const have = new Set<string>();
 let dropped = 0;
+// Cards built from the CV at extraction (POST /cards) live only in Postgres: kept as they are, never rebuilt here.
+if (pg && mode !== "plan") {
+  for (const { card: o } of (await pg.query("select card from cards where source = 'extraction'")).rows) {
+    if (!recs.has(o.id)) { dropped++; continue; }
+    const f = contactFlags(recs.get(o.id)!.c);
+    keep.push(JSON.stringify(f.hasEmail === undefined ? o : Object.assign(o, f)));
+    have.add(o.id);
+  }
+}
 const rl = readline.createInterface({ input: fs.createReadStream(CARDS, "utf8"), crlfDelay: Infinity });
 for await (const l of rl) {
   if (!l) continue;
   let o: any;
   try { o = JSON.parse(l); } catch { continue; }
   const id: string = o.id;
+  if (have.has(id)) continue;
   if (!recs.has(id)) { dropped++; continue; }
   // A kept card is not rebuilt, but an email or phone can be added to the record any day.
   const f = contactFlags(recs.get(id)!.c);
@@ -204,4 +210,5 @@ const tmp = CARDS + ".new";
 fs.writeFileSync(tmp, keep.concat(built).join("\n") + "\n");
 fs.copyFileSync(CARDS, CARDS + ".prev");
 fs.renameSync(tmp, CARDS);
+await toStore("cards");
 log(`cards now ${keep.length + built.length} (built ${built.length}, model failed ${failed}, ${todo.length - now.length} wait for tomorrow)`);

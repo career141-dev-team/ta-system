@@ -216,7 +216,7 @@ export function createAgent(cards: any[], search: ReturnType<typeof createSearch
     };
   };
 
-  return async function runAgent(input: AgentInput): Promise<AgentResult | null> {
+  return Object.assign(async function runAgent(input: AgentInput): Promise<AgentResult | null> {
     const t0 = Date.now();
     const genders = input.genders ?? {};
     const want = normGender(input.wantGender ?? null);
@@ -390,5 +390,5 @@ export function createAgent(cards: any[], search: ReturnType<typeof createSearch
     }
 
     return null;
-  };
+  }, { /** A card built since the load (POST /cards). */ add: (c: any) => void byId.set(c.id, c) });
 }

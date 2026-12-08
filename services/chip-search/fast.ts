@@ -64,7 +64,7 @@ export const READER_SYSTEM = `You read a recruiter's request to search a candida
 
 const esc = (s: string) => s.replace(/'/g, "''").toLowerCase();
 const like = (col: string, v: string) => `lower(coalesce(${col},'')) like '%${esc(v)}%'`;
-const anyOf = (vals: string[], f: (v: string) => string) => (vals.length ? `(${vals.map(f).join(" or ")})` : "0");
+const anyOf = (vals: string[], f: (v: string) => string) => (vals.length ? `(${vals.map(f).join(" or ")})` : "false");
 /**
  * Every word starts a word of the column, any order, punctuation ignored (7 Dec 2026: "Assistant Manager Sales"
  * missed "Assistant Manager - Sales", the exact match for the request, and it came last). Words under 4 letters
@@ -74,7 +74,7 @@ const anyOf = (vals: string[], f: (v: string) => string) => (vals.length ? `(${v
 const PUNCT = ["-", "–", "—", "/", ",", ".", "(", ")", "&", ":", "|"];
 const allWords = (col: string, ws: string[]) => {
   const text = `(' ' || ${PUNCT.reduce((s, ch) => `replace(${s}, '${ch}', ' ')`, `lower(coalesce(${col},''))`)} || ' ')`;
-  return ws.length ? `(${ws.map((w) => `${text} like '% ${w}${w.length >= 4 ? "" : " "}%'`).join(" and ")})` : "0";
+  return ws.length ? `(${ws.map((w) => `${text} like '% ${w}${w.length >= 4 ? "" : " "}%'`).join(" and ")})` : "false";
 };
 const TITLE_STOP = new Set(["of", "and", "the", "in", "for", "to", "a", "an"]);
 const titleWords = (v: string) => words(v).split(" ").filter((w) => w && !TITLE_STOP.has(w));
@@ -166,9 +166,9 @@ export function predicate(c: Cond): string {
   const jobs = (where: string) => `exists(select 1 from jobs j where j.person_id = p.id${c.current ? ` and (j.n = 0 or j."end" = 'present')` : ""} and ${where})`;
   switch (c.kind) {
     case "employer": return `(${jobs(anyOf(c.values, (v) => like("j.company", v)))}${c.current ? "" : ` or ${anyOf(c.values, (v) => like("p.current_company", v))}`})`;
-    case "title": return `(${anyOf(c.values, (v) => allWords("p.title", titleWords(v)))} or ${c.current ? "0" : jobs(anyOf(c.values, (v) => allWords("j.title", titleWords(v))))})`;
+    case "title": return `(${anyOf(c.values, (v) => allWords("p.title", titleWords(v)))} or ${c.current ? "false" : jobs(anyOf(c.values, (v) => allWords("j.title", titleWords(v))))})`;
     case "years": {
-      const lo = c.min != null ? `coalesce(p.years, -1) >= ${Number(c.min)}` : "1";
+      const lo = c.min != null ? `coalesce(p.years, -1) >= ${Number(c.min)}` : "true";
       return c.ceiling && c.max != null ? `(${lo} and coalesce(p.years, 999) <= ${Number(c.max)})` : `(${lo})`;
     }
     case "place": return anyOf(c.values.map((v) => v.replace(/s+(province|district)$/i, "")), (v) => `(${["p.town", "p.district", "p.province", "p.country"].map((col) => `lower(coalesce(${col},'')) = '${esc(v)}'`).join(" or ")})`);
@@ -189,10 +189,10 @@ export function predicate(c: Cond): string {
 /**
  * The employer found the second way (tier 3): a group unit or short form in the jobs, or the name in the CV text
  * before any "referee", "reference", "customers" or "clients" (a referee's employer or a client list is not
- * where they worked - half of the CV-text-only hits read by hand on 2 Dec 2026 were those). "0" when none.
+ * where they worked - half of the CV-text-only hits read by hand on 2 Dec 2026 were those). "false" when none. `pg`: the Postgres tables (pgtable.ts) - a word index and least() for FTS5 and min().
  * ponytail: "before the first such word", not "near a job line"; tighten if CV-text hits read wrong.
  */
-export function linkedPredicate(c: Cond, cvText = false): string {
+export function linkedPredicate(c: Cond, cvText = false, pg = false): string {
   const parts: string[] = [];
   if (c.linked?.length) {
     const job = `exists(select 1 from jobs j where j.person_id = p.id${c.current ? ` and (j.n = 0 or j."end" = 'present')` : ""} and ${anyOf(c.linked, (v) => like("j.company", v))})`;
@@ -200,12 +200,13 @@ export function linkedPredicate(c: Cond, cvText = false): string {
   }
   const vals = c.values.filter((v) => /[a-z0-9]/i.test(v));
   if (cvText && !c.current && vals.length) {
-    const cut = `min(${["referee", "reference", "customers", "clients"].map((w) => `coalesce(nullif(instr(lower(body), '${w}'), 0), 1e9)`).join(", ")})`;
+    const cut = `${pg ? "least" : "min"}(${["referee", "reference", "customers", "clients"].map((w) => `coalesce(nullif(instr(lower(body), '${w}'), 0), 1e9)`).join(", ")})`;
     const at = (v: string) => `nullif(instr(lower(body), '${esc(v)}'), 0)`;
-    const match = vals.map((v) => `"${v.replace(/"/g, "").replace(/'/g, "''")}"`).join(" OR ");
-    parts.push(`p.id in (select person_id from cv_text where cv_text match '${match}' and (${vals.map((v) => `${at(v)} < ${cut}`).join(" or ")}))`);
+    const match = vals.map((v) => `"${v.replace(/"/g, "").replace(/'/g, "''")}"`).join(pg ? " or " : " OR ");
+    const found = pg ? `body_tsv @@ websearch_to_tsquery('simple', '${match}')` : `cv_text match '${match}'`;
+    parts.push(`p.id in (select person_id from cv_text where ${found} and (${vals.map((v) => `${at(v)} < ${cut}`).join(" or ")}))`);
   }
-  return parts.length ? `(${parts.join(" or ")})` : "0";
+  return parts.length ? `(${parts.join(" or ")})` : "false";
 }
 
 const isHard = (c: Cond) => c.not || c.only || c.kind === "gender" || (c.kind === "years" && !!c.ceiling);
@@ -263,6 +264,8 @@ export type FastDeps = {
   employers?: (values: string[]) => { spell: string[]; linked: string[] };
   /** The table has its cv_text word index. */
   cvText?: boolean;
+  /** The tables are Postgres (pgtable.ts), not the SQLite copy. */
+  pg?: boolean;
 };
 export type FastInput = { turns: string[]; wantGender?: "female" | "male" | null; limit?: number | null; last?: Reading | null };
 export type FastResult = QueryAgentResult & { reading: Reading };
@@ -286,12 +289,12 @@ export function createFast(deps: FastDeps) {
     const hard = asked.filter(isHard);
     const musts = asked.filter((c) => !isHard(c) && c.must).slice(0, MAX_MUSTS);
     const prefs = asked.filter((c) => !isHard(c) && !c.must);
-    const where = hard.length ? hard.map(gate).join(" and ") : "1";
-    const second = musts.map((c) => (c.kind === "employer" ? linkedPredicate(c, deps.cvText) : "0"));
-    const met = (c: Cond, i: number) => (second[i] === "0" ? predicate(c) : `(${predicate(c)} or ${second[i]})`);
+    const where = hard.length ? hard.map(gate).join(" and ") : "true";
+    const second = musts.map((c) => (c.kind === "employer" ? linkedPredicate(c, deps.cvText, deps.pg) : "false"));
+    const met = (c: Cond, i: number) => (second[i] === "false" ? predicate(c) : `(${predicate(c)} or ${second[i]})`);
     const bits = musts.length ? musts.map((c, i) => `(case when ${met(c, i)} then ${1 << i} else 0 end)`).join(" + ") : "0";
     // How many employer musts were met only the second way.
-    const lk = musts.map((c, i) => (second[i] === "0" ? "" : `(case when not ${predicate(c)} and ${second[i]} then 1 else 0 end)`)).filter(Boolean).join(" + ") || "0";
+    const lk = musts.map((c, i) => (second[i] === "false" ? "" : `(case when not ${predicate(c)} and ${second[i]} then 1 else 0 end)`)).filter(Boolean).join(" + ") || "0";
 
     // 2. COUNT: one query, every mix of musts.
     const counted = await deps.query(`select ${bits} as m, count(*) from people p where ${where} group by m`, 1 << MAX_MUSTS);
@@ -307,7 +310,7 @@ export function createFast(deps: FastDeps) {
     const gender = input.wantGender ?? reading.conds.find((c) => c.kind === "gender")?.values[0] ?? null;
     // ponytail: past 5,000 the most experienced are kept; a list that long is narrowed by the next message.
     const rows = await deps.query(
-      `select p.id, ${bits} as m, ${prefBits} as pf, p.gender, ${lk} as lk from people p where ${where} and ((${bits}) & ${keptMask}) = ${keptMask} order by lk, ((${bits}) & ${looseMask}) desc, pf desc, p.years desc limit ${LIST_MAX}`,
+      `select p.id, ${bits} as m, ${prefBits} as pf, p.gender, ${lk} as lk from people p where ${where} and ((${bits}) & ${keptMask}) = ${keptMask} order by lk, ((${bits}) & ${looseMask}) desc, pf desc, p.years desc nulls last limit ${LIST_MAX}`,
       LIST_MAX,
     );
     if (!rows.ok) return null;

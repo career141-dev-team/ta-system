@@ -85,6 +85,9 @@ import { internalAction } from "../_generated/server";
 import type { ActionCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
+import { makeFunctionReference } from "convex/server";
+// convex/search/chipCard.ts (8 Dec 2026), by name: the generated api is not regenerated in this repo.
+const chipCardRef = makeFunctionReference<"action", { candidateId: Id<"candidates">; rawText: string }, unknown>("search/chipCard:send");
 import { filePosts, postRoutingOn } from "../pipeline/postFiling";
 import OpenAI from "openai";
 import crypto from "crypto";
@@ -1600,6 +1603,9 @@ async function runCvExtractionLocked(
           candidateId,
           rawText: cappedRawText,
         });
+        // The chip-search card from this CV (8 Dec 2026; off unless C141_CHIP_CARDS_AT_EXTRACTION=on). A bulk
+        // import (folder, ZIP, Workable: batchId) is left to the nightly run, so one batch cannot spend the day's AI.
+        if (!cvUpload.batchId) await ctx.scheduler.runAfter(0, chipCardRef, { candidateId, rawText: cappedRawText });
       }
     }
 

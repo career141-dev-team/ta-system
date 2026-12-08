@@ -125,12 +125,15 @@ export function createSearch(cards: any[], ask: Ask) {
   const engine = new Engine(cards);
   const byId = new Map(cards.map((c) => [c.id, c]));
   const titleWords = new Map<string, { now: Set<string>[]; past: Set<string>[] }>();
-  for (const c of cards) {
+  const keepTitles = (c: any) => {
     const jobs = c.jobs ?? [];
     const now = [c.title, ...jobs.filter((j: any) => j.end === "present").map((j: any) => j.title)];
     const past = jobs.filter((j: any) => j.end !== "present").map((j: any) => j.title);
     titleWords.set(c.id, { now: now.filter(Boolean).map((t: string) => new Set(words(t))), past: past.filter(Boolean).map((t: string) => new Set(words(t))) });
-  }
+  };
+  for (const c of cards) keepTitles(c);
+  /** A card built since the load (8 Dec 2026, POST /cards): searchable at once, no reload. */
+  const add = (c: any) => { engine.add(c); byId.set(c.id, c); keepTitles(c); };
   const titleMatch = (id: string, names: string[][]) => {
     const t = titleWords.get(id)!;
     let len = 0;
@@ -352,5 +355,5 @@ export function createSearch(cards: any[], ask: Ask) {
       chips: chips.filter((c: any) => c.field !== "years"), roles: rolesKept,
     };
   };
-  return Object.assign(search, { checkAll });
+  return Object.assign(search, { checkAll, add });
 }
