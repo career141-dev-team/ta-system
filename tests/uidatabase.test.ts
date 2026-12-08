@@ -156,4 +156,13 @@ ok("every match a page at a time, one row per person, the chat id kept (2 Dec 20
   assert.ok(route.includes("readPage(body)") && route.includes("chatId"));
 });
 
+ok("see all shows full result count; See more with remaining balance lives at the bottom of See all (7 Dec 2026)", () => {
+  const dbView = fs.readFileSync("apps/new-ui/src/app/database/DatabaseView.tsx", "utf8");
+  const cvsView = fs.readFileSync("apps/new-ui/src/app/openings/[id]/DatabaseCvsView.tsx", "utf8");
+  assert.ok(!dbView.includes("not shown yet"), "chat preview no longer shows Show more under the 4 tiles");
+  assert.ok(dbView.includes("{total.toLocaleString()}"), "see all tile displays the full search count");
+  assert.ok(dbView.includes("total: turnTotal(allTurn)") && dbView.includes("more: allTurn.more?.length ?? 0"), "See all receives total and remaining count");
+  assert.ok(cvsView.includes("remaining`") && cvsView.includes("onClick={search.onMore}"), "See all list renders See more with remaining count after the last result");
+});
+
 console.log(`\n${n} passed, 0 failed`);

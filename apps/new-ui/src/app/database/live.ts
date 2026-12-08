@@ -167,19 +167,49 @@ export function parseSavedTurns<T>(raw?: string | null): T[] {
   }
 }
 
-/** Serialize conversation turns within Convex document limits (~200 KB cap). */
-export function serializeTurns(turns: unknown[], maxBytes = 200_000): string {
-  // A search can hand over thousands still to show (2 Dec 2026); the saved chat keeps the next 1,000.
-  turns = turns.map((t) => {
-    const more = (t as { more?: unknown[] } | null)?.more;
-    return Array.isArray(more) && more.length > 1000 ? { ...(t as object), more: more.slice(0, 1000) } : t;
-  });
+/** Total people found by this search turn: the search's full count while more pages remain, or the loaded list once complete. */
+export function turnTotal(t: { people?: { length: number }; more?: { length: number }; total?: number; text?: string; searched?: string }): number {
+  const loaded = t.people?.length ?? 0;
+  const more = t.more?.length ?? 0;
+  if (!more) return loaded;
+  if (t.total && t.total >= loaded + more) return t.total;
+  const fromSearched = t.searched?.match(/[—-]\s*([\d,]+)\s+people\b/i)?.[1];
+  const fromHead = t.text?.match(/\b([\d,]+)\s+people\b/i)?.[1];
+  const parsed = Number((fromSearched ?? fromHead ?? "").replace(/,/g, ""));
+  return Math.max(loaded + more, Number.isFinite(parsed) ? parsed : 0);
+}
+
+/** Serialize conversation turns within Convex document limits (~450 KB cap, keeping up to 5,000 remaining ids on the latest search). */
+export function serializeTurns(turns: unknown[], maxBytes = 450_000): string {
   const json = JSON.stringify(turns);
   if (json.length <= maxBytes) return json;
-  // Keep the most recent turns if a very long chat exceeds the cap.
-  for (let keep = turns.length - 1; keep >= 2; keep--) {
-    const trimmed = JSON.stringify(turns.slice(-keep));
+  // Trim `more` on earlier search turns first so the latest search keeps its full 5,000 balance.
+  let lastMore = -1;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (Array.isArray((turns[i] as { more?: unknown[] } | null)?.more)) {
+      lastMore = i;
+      break;
+    }
+  }
+  const trimOlder = turns.map((t, i) => {
+    const more = (t as { more?: unknown[] } | null)?.more;
+    return i !== lastMore && Array.isArray(more) && more.length > 200 ? { ...(t as object), more: more.slice(0, 200) } : t;
+  });
+  const olderJson = JSON.stringify(trimOlder);
+  if (olderJson.length <= maxBytes) return olderJson;
+  // Still over the cap: cap `more` on the latest turn to fit before dropping older turns.
+  for (const cap of [2500, 1000, 300]) {
+    const capped = trimOlder.map((t) => {
+      const more = (t as { more?: unknown[] } | null)?.more;
+      return Array.isArray(more) && more.length > cap ? { ...(t as object), more: more.slice(0, cap) } : t;
+    });
+    const s = JSON.stringify(capped);
+    if (s.length <= maxBytes) return s;
+  }
+  // Keep the most recent turns if a very long chat still exceeds the cap.
+  for (let keep = trimOlder.length - 1; keep >= 2; keep--) {
+    const trimmed = JSON.stringify(trimOlder.slice(-keep));
     if (trimmed.length <= maxBytes) return trimmed;
   }
-  return JSON.stringify(turns.slice(-2));
+  return JSON.stringify(trimOlder.slice(-2));
 }

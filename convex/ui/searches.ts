@@ -12,7 +12,7 @@ import { who } from "./day";
 
 const MAX_QUERY = 2000;
 const MAX_TITLE = 120;
-const MAX_TURNS_JSON = 250_000;
+const MAX_TURNS_JSON = 500_000;
 const MAX_NAME = 80;
 const MAX_GUIDE = 2000;
 const MAX_PROJECTS = 50;
