@@ -10,7 +10,7 @@ import { useMe } from "@/lib/role";
 import { matchesAll, useFilters } from "@/lib/filters";
 import { useWorkdayGate } from "@/lib/workday";
 import { BackButton, LinkedInIcon } from "./PipelineBoard";
-import { CareerColumns, FilterChips, FiltersPanel, NEWEST, ROW_ACT, ROW_CHECK, ROW_PAD, ROW_WHO, Ring, bySort, chipsOf, countOf, factTicks, keep, periodOf, rowGrid, usePanelFilters } from "./DatabaseCvsView";
+import { CareerColumns, FilterChips, FiltersPanel, NEWEST, ROW_ACT, ROW_CHECK, ROW_PAD, ROW_WHO, Ring, bySort, chipsOf, countOf, factTicks, keep, periodOf, rowGrid, useChipFacts, usePanelFilters } from "./DatabaseCvsView";
 import type { Person } from "../../database/aura";
 import { usePlaces } from "@/lib/places";
 import MoveForm from "./MoveForm";
@@ -50,6 +50,7 @@ type Status = "draft" | "live" | "paused" | "closed";
 type Channel = "linkedin" | "facebook" | "email_campaign";
 type Applicant = {
   id: string;
+  candidateId?: string;
   name: string;
   title: string;
   location: string;
@@ -122,7 +123,7 @@ const ZERO = (): Record<Tab, number> => ({ new: 0, shortlisted: 0, notfit: 0 });
 
 /** An applicant as the shared Database CVs filters and ticks read a person. */
 const toPerson = (a: Applicant): Person => ({
-  id: a.id, name: a.name, title: a.title, company: a.company, city: a.location, cv: a.cv,
+  id: a.id, candidateId: a.candidateId, name: a.name, title: a.title, company: a.company, city: a.location, cv: a.cv,
   years: a.yearsOnFile === false ? 0 : a.years,
   notice: a.noticeOnFile === false ? Number.NaN : Math.round(a.notice / 30),
   noticeDays: a.noticeOnFile === false ? Number.NaN : a.notice,
@@ -204,7 +205,7 @@ type DoorPosts = Answer<{
 type DoorApps = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
 // A post's applicant by its stage: still to look at, shortlisted (any stage after), or turned down.
 const tabOf = (stage: string): Tab => (stage === "new_cvs" || stage === "matched_candidates" ? "new" : stage === "rejected" ? "notfit" : "shortlisted");
@@ -324,7 +325,7 @@ export default function LinkedInJobView() {
       const by = NONE();
       for (const x of realApps.people)
         by[tabOf(x.stage)].push({
-          id: x.id, cv: cvUrl({ app: x.id }), name: x.name, title: x.title ?? "", location: x.location ?? "", company: x.company ?? "", applied: ago(x.addedAt),
+          id: x.id, candidateId: x.candidateId, cv: cvUrl({ app: x.id }), name: x.name, title: x.title ?? "", location: x.location ?? "", company: x.company ?? "", applied: ago(x.addedAt),
           // fit 0 = not scored yet; the row and filters treat it so.
           linkedin: x.linkedinUrl ?? undefined,
           fit: Math.round(x.score ?? 0), years: x.years ?? 0, notice: x.noticeDays ?? 0, yearsOnFile: x.years != null, noticeOnFile: x.noticeDays != null,
@@ -366,11 +367,27 @@ export default function LinkedInJobView() {
     p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })),
   );
   const people = rows.map(({ a }) => toPerson(a));
+  const facts = useChipFacts(job, people.map((p) => p.candidateId ?? p.id));
   // "Local" for this list means the post's country (Sri Lanka until the post says otherwise).
   const home = post?.country || posts[0]?.country || HOME;
-  const byChosen = bySort(pf.sort);
+  const byChosen = bySort(pf.sort, facts);
   const shown = rows
-    .filter(({ a }) => keep(pf, home)(toPerson(a)) && matchesAll(draft.q, a.name, a.title, a.company, a.location, ...(a.career ?? []).flatMap((c) => [c.title, c.company])))
+    .filter(({ a }) => {
+      const chip = facts.get(a.candidateId ?? a.id);
+      return (
+        keep(pf, home, facts)(toPerson(a)) &&
+        matchesAll(
+          draft.q,
+          a.name,
+          a.title,
+          a.company,
+          a.location,
+          ...(chip?.skills ?? []),
+          ...(chip?.quals ?? []),
+          ...(a.career ?? []).flatMap((c) => [c.title, c.company]),
+        )
+      );
+    })
     .sort((x, y) => byChosen(toPerson(x.a), toPerson(y.a)));
   const chips = chipsOf(pf, setPf);
   const clearAll = () => {
@@ -854,6 +871,7 @@ export default function LinkedInJobView() {
           applied={pf}
           base={NEWEST}
           rows={people}
+          facts={facts}
           places={places}
           homeCountry={home}
           onLive={setPf}

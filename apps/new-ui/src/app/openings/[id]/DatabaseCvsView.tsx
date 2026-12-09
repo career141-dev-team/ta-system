@@ -1,7 +1,7 @@
 "use client";
 
 import { ViewSkeleton } from "@/app/Skeleton";
-import { door, jobFromAddress, useDoorMutation, useDoorQuery, useLive, type Answer, type DoorDone, cvUrl, OLD_SERVER, saveLiveFile, candidateCall } from "@/lib/backend";
+import { door, jobFromAddress, useDoorMutation, useDoorQuery, useLive, type Answer, type DoorDone, cvUrl, OLD_SERVER, saveLiveFile, candidateCall, chipFacts } from "@/lib/backend";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFilters } from "@/lib/filters";
 import { createPortal } from "react-dom";
@@ -21,183 +21,100 @@ import TickBar from "./TickBar";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import { useJdApproved, getJd } from "./jdState";
-import { DISTRICTS, GENDERS, NOTICES, TOWNS, countryChoices, countryIn, distinct, districtOf, educationChoices, educationText, factsMatch, inBand, localOf, placeMatches, useAllPlaces } from "./filters";
+import {
+  ANY,
+  DISTRICTS,
+  FITS,
+  GENDERS,
+  LISTS,
+  NEWEST,
+  PENDING,
+  SHOW_PENDING,
+  SORTS,
+  TOWNS,
+  bySort,
+  chipsOf,
+  countOf,
+  countryChoices,
+  distinct,
+  districtOf,
+  educationText,
+  factIdOf,
+  fitLabel,
+  isCountry,
+  keep,
+  placeMatches,
+  readFilters,
+  useAllPlaces,
+  valuesOf,
+  type ChipFacts,
+  type FilterChip,
+  type Filters,
+  type FitValue,
+  type ListKey,
+  type SortKey,
+} from "./filters";
 import { HOME } from "../createRules";
 import { usePlaces } from "@/lib/places";
 import type { PlaceIndex } from "@/lib/lkPlacesCore";
 
-// ATS · Database CVs - matches from the whole database (owner's design, 14 Nov 2026).
-// The old tab's rules (database-search skill §10, §13): matching reads the approved
-// JD and keeps a standing list; a match is only a suggestion until a TA shortlists
-// it, which claims them (another TA's claim locks the row); "Not for this job" keeps
-// them out of later rounds; "Search the whole database" opens the Database chat on
-// this job. Sample people from the Database screen - nothing reads the backend yet.
-// Merged 14 Nov with shane123-tech's feat/database-cvs-screen: his Figma score ring
-// (713:1660), the big count, the CV read ahead on hover, "Open this CV big" and the
-// workday line came from there.
+export { ANY, NEWEST, bySort, chipsOf, countOf, keep, readFilters, type ChipFacts, type Filters };
 
-/** The Filters panel (owner's Figma "Filter popup", 17 Nov 2026): fit, location,
- *  notice and experience, plus the list filters under "More filters". A list filter
- *  keeps a person when any of its words matches. */
-const LISTS = [
-  ["company", "Company"],
-  ["past", "Past companies"],
-  ["skills", "Skills"],
-  ["schools", "Schools"],
-  ["industries", "Industries"],
-  ["titles", "Job titles"],
-  ["nationality", "Nationality"],
-] as const;
-type ListKey = (typeof LISTS)[number][0];
-export type Filters = {
-  fit: FitValue;
-  /** A NOTICES band ("0-30" = a month at most); "" = any; not on file passes. */
-  notice: string;
-  gender: string;
-  education: string;
-  /** Places picked in Location (a district = everyone in it, an area = only there); any one matches. */
-  where: string[];
-  minYears: number | null;
-  maxYears: number | null;
-  lists: Record<ListKey, string[]>;
-  sort: SortKey;
-  /** Figma fields with no data behind them yet (see PENDING); kept, never applied by keep(). */
-  pending: Record<string, string[]>;
-};
-type SortKey = "new" | "fit" | "years" | "notice";
-/** The fit bands, as the old results show them (fitOf in database/aura). */
-const FITS = [
-  { value: "any", label: "Any fit" },
-  { value: "strong", label: "Strong fit (75+)" },
-  { value: "worth", label: "Worth a look (60 – 74)" },
-  { value: "loose", label: "Loose fit (under 60)" },
-  { value: "unscored", label: "Not scored yet" },
-] as const;
-type FitValue = (typeof FITS)[number]["value"];
-const fitBand = (score: number): Exclude<FitValue, "any"> => score >= 75 ? "strong" : score >= 60 ? "worth" : score > 0 ? "loose" : "unscored";
-const fitLabel = (v: FitValue) => FITS.find((x) => x.value === v)?.label ?? v;
-const SORTS: { value: SortKey; label: string }[] = [
-  { value: "new", label: "Newest first" },
-  { value: "fit", label: "Best fit first" },
-  { value: "years", label: "Most experience first" },
-  { value: "notice", label: "Shortest notice first" },
-];
-const NO_LISTS = Object.fromEntries(LISTS.map(([k]) => [k, []])) as unknown as Record<ListKey, string[]>;
-export const ANY: Filters = { fit: "any", notice: "", gender: "", education: "", where: [], minYears: null, maxYears: null, lists: NO_LISTS, sort: "fit", pending: {} };
-/** LinkedIn Job and Scoops start in arrival order, which their lists already have. */
-export const NEWEST: Filters = { ...ANY, sort: "new" };
-/** Figma 1515:3487 fields the people list has no data for yet. Built, but hidden until the owner approves
- *  (owner, 2 Dec 2026: "have them but hide it from the view for now"). Flip SHOW_PENDING to show them;
- *  they only record a choice - wire each into keep() when its data exists. */
-const SHOW_PENDING = new Set<string>(["level"]); // Level approved to show 2 Dec 2026; add a key to show another.
-/** shortcut: the level is guessed from the job title (no level field on the CV yet); first match wins, most senior first. "Mid-level" cannot be told apart, so it reads as not known. */
-const LEVEL_WORDS: [string, RegExp][] = [
-  ["GM / VP", /\b(general manager|vp|vice president|gm)\b/],
-  ["AGM / DGM", /\b(agm|dgm|assistant general manager|deputy general manager)\b/],
-  ["Director / C-suite", /\b(director|chief|ceo|cfo|coo|cto|cio|president|founder|owner)\b/],
-  ["Senior Manager / Head", /\b(senior manager|sr\.? manager|head)\b/],
-  ["Lead / Assistant Manager", /\b(lead|assistant manager|supervisor)\b/],
-  ["Manager", /\bmanager\b/],
-  ["Senior", /\b(senior|sr\.?)\b/],
-  ["Intern / Trainee", /\b(intern|trainee)\b/],
-  ["Junior / Associate", /\b(junior|jr\.?|associate|executive|assistant)\b/],
-];
-const levelOf = (title: string) => LEVEL_WORDS.find(([, re]) => re.test(title.toLowerCase()))?.[0] ?? "Level not known";
-const PENDING: { key: string; label: string; options?: string[]; group: 1 | 2 | 3 }[] = [
-  { key: "level", label: "Level", group: 1, options: ["Intern / Trainee", "Junior / Associate", "Mid-level", "Senior", "Lead / Assistant Manager", "Manager", "Senior Manager / Head", "AGM / DGM", "GM / VP", "Director / C-suite", "Level not known"] },
-  { key: "languages", label: "Languages", group: 2 },
-  { key: "english", label: "English level", group: 2, options: ["Basic", "Good", "Fluent", "Native"] },
-  { key: "age", label: "Age", group: 2, options: ["Under 25", "25 – 35", "35 – 45", "Over 45"] },
-  { key: "addons", label: "Add-ons and backups", group: 3, options: ["Add-ons only", "Backups only"] },
-];
 const YEARS = [2, 3, 5, 8, 10, 12, 15, 20];
-const noticeLabel = (band: string) => NOTICES.find((o) => o.value === band)?.label ?? band;
+const EMPTY_FACTS: ReadonlyMap<string, ChipFacts> = new Map();
 
-/** How many filters are on (a list filter or Level counts once however many words); shown on the Filters button and the sheet. */
-export const countOf = (d: Filters) =>
-  (d.fit !== "any" ? 1 : 0) + (d.notice ? 1 : 0) + (d.gender ? 1 : 0) + (d.education ? 1 : 0) + (d.where.length ? 1 : 0) +
-  (d.minYears !== null || d.maxYears !== null ? 1 : 0) + LISTS.filter(([k]) => d.lists[k].length).length + (d.pending.level?.length ? 1 : 0);
-
-/** The values one person has for a pick-by-tag filter: the tags offered come from these, so they always follow the results.
- *  Industries, school (the most recent), nationality and the country on file come from the candidate's record (ui/opening:matches);
- *  a country read from their location is the last fallback, so this list is never empty when the list has people. */
-const valuesOf = (k: ListKey, p: Person): string[] =>
-  k === "company" ? [p.company]
-  : k === "past" ? (p.career ?? []).map((c) => c.company).filter((c) => c !== p.company)
-  : k === "schools" ? (p.school ? [p.school] : [])
-  : k === "industries" ? (p.industries ?? [])
-  : k === "nationality" ? distinct([p.nationality, p.country, countryIn(p.city)])
-  : [];
-
-/** Local / Expat is against the opening's country (Sri Lanka by default), as on the opening form.
- *  Someone with no country on file stays in either choice, never silently dropped. */
-export const keep = (f: Filters, home: string = HOME) => (p: Person) => {
-  // Each list reads its own field (valuesOf); job titles and skills are typed and matched in the text.
-  const text: Record<ListKey, string> = {
-    company: p.company.toLowerCase(),
-    past: valuesOf("past", p).join(" ").toLowerCase(),
-    skills: [p.title, ...p.tags].join(" ").toLowerCase(),
-    schools: valuesOf("schools", p).join(" ").toLowerCase(),
-    industries: valuesOf("industries", p).join(" ").toLowerCase(),
-    titles: p.title.toLowerCase(),
-    nationality: "",
-  };
-  const local = localOf(p, home);
-  const nationalityOk = !f.lists.nationality.length || local === null || f.lists.nationality.some((w) => (w === "Local" ? local : w === "Expat" ? !local : true));
-  return (
-    (f.fit === "any" || fitBand(p.score) === f.fit) &&
-    inBand(p.noticeDays ?? p.notice * 30, f.notice) &&
-    factsMatch(p, { gender: f.gender, education: f.education }) &&
-    (!f.where.length || f.where.some((w) => placeMatches(p.city, w, p.country))) &&
-    (f.minYears === null || p.years >= f.minYears) &&
-    (f.maxYears === null || p.years <= f.maxYears) &&
-    (!f.pending.level?.length || f.pending.level.includes(levelOf(p.title))) &&
-    nationalityOk &&
-    LISTS.every(([k]) => k === "nationality" || !f.lists[k].length || f.lists[k].some((w) => text[k].includes(w.toLowerCase())))
-  );
-};
-
-/** The chosen sort. Not on file (NaN) goes last for both numeric sorts; "new" keeps the list's own order. */
-export const bySort = (sort: Filters["sort"]) => (a: Person, b: Person) => {
-  if (sort === "new") return 0;
-  if (sort === "years") return (b.years || 0) - (a.years || 0);
-  if (sort === "notice") {
-    const days = (p: Person) => { const d = p.noticeDays ?? p.notice * 30; return Number.isNaN(d) ? 1e9 : d; };
-    return days(a) - days(b);
+/** Fetches chip facts once per newly listed batch of candidate ids (chunks of <=200); filter changes make no request. */
+export function useChipFacts(openingId: string | null | undefined, ids: string[]): ReadonlyMap<string, ChipFacts> {
+  const live = useLive();
+  const scope = openingId ?? "__search__";
+  const [held, setHeld] = useState<{ scope: string; map: Map<string, ChipFacts> }>(() => ({ scope, map: new Map() }));
+  const trackerRef = useRef<{ scope: string; inFlight: Set<string>; done: Set<string> }>({
+    scope,
+    inFlight: new Set(),
+    done: new Set(),
+  });
+  if (held.scope !== scope) {
+    setHeld({ scope, map: new Map() });
   }
-  return b.score - a.score;
-};
-
-type Chip = { label: string; clear: () => void };
-/** One chip per filter that is on. Each clears with a functional update, so "Clear the filters" can run them all. */
-export function chipsOf(f: Filters, setF: (u: (x: Filters) => Filters) => void): Chip[] {
-  const years =
-    f.minYears !== null && f.maxYears !== null
-      ? `${f.minYears}–${f.maxYears} years`
-      : f.minYears !== null
-        ? `${f.minYears}+ years`
-        : `Up to ${f.maxYears} years`;
-  return [
-    f.fit !== "any" && { label: `Fit: ${fitLabel(f.fit)}`, clear: () => setF((x) => ({ ...x, fit: "any" })) },
-    !!f.notice && { label: `Notice: ${noticeLabel(f.notice)}`, clear: () => setF((x) => ({ ...x, notice: "" })) },
-    !!f.gender && { label: f.gender, clear: () => setF((x) => ({ ...x, gender: "" })) },
-    !!f.education && { label: `Education: ${f.education}`, clear: () => setF((x) => ({ ...x, education: "" })) },
-    ...f.where.map((w) => ({ label: w, clear: () => setF((x) => ({ ...x, where: x.where.filter((v) => v !== w) })) })),
-    (f.minYears !== null || f.maxYears !== null) && { label: years, clear: () => setF((x) => ({ ...x, minYears: null, maxYears: null })) },
-    ...(f.pending.level ?? []).map((w) => ({
-      label: `Level: ${w}`,
-      clear: () => setF((x) => ({ ...x, pending: { ...x.pending, level: (x.pending.level ?? []).filter((v) => v !== w) } })),
-    })),
-    ...LISTS.flatMap(([k, name]) =>
-      f.lists[k].map((w) => ({
-        label: `${name}: ${w}`,
-        clear: () => setF((x) => ({ ...x, lists: { ...x.lists, [k]: x.lists[k].filter((v) => v !== w) } })),
-      })),
-    ),
-  ].filter(Boolean) as Chip[];
+  const idKey = ids.filter(Boolean).join(",");
+  useEffect(() => {
+    if (!live || !idKey) return;
+    if (trackerRef.current.scope !== scope) {
+      trackerRef.current = { scope, inFlight: new Set(), done: new Set() };
+    }
+    const t = trackerRef.current;
+    const unseen = [...new Set(idKey.split(",").filter((id) => id && !t.done.has(id) && !t.inFlight.has(id)))];
+    if (!unseen.length) return;
+    for (const id of unseen) t.inFlight.add(id);
+    const chunks: string[][] = [];
+    for (let i = 0; i < unseen.length; i += 200) chunks.push(unseen.slice(i, i + 200));
+    void Promise.all(chunks.map((chunk) => chipFacts<ChipFacts>(openingId, chunk))).then((parts) => {
+      if (trackerRef.current.scope !== scope) return;
+      const gotAny = parts.some((p) => p !== null);
+      for (const id of unseen) {
+        t.inFlight.delete(id);
+        if (gotAny) t.done.add(id);
+      }
+      if (!gotAny) return;
+      setHeld((prev) => {
+        const base = prev.scope === scope ? prev.map : new Map<string, ChipFacts>();
+        let changed = false;
+        const next = new Map(base);
+        for (const part of parts) {
+          if (!part) continue;
+          for (const [k, v] of Object.entries(part)) {
+            next.set(k, v);
+            changed = true;
+          }
+        }
+        return changed ? { scope, map: next } : prev;
+      });
+    });
+  }, [live, scope, openingId, idKey]);
+  return live && held.scope === scope ? held.map : EMPTY_FACTS;
 }
 
-export function FilterChips({ chips, className = "" }: { chips: Chip[]; className?: string }) {
+export function FilterChips({ chips, className = "" }: { chips: FilterChip[]; className?: string }) {
   if (!chips.length) return null;
   return (
     <div className={"flex flex-wrap items-center gap-2 " + className}>
@@ -240,17 +157,6 @@ export function usePanelFilters(scope: string) {
     [set],
   );
   return [f, setF] as const;
-}
-function readFilters(text: string): Filters {
-  try {
-    const saved = (text ? JSON.parse(text) : {}) as Partial<Filters>;
-    const lists = { ...NEWEST.lists, ...saved.lists };
-    // A nationality saved before this became Local / Expat read as "Any nationality".
-    lists.nationality = lists.nationality.filter((w) => w === "Local" || w === "Expat").slice(0, 1);
-    return { ...NEWEST, ...saved, lists };
-  } catch {
-    return NEWEST;
-  }
 }
 
 /** The ticks on LinkedIn Job and Scoops rows: what the record says about experience and notice. */
@@ -393,6 +299,8 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
   }
   const notForJob = useDoorMutation(door.notForJob);
   const rerunLive = useDoorMutation(door.rerunMatching);
+  const candidateIds = useMemo(() => rows.map(factIdOf), [rows]);
+  const facts = useChipFacts(job, candidateIds);
   // Real matches start unfiltered: the design's sample filters would hide most of them.
   const [f, setF] = useState<Filters>(live || search ? { ...ANY } : { ...ANY, fit: "strong", where: ["Colombo"] });
   const [fOpen, setFOpen] = useState(false);
@@ -434,15 +342,27 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
     if (fromSearchPage && root.current) swapIn(root.current);
   }, [fromSearchPage]);
 
-  // shortcut: the words are looked for in the record's text, not understood; with the backend AURA reads them.
+  // shortcut: the words are looked for in the record's and chip's text; with the backend AURA reads them.
   const words = asked.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = rows
-    .filter(keep(f))
+    .filter(keep(f, HOME, facts))
     .filter((p) => {
-      const all = [p.name, p.title, p.company, p.city, ...p.tags, ...(p.career ?? []).flatMap((x) => [x.title, x.company])].join(" ").toLowerCase();
+      const chip = facts.get(factIdOf(p));
+      const all = [
+        p.name,
+        p.title,
+        p.company,
+        p.city,
+        ...p.tags,
+        ...(chip?.skills ?? []),
+        ...(chip?.quals ?? []),
+        ...(chip?.companyTypes ?? []),
+        ...(chip?.places ?? []),
+        ...(p.career ?? []).flatMap((x) => [x.title, x.company]),
+      ].join(" ").toLowerCase();
       return words.every((w) => all.includes(w));
     })
-    .sort(bySort(search && f.sort === "fit" ? "new" : f.sort));
+    .sort(bySort(search && f.sort === "fit" ? "new" : f.sort, facts));
   const picked = shown.find((p) => p.id === pickedId) ?? shown[0];
   const open = rows.filter((p) => !CLAIMED[p.id]).length;
   useSwap(cv, picked?.id ?? "");
@@ -952,6 +872,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
           <FiltersPanel
             applied={f}
             rows={rows}
+            facts={facts}
             places={places}
             onLive={setF}
             onAsk={(t) => setAsked(t)}
@@ -1054,6 +975,7 @@ export function FiltersPanel(props: {
   /** What "Clear all" goes back to; a view in arrival order passes NEWEST. */
   base?: Filters;
   rows: Person[];
+  facts?: ReadonlyMap<string, ChipFacts>;
   onClose: () => void;
   onApply: (f: Filters) => void;
   onAsk: (words: string) => void;
@@ -1081,12 +1003,14 @@ export function FiltersPanel(props: {
     setSeenApplied(applied);
     if (JSON.stringify(d) !== JSON.stringify(applied)) setD(applied);
   }
-  const n = props.rows.filter(keep(d, home)).length;
-  // From the people listed (live: the real matches), not the sample pool.
-  // Location: one search box (LocationSearch); the summary names the district of an area.
-  const educations = educationChoices(props.rows.map((p) => ({ qualification: p.quals?.[0], certifications: p.quals?.slice(1) }))).slice(1);
-  // The countries the listed people have on file: the Nationality tags and the Location box read these.
-  const countries = distinct(props.rows.map((p) => p.country));
+  const n = props.rows.filter(keep(d, home, props.facts)).length;
+  // From the listed people and their chip cards: countries and places for LocationSearch.
+  const chipPlaces = props.rows.flatMap((p) => props.facts?.get(factIdOf(p))?.places ?? []);
+  const countries = distinct([...props.rows.map((p) => p.country), ...chipPlaces.filter((pl) => isCountry(pl))]);
+  const cities = [
+    ...props.rows.map((p) => p.city),
+    ...chipPlaces.filter((pl) => !isCountry(pl) && !/\s+(District|Province|Emirate|Region)$/i.test(pl) && !/^(Western|Central|Southern|Northern|Eastern|North Western|North Central|Uva|Sabaragamuwa)$/i.test(pl)),
+  ];
   const clean = JSON.stringify(d) === JSON.stringify(base);
   const sorts = SORTS.filter((s) => s.value !== "new" || base.sort === "new");
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -1104,31 +1028,76 @@ export function FiltersPanel(props: {
     PENDING.filter((p) => p.group === g && SHOW_PENDING.has(p.key)).map((p) => {
       const v = d.pending[p.key] ?? [];
       const put = (x: string[]) => setD((o) => ({ ...o, pending: { ...o.pending, [p.key]: x } }));
-      return row("p-" + p.key, p.label, v.join(", "),
-        p.options ? <Pick options={p.options.map((o) => ({ value: o, label: o }))} value={v[0] ?? ""} many={p.key === "level" ? v : undefined} onChange={(x) => put(p.key === "level" ? (v.includes(x) ? v.filter((y) => y !== x) : [...v, x]) : x ? [x] : [])} /> : <Words label={p.label} values={v} onChange={put} hideLabel />);
+      const multi = p.key === "level" || p.key === "age";
+      return row(
+        "p-" + p.key,
+        p.label,
+        v.join(", "),
+        p.options ? (
+          <Pick
+            options={p.options.map((o) => ({ value: o, label: o }))}
+            value={v[0] ?? ""}
+            many={multi ? v : undefined}
+            onChange={(x) => put(multi ? (v.includes(x) ? v.filter((y) => y !== x) : [...v, x]) : x ? [x] : [])}
+          />
+        ) : (
+          <Words label={p.label} values={v} onChange={put} hideLabel />
+        ),
+      );
     });
   const words = (k: ListKey) => {
     const label = LISTS.find(([key]) => key === k)![1];
-    const v = d.lists[k];
-    // Job titles and skills are typed; the rest are picked from what the results hold.
-    // Nationality borrows the opening form's three choices, judged against this job's country.
-    const values = [...props.rows.flatMap((p) => valuesOf(k, p)), ...v];
-    const body = k === "nationality" ? (
-      <Pick
-        options={[{ value: "", label: "Any nationality" }, { value: "Local", label: "Local" }, { value: "Expat", label: "Expat" }]}
-        value={v[0] ?? ""}
-        onChange={(x) => listSet(k)(x ? [x] : [])}
-      />
-    ) : k === "titles" || k === "skills" ? (
-      <Words label={label} values={v} onChange={listSet(k)} hideLabel />
-    ) : (
-      <Pick
-        options={distinct(values).map((x) => ({ value: x, label: x }))}
-        value=""
-        many={v}
-        onChange={(x) => listSet(k)(v.includes(x) ? v.filter((y) => y !== x) : [...v, x])}
-      />
-    );
+    const v = d.lists[k] ?? [];
+    // Tags come from what the listed candidates' chip cards (or fallback records) actually hold.
+    const rowValues = props.rows.flatMap((p) => valuesOf(k, p, props.facts?.get(factIdOf(p))));
+    const values = [...rowValues, ...v];
+    let body: ReactNode;
+    if (k === "nationality") {
+      body = (
+        <Pick
+          options={[{ value: "", label: "Any nationality" }, { value: "Local", label: "Local" }, { value: "Expat", label: "Expat" }]}
+          value={v[0] ?? ""}
+          onChange={(x) => listSet(k)(x ? [x] : [])}
+        />
+      );
+    } else if (k === "titles") {
+      body = <Words label={label} values={v} onChange={listSet(k)} hideLabel />;
+    } else if (k === "skills") {
+      // Top skill chips present across the listed candidates, plus free-text typing underneath.
+      const freq = new Map<string, { display: string; count: number }>();
+      for (const s of rowValues) {
+        const key = s.toLowerCase();
+        const prev = freq.get(key);
+        if (prev) prev.count++;
+        else freq.set(key, { display: s, count: 1 });
+      }
+      const topSkills = [...freq.values()]
+        .sort((a, b) => b.count - a.count || a.display.localeCompare(b.display))
+        .slice(0, 20)
+        .map((x) => x.display);
+      body = (
+        <div className="flex flex-col gap-1 pb-2">
+          {topSkills.length > 0 && (
+            <Pick
+              options={topSkills.map((x) => ({ value: x, label: x }))}
+              value=""
+              many={v}
+              onChange={(x) => listSet(k)(v.some((y) => y.toLowerCase() === x.toLowerCase()) ? v.filter((y) => y.toLowerCase() !== x.toLowerCase()) : [...v, x])}
+            />
+          )}
+          <Words label={label} values={v} onChange={listSet(k)} hideLabel />
+        </div>
+      );
+    } else {
+      body = (
+        <Pick
+          options={distinct(values).map((x) => ({ value: x, label: x }))}
+          value=""
+          many={v}
+          onChange={(x) => listSet(k)(v.includes(x) ? v.filter((y) => y !== x) : [...v, x])}
+        />
+      );
+    }
     return row(k, label, v.join(", "), body);
   };
 
@@ -1232,15 +1201,11 @@ export function FiltersPanel(props: {
             {words("titles")}
             {words("skills")}
             {words("industries")}
-            {row(
-              "education",
-              "Qualifications",
-              d.education,
-              <Pick options={educations.map((o) => ({ value: o.label, label: o.label }))} value={d.education} onChange={(v) => set("education", v)} />,
-            )}
+            {words("qualifications")}
             <FGroup>Company</FGroup>
             {words("company")}
             {words("past")}
+            {words("companyTypes")}
             {words("schools")}
           </div>
           <div className="flex min-w-0 flex-col">
@@ -1249,9 +1214,11 @@ export function FiltersPanel(props: {
               "city",
               "Location",
               d.where.map((w) => { const x = districtOf(w); return x && x !== w ? `${w}, ${x}` : w; }).join(" · "),
-              <LocationSearch values={d.where} onChange={(v) => set("where", v)} cities={props.rows.map((p) => p.city)} countries={countries} places={props.places} />,
+              <LocationSearch values={d.where} onChange={(v) => set("where", v)} cities={cities} countries={countries} places={props.places} />,
             )}
             {words("nationality")}
+            {words("workedIn")}
+            {words("languages")}
             {pend(2)}
             {row(
               "gender",
@@ -1455,10 +1422,12 @@ function Words(props: { label: string; values: string[]; onChange: (v: string[])
     if (t && !props.values.some((v) => v.toLowerCase() === t.toLowerCase())) props.onChange([...props.values, t]);
   };
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <label htmlFor={id} className="text-small text-ink-2">
-        {props.label}
-      </label>
+    <div className="flex min-w-0 flex-col gap-1.5 pb-2">
+      {!props.hideLabel && (
+        <label htmlFor={id} className="text-small text-ink-2">
+          {props.label}
+        </label>
+      )}
       {/* A press anywhere in the box puts the caret in it (the input is the keyboard way in). */}
       <div onClick={() => input.current?.focus()} className={"flex min-h-[max(2.4rem,32px)] cursor-text flex-wrap items-center gap-1 px-2 py-1 " + BOX + " " + FOCUS}>
         {props.values.map((v) => (
@@ -1481,6 +1450,7 @@ function Words(props: { label: string; values: string[]; onChange: (v: string[])
         <input
           ref={input}
           id={id}
+          aria-label={props.hideLabel ? props.label : undefined}
           value={text}
           maxLength={60}
           onChange={(e) => setText(e.target.value)}

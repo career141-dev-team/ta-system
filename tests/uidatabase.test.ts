@@ -8,6 +8,8 @@ import fs from "node:fs";
 import type { Candidate } from "../src/data/types";
 import { limitAsked } from "../src/lib/chipSearchClient";
 import { MAX_TURNS, moreOf, oneEach, readPage, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf, searchStart, countFits, cleanReply } from "../src/lib/uiDatabase";
+import { AGE_BANDS, ANY, CHIP_LEVELS, chipsOf, countOf, keep, readFilters, valuesOf, type ChipFacts, type Filters } from "../apps/new-ui/src/app/openings/[id]/filters";
+import type { Person } from "../apps/new-ui/src/app/database/aura";
 
 let n = 0;
 const ok = (l: string, f: () => void) => { f(); n++; console.log(`  ok   ${l}`); };
@@ -163,6 +165,121 @@ ok("see all shows full result count; See more with remaining balance lives at th
   assert.ok(dbView.includes("{total.toLocaleString()}"), "see all tile displays the full search count");
   assert.ok(dbView.includes("total: turnTotal(allTurn)") && dbView.includes("more: allTurn.more?.length ?? 0"), "See all receives total and remaining count");
   assert.ok(cvsView.includes("remaining`") && cvsView.includes("onClick={search.onMore}"), "See all list renders See more with remaining count after the last result");
+});
+
+ok("Database CVs & shared list filters: read candidate chip facts first and fall back cleanly when absent (8 Dec 2026)", () => {
+  const basePerson: Person = {
+    id: "cand_1",
+    name: "Nimali Perera",
+    title: "Finance Lead",
+    company: "Hayleys",
+    city: "Kandy Road, Nugegoda",
+    years: 0,
+    notice: Number.NaN,
+    noticeDays: Number.NaN,
+    gender: "Male", // wrong on record; chip says female
+    quals: ["Diploma"],
+    tags: [],
+    score: 84,
+  };
+  const chip1: ChipFacts = {
+    gender: "female",
+    places: ["Nugegoda", "Colombo District", "Colombo", "Western Province", "Western", "Sri Lanka"],
+    hasSubCountryPlace: true,
+    level: 4, // Manager
+    age: 31,
+    years: 8,
+    noticeDays: 14,
+    nationality: "Sri Lanka",
+    languages: ["English", "Tamil"],
+    skills: ["SAP FICO", "IFRS"],
+    quals: ["ACCA (qualified)", "MBA"],
+    companyTypes: ["Conglomerate", "Big 4 audit firm"],
+    workedIn: ["Sri Lanka", "United Arab Emirates"],
+  };
+  const facts = new Map<string, ChipFacts>([["cand_1", chip1]]);
+  const withF = (patch: Partial<Filters>, listsPatch: Partial<Filters["lists"]> = {}): Filters => ({
+    ...ANY,
+    ...patch,
+    lists: { ...ANY.lists, ...listsPatch },
+  });
+
+  // District pick "Colombo" matches Nugegoda via chip.places; "Kandy" does NOT match "Kandy Road, Nugegoda"!
+  assert.equal(keep(withF({ where: ["Colombo"] }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({ where: ["Nugegoda"] }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({ where: ["Kandy"] }), "Sri Lanka", facts)(basePerson), false);
+
+  // Colombo neighbourhood pick ("Bambalapitiya") matches someone whose card resolved lk-colombo ("Colombo") when their record city names Bambalapitiya, and excludes Colombo 07.
+  const colomboCardFacts = new Map<string, ChipFacts>([[
+    "cand_1",
+    { ...chip1, places: ["Colombo", "Colombo District", "Western Province", "Western", "Sri Lanka"], hasSubCountryPlace: true },
+  ]]);
+  assert.equal(keep(withF({ where: ["Bambalapitiya"] }), "Sri Lanka", colomboCardFacts)({ ...basePerson, city: "Bambalapitiya, Colombo 04" }), true);
+  assert.equal(keep(withF({ where: ["Bambalapitiya"] }), "Sri Lanka", colomboCardFacts)({ ...basePerson, city: "Colombo 07" }), false);
+
+  // useChipFacts tracks inFlight + done separately so StrictMode or See-more idKey growth never drops an in-flight batch.
+  const cvsView = fs.readFileSync("apps/new-ui/src/app/openings/[id]/DatabaseCvsView.tsx", "utf8");
+  assert.ok(cvsView.includes("inFlight: new Set()") && cvsView.includes("done: new Set()") && !cvsView.includes("let cancelled = false"), "useChipFacts preserves in-flight batches across StrictMode and pagination");
+
+  // Country-only chip ("c-LK" -> hasSubCountryPlace: false) falls back to placeMatches on record city.
+  const countryOnlyFacts = new Map<string, ChipFacts>([[
+    "cand_1",
+    { ...chip1, places: ["Sri Lanka"], hasSubCountryPlace: false },
+  ]]);
+  assert.equal(keep(withF({ where: ["Colombo"] }), "Sri Lanka", countryOnlyFacts)({ ...basePerson, city: "Nugegoda, Sri Lanka" }), true);
+
+  // Gender from chip beats record.
+  assert.equal(keep(withF({ gender: "Female" }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({ gender: "Male" }), "Sri Lanka", facts)(basePerson), false);
+
+  // Level matches 9-step CHIP_LEVELS + "Level not known".
+  assert.equal(CHIP_LEVELS.length, 10);
+  assert.equal(keep(withF({ pending: { level: ["Manager"] } }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({ pending: { level: ["Senior Manager"] } }), "Sri Lanka", facts)(basePerson), false);
+  assert.equal(keep(withF({ pending: { level: ["Level not known"] } }), "Sri Lanka", new Map())(basePerson), true);
+
+  // Age bands: multi-select + "Age not known" (null age stays out unless "Age not known" is ticked).
+  assert.equal(AGE_BANDS.length, 5);
+  assert.equal(keep(withF({ pending: { age: ["25 – 35"] } }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({ pending: { age: ["36 – 45"] } }), "Sri Lanka", facts)(basePerson), false);
+  const noAgeFacts = new Map<string, ChipFacts>([["cand_1", { ...chip1, age: null }]]);
+  assert.equal(keep(withF({ pending: { age: ["25 – 35"] } }), "Sri Lanka", noAgeFacts)(basePerson), false);
+  assert.equal(keep(withF({ pending: { age: ["25 – 35", "Age not known"] } }), "Sri Lanka", noAgeFacts)(basePerson), true);
+
+  // Languages, Qualifications, Company type, Worked in, Skills, Experience & Notice from chip.
+  assert.equal(keep(withF({}, { languages: ["Tamil"] }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({}, { languages: ["French"] }), "Sri Lanka", facts)(basePerson), false);
+  assert.equal(keep(withF({}, { qualifications: ["ACCA (qualified)"] }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({}, { qualifications: ["ACCA (part qualified)"] }), "Sri Lanka", facts)(basePerson), false);
+  assert.equal(keep(withF({}, { companyTypes: ["Big 4 audit firm"] }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({}, { companyTypes: ["Hotel / hospitality group"] }), "Sri Lanka", facts)(basePerson), false);
+  assert.equal(keep(withF({}, { workedIn: ["United Arab Emirates"] }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({}, { workedIn: ["Qatar"] }), "Sri Lanka", facts)(basePerson), false);
+  assert.equal(keep(withF({}, { skills: ["sap fico"] }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({ minYears: 6 }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({ notice: "0-14" }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({ notice: "0-7" }), "Sri Lanka", facts)(basePerson), false);
+
+  // LinkedIn Job & Scoops application rows resolve chip facts via candidateId.
+  const appRow: Person = { ...basePerson, id: "app_99", candidateId: "cand_1" };
+  assert.equal(keep(withF({}, { companyTypes: ["Big 4 audit firm"] }), "Sri Lanka", facts)(appRow), true);
+
+  // Without chip facts, gender, location and qualifications fall back cleanly to the record.
+  assert.equal(keep(withF({ gender: "Male", where: ["Colombo"] }, { qualifications: ["Diploma"] }), "Sri Lanka", new Map())(basePerson), true);
+
+  // Bookkeeping: readFilters drops old Figma level labels and migrates legacy education & 35-45 age band; countOf & chipsOf include new keys.
+  const migrated = readFilters(JSON.stringify({
+    education: "MBA",
+    pending: { level: ["Mid-level", "Manager"], age: ["35 – 45"], languages: ["Sinhala"] },
+  }));
+  assert.deepEqual(migrated.pending.level, ["Manager"]);
+  assert.deepEqual(migrated.pending.age, ["36 – 45"]);
+  assert.deepEqual(migrated.lists.qualifications, ["MBA"]);
+  assert.deepEqual(migrated.lists.languages, ["Sinhala"]);
+  assert.equal(countOf(migrated), 4);
+  const chipLabels = chipsOf(migrated, () => {}).map((c) => c.label);
+  assert.ok(chipLabels.includes("Level: Manager") && chipLabels.includes("Age: 36 – 45") && chipLabels.includes("Qualifications: MBA") && chipLabels.includes("Languages: Sinhala"));
+  assert.deepEqual(valuesOf("companyTypes", basePerson, chip1), ["Conglomerate", "Big 4 audit firm"]);
 });
 
 console.log(`\n${n} passed, 0 failed`);

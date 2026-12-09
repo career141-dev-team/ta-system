@@ -10,6 +10,7 @@
  * and reads nothing but its cards file. It never writes anywhere.
  *
  *   POST /search  { turns: string[] }  -> the ranked people (ids, never names)
+ *   POST /facts   { ids: string[] }    -> non-identifying chip facts for up to 200 listed candidates
  *   POST /reload                        -> read the cards file again (?agent=1: and rebuild the agent's tables)
  *   POST /cards   { id, cvText, ... }   -> build one card from a CV just read (Postgres store only, secret header)
  *   GET  /health                        -> card count and when they were read
@@ -35,7 +36,8 @@ import { r2FromEnv, r2Get, cachePath } from "./r2";
 import { scrub, searchText } from "./read";
 import { cleanChipSettings, type ChipSettings } from "../../convex/lib/search/chipSettings";
 import { storeIsPg, writerPool, readerPool, pgQuerier, ensureSchema, readCards, upsertCards, upsertCvRows, withNameGender, fillDerivedIfEmpty } from "./pg";
-import { engineIsPg, countCards, cardsByIds, poolCards, distinctCompanies, wordScan } from "./pool";
+import { engineIsPg, countCards, cardsByIds, cardsWithTextByIds, poolCards, distinctCompanies, wordScan } from "./pool";
+import { answerFacts } from "./facts";
 import { agentTablesExist, upsertPerson } from "./pgtable";
 import { describeTableWith } from "./table";
 import { card as cardOf } from "../../convex/lib/search/card";
@@ -310,6 +312,7 @@ let meaningSearch = false;
 let loading: Promise<void> | null = null;
 // The cards the search holds (POST /cards adds to it), and whether the next load rebuilds the agent's Postgres tables.
 let cardList: any[] = [];
+let cardById = new Map<string, any>();
 let wantAgent = false;
 // Where the cards came from at the last load: "file" also when the store was switched on but empty.
 let storeNow: "postgres" | "file" = "file";
@@ -425,6 +428,7 @@ async function load(): Promise<void> {
     } catch { /* no file yet: the cards keep their own */ }
   }
   cardList = pgEngine ? [] : list;
+  cardById = pgEngine ? new Map() : new Map(list.map((c) => [String(c.id), c]));
   const cardFetcher = pgEngine ? { byIds: (ids: string[]) => cardsByIds(writerPool(), ids), wordScan: (must: string[], any: string[], limit: number) => wordScan(writerPool(), must, any, limit) } : list;
   search = createSearch(pgEngine ? { cardsFor: (q) => poolCards(writerPool(), q) } : list, ask);
   agent = createAgent(cardFetcher, search, callAgentModel);
@@ -545,6 +549,7 @@ async function newCard(secret: unknown, b: any): Promise<{ code: number; body: u
   if (engineNow === "memory") {
     const i = cardList.findIndex((x) => x.id === id);
     if (i >= 0) cardList[i] = c; else cardList.push(c);
+    cardById.set(String(id), c);
     search?.add(c);
     agent?.add(c);
     agent2?.add(c);
@@ -566,7 +571,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: !!search, store: storeNow, engine: engineNow, cards, loadedAt, tableRows, cvTextRows, meaningSearch, agent2: agent2 ? AGENT2_MODE || "off" : "not built", agentModel: agentModel(), agent2Model: agent2Model(), agent2Effort: agent2Effort(), fast: fastMode(), settingsFrom: Object.keys(dash).length ? "dashboard" : "agent.env", spendUsd: spend.day === today() ? Number(spend.usd.toFixed(3)) : 0 });
     if (req.method === "POST" && (req.url === "/reload" || req.url === "/reload?agent=1")) { if (req.url.endsWith("agent=1")) wantAgent = true; reload(); return send(res, 202, { ok: true }); }
-    if (req.method !== "POST" || (req.url !== "/search" && req.url !== "/check" && req.url !== "/agent" && req.url !== "/cards")) return send(res, 404, { ok: false, message: "Not found." });
+    if (req.method !== "POST" || (req.url !== "/search" && req.url !== "/check" && req.url !== "/agent" && req.url !== "/cards" && req.url !== "/facts")) return send(res, 404, { ok: false, message: "Not found." });
     let raw = "";
     // A card's CV text is up to 150,000 characters (the extraction's cap); a search is far shorter.
     const most = req.url === "/cards" ? 400_000 : MAX_CHARS * 8;
@@ -574,6 +579,24 @@ const server = http.createServer(async (req, res) => {
     const body = JSON.parse(raw || "{}");
     if (req.url === "/cards") {
       const status = await newCard(req.headers["x-chip-secret"], body);
+      return send(res, status.code, status.body);
+    }
+    if (req.url === "/facts") {
+      if (!search && engineNow !== "postgres") return send(res, 503, { ok: false, message: "The cards are still loading." });
+      const status = await answerFacts(body, async (ids) => {
+        if (engineNow === "postgres" || storeNow === "postgres") return cardsWithTextByIds(writerPool(), ids);
+        const out = new Map<string, { card: any; cvText?: string | null }>();
+        let texts = new Map<string, string>();
+        if (querier && ids.some((id) => { const c = cardById.get(id); return c && (!c.place || String(c.place).startsWith("c-")); })) {
+          const q = await querier.query(`select person_id, body from cv_text where person_id in (${ids.map((id) => `'${id.replace(/'/g, "''")}'`).join(",")})`, ids.length).catch(() => null);
+          if (q?.ok) texts = new Map(q.rows.map(([pid, b]) => [String(pid), String(b ?? "")]));
+        }
+        for (const id of ids) {
+          const c = cardById.get(id);
+          if (c) out.set(id, { card: c, cvText: texts.get(id) ?? null });
+        }
+        return out;
+      });
       return send(res, status.code, status.body);
     }
     const turns = (Array.isArray(body.turns) ? body.turns : []).map((t: unknown) => String(t ?? "").trim()).filter(Boolean).slice(-MAX_TURNS);

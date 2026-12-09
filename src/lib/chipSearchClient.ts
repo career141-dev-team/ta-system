@@ -41,22 +41,36 @@ export type ChipAgentAnswer = {
   trail?: string[];
 };
 
+import type { ChipFacts } from "../../services/chip-search/facts";
+export type { ChipFacts };
+
 const URL_DEFAULT = "http://chip-search:3311/search";
 const WAIT_MS = 60_000;
+const FACTS_WAIT_MS = 4_000;
 
 // The chat sends the same words again (re-opening a past chat, the full pass after the quick one).
 const held = new Map<string, { at: number; a: ChipAnswer }>();
 const HOLD_MS = 10 * 60_000;
 
-async function postJson<T>(path: "/search" | "/check" | "/agent", body: unknown): Promise<T | null> {
+async function postJson<T>(path: "/search" | "/check" | "/agent" | "/facts", body: unknown, waitMs = WAIT_MS): Promise<T | null> {
   try {
     const url = (process.env.C141_CHIP_SEARCH_URL || URL_DEFAULT).replace(/\/search$/, path);
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(WAIT_MS) });
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(waitMs) });
     if (!r.ok) return null;
     return (await r.json()) as T;
   } catch {
     return null;
   }
+}
+
+/**
+ * Non-identifying chip facts for up to 200 listed candidate ids (8 Dec 2026).
+ * Returns null if chip search is disabled or unreachable so list filters fall back cleanly.
+ */
+export async function chipFacts(ids: string[]): Promise<Record<string, ChipFacts> | null> {
+  if (process.env.C141_CHIP_SEARCH === "off" || !ids.length) return null;
+  const a = await postJson<{ ok?: boolean; facts?: Record<string, ChipFacts> }>("/facts", { ids }, FACTS_WAIT_MS);
+  return a?.ok && a.facts && typeof a.facts === "object" ? a.facts : null;
 }
 
 async function post(path: "/search" | "/check", body: unknown): Promise<ChipAnswer | null> {

@@ -35,6 +35,18 @@ export async function cardsByIds(pool: pg.Pool, ids: string[]): Promise<Map<stri
   return out;
 }
 
+export async function cardsWithTextByIds(pool: pg.Pool, ids: string[]): Promise<Map<string, { card: any; cvText: string | null }>> {
+  const clean = [...new Set(ids.map(String).filter(Boolean))];
+  const out = new Map<string, { card: any; cvText: string | null }>();
+  if (!clean.length) return out;
+  const rows = (await pool.query("select c.card, r.g, r.t from cards c left join cv_rows r on r.id = c.id where c.id = any($1::text[])", [clean])).rows;
+  for (const r of rows) {
+    withNameGender(r.card, r.g);
+    out.set(String(r.card.id), { card: r.card, cvText: typeof r.t === "string" ? r.t : null });
+  }
+  return out;
+}
+
 export async function distinctCompanies(pool: pg.Pool): Promise<string[]> {
   const r = await pool.query("select j ->> 'company' as company from cards, jsonb_array_elements(case when jsonb_typeof(card -> 'jobs') = 'array' then card -> 'jobs' else '[]'::jsonb end) j where coalesce(j ->> 'company', '') <> ''");
   return r.rows.map((x) => String(x.company));

@@ -417,11 +417,12 @@ With `ANTHROPIC_API_KEY` set (and `C141_LLM_PROVIDER` not `openrouter`) the Deep
 
 - 2026-12-02 AURA's Database chat (`apps/new-ui/src/app/database/DatabaseView.tsx`): an answer shows its closest four as square tiles (tick box, Shortlist on hover) and a "see all" tile; a tile opens the CV beside the chat. "See all" opens `openings/[id]/DatabaseCvsView` with a `search` prop: same rows, Filters panel, CV dialog and keys, no "Not for this job"; Shortlist asks which job (`candidateCall shortlistMatch`); ticks are shared with the tiles (Clear / Export / Add to opening / Download CVs); Back returns to the chat. `personOf` (`src/lib/uiDatabase.ts`) now sends `industries`, `school` (the record's most recent institution) and `nationality` when on file, so those filter lists work there; chats saved before this have no tags. Needs a release of the old app server (the search route) to show on live. Test: `tests/uidatabase.test.ts`.
 - 2026-12-03 `sanjeev200009/chip-prompt-cache`: prompt caching across the chip search service. Query agent and backup agent send `cacheLast(messages)` (agent.ts: a copy with one cache point on the last block, never the agent's own history), so each round reads the earlier rounds of the same search from the cache; the backup agent and `ask()` (reader, AI check, fast-path reader) now also cache their fixed system text. Prompts under the model's minimum are simply not cached. Test `tests/chipcache.test.ts`. Release: Chip Search only.
+- 2026-12-08 `hdbinath/chip-filters`: AURA candidate list filters read each listed person's chip card once per list load (`POST /facts` in `services/chip-search/facts.ts` + `server.ts`, capped at 200 ids, memory `cardById` or Postgres `cardsWithTextByIds` with `placeFromText` town recovery and zero PII/DOB; `POST /api/ui/chip-facts` in `src/app/api/ui/chip-facts/route.ts`, checking `opening.sourcing` / viewer `opening.read` when `openingId` is passed and `database.read` when omitted for Search "See all", 4 s timeout via `chipSearchClient.ts` `chipFacts`, falling back to `{ok:true,facts:{}}`). `useChipFacts` (`DatabaseCvsView.tsx`) batches unseen candidate ids across Opening Database CVs, Database Search "See all", LinkedIn Job and Scoops; pure filter rules live in `apps/new-ui/src/app/openings/[id]/filters.ts` (`CHIP_LEVELS` 9-step ladder + "Level not known", multi-select `AGE_BANDS` + "Age not known", unified multi-select Qualifications with `(qualified)`/`(part qualified)`, Company type, Worked in, Languages, top Skills chips + typing, stripped district names in `places`, and record fallback when a card is absent). Tests: `tests/chipfacts.test.ts`, `tests/uidatabase.test.ts`.
 
 <!-- skill-meta
-verified-commit: ef11f25d
-verified-hash: 7effe5252cf1da4ce4061e1db6a80e48463a26c4
-verified-date: 2026-12-02
+verified-commit: e293e3e4
+verified-hash: 2535a2556017d52db18d74123ddc2d77b758d5b6
+verified-date: 2026-12-09
 sources:
   convex/matching/startMatch.ts
   convex/lib/search/chipMatch.ts
@@ -480,4 +481,10 @@ sources:
   convex/integrations/contactsHttp.ts
   docs/CONTACT-DISCOVERY-API.md
   tests/contactRule.test.ts
+  services/chip-search/facts.ts
+  services/chip-search/server.ts
+  src/lib/chipSearchClient.ts
+  src/app/api/ui/chip-facts/route.ts
+  tests/chipfacts.test.ts
+  tests/uidatabase.test.ts
 -->
