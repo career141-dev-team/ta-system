@@ -360,6 +360,7 @@ export default defineSchema({
     userId: v.id("users"),
     cvsPerDay: v.number(),
     linksPerDay: v.number(),
+    callsPerDay: v.optional(v.number()),
     setBy: v.id("users"),
     updatedAt: v.number(),
   })
@@ -704,10 +705,14 @@ export default defineSchema({
     websiteListedAt: v.optional(v.number()),
     websiteListedBy: v.optional(v.id("users")),
     briefId: v.optional(v.id("briefs")),
-    /** P1–P5, driving the "day N of target" counters. */
+    /** P1–P6, driving the "day N of target" counters. */
     priorityTier: v.optional(v.string()),
     /** The Master Sheet column, kept in step with `status`. */
     positionStatus: v.optional(v.string()),
+    /** Capacity Planner operational status (10 values), flags, and confident mark. */
+    plannerStatus: v.optional(v.string()),
+    plannerFlags: v.optional(v.array(v.string())),
+    confident: v.optional(v.union(v.literal("yes"), v.literal("no"), v.literal("not_set"))),
     /** Whose passport, not where the job is. */
     targetNationalities: v.optional(v.array(v.string())),
     targetGender: v.optional(v.union(v.string(), v.null())),
@@ -1517,6 +1522,7 @@ export default defineSchema({
     droppedOutReason: v.optional(v.string()),
     // TA System — a recruiter's rating and running notes on this application.
     rating: v.optional(v.union(v.number(), v.null())),
+    taQualityRating: v.optional(v.union(v.literal("good"), v.literal("optional"), v.null())),
     taNotes: v.optional(v.array(v.string())),
     // Where the TA dragged and resized the CAREER141 box on the Prepared CV, in
     // PDF points from page 1's top-left. Old rows have no width and use the
@@ -2408,7 +2414,9 @@ export default defineSchema({
       // Something the Ops System wants a TA to know (5 Nov): a client's
       // decision, a cancelled interview, an advert closed. News passed by
       // hand is the oldest complaint on the board.
-      v.literal("from_ops")
+      v.literal("from_ops"),
+      // Capacity Planner Hub notifications (weekly plan, changes, handover, shortlist feedback).
+      v.literal("from_planner")
     ),
     title: v.string(),
     body: v.string(),
@@ -3402,6 +3410,7 @@ export default defineSchema({
     submissionType: v.optional(v.union(v.literal("midday"), v.literal("eod"))),
     openingId: v.id("jobs"),
     kind: v.union(v.literal("director"), v.literal("client")),
+    source: v.optional(v.union(v.literal("ta"), v.literal("planner"))),
     token: v.string(),
     /** The provider's id for the mail that went out. A reply's In-Reply-To
      *  names it exactly — the only signal that survives a rewritten subject. */
@@ -3976,6 +3985,57 @@ export default defineSchema({
     cancelRequested: v.optional(v.boolean()),
     createdAt: v.number(),
   }).index("by_user", ["userId"]).index("by_state", ["state"]),
+
+  // Capacity Planner Hub integration tables (strictly additive).
+  plannerWeekSlots: defineTable({
+    week: v.number(),
+    date: v.string(),
+    userId: v.id("users"),
+    openingId: v.id("jobs"),
+    plannerWorkType: v.string(),
+    taWorkType: v.union(v.literal("100%"), v.literal("Add-on"), v.literal("Follow-up")),
+    strategyIds: v.array(v.string()),
+    targets: v.object({ links: v.number(), cvs: v.number(), calls: v.number() }),
+    focusNote: v.optional(v.string()),
+    sentBy: v.string(),
+    sentAt: v.number(),
+  })
+    .index("by_week", ["week"])
+    .index("by_user_date", ["userId", "date"])
+    .index("by_opening", ["openingId"]),
+
+  plannerLeave: defineTable({
+    leaveId: v.string(),
+    userId: v.id("users"),
+    date: v.string(),
+    kind: v.union(v.literal("full"), v.literal("short")),
+    reason: v.string(),
+    coverUserId: v.optional(v.union(v.id("users"), v.null())),
+    updatedAt: v.number(),
+  })
+    .index("by_leaveId", ["leaveId"])
+    .index("by_user_date", ["userId", "date"]),
+
+  plannerMessages: defineTable({
+    direction: v.union(v.literal("from_planner"), v.literal("from_ta")),
+    userId: v.id("users"),
+    openingId: v.optional(v.id("jobs")),
+    applicationId: v.optional(v.id("applications")),
+    linkId: v.optional(v.id("linkVault")),
+    fromName: v.string(),
+    text: v.string(),
+    inReplyTo: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_createdAt", ["createdAt"]),
+
+  plannerApiWrites: defineTable({
+    idempotencyKey: v.string(),
+    path: v.string(),
+    answer: v.string(),
+    createdAt: v.number(),
+  }).index("by_key", ["idempotencyKey"]),
 
 }, { schemaValidation: false });
 

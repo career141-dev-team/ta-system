@@ -32,6 +32,7 @@ import {
   opsWriteReferenceRequest,
   opsWriteUnderOpening,
 } from "./integrations/opsWriteHttp";
+import { plannerWriteRouter } from "./integrations/plannerWriteHttp";
 import { contactsDiscover, contactsDiscoverUnder } from "./integrations/contactsHttp";
 import { websiteJobs } from "./integrations/websiteHttp";
 import { addHttp as aiSpendHttp } from "./aiSpend";
@@ -92,6 +93,7 @@ http.route({ path: "/integrations/v1/reference-requests", method: "POST", handle
 http.route({ path: "/integrations/v1/interviews", method: "POST", handler: opsWriteCreateInterview });
 http.route({ pathPrefix: "/integrations/v1/interviews/", method: "POST", handler: opsWriteInterview });
 http.route({ pathPrefix: "/integrations/v1/placements/", method: "POST", handler: opsWritePlacement });
+http.route({ pathPrefix: "/integrations/v1/planner/", method: "POST", handler: plannerWriteRouter });
 
 // Contact discovery for the Brevo clone (9 Nov), behind its own key
 // (CONTACTS_API_TOKEN). It reads candidates and sends nothing.
