@@ -10,6 +10,7 @@ import {
   partnerReadTable,
   partnerReadTableIndex,
 } from "./integrations/partnerReadHttp";
+import { plannerReadRouter } from "./integrations/plannerReadHttp";
 import {
   opsReadClients,
   opsReadOpening,
@@ -61,6 +62,7 @@ http.route({ pathPrefix: "/integrations/v1/tables/", method: "GET", handler: par
 http.route({ path: "/integrations/v1/cv/uploads", method: "POST", handler: partnerCreateCvUpload });
 http.route({ path: "/integrations/v1/cv/uploads/complete", method: "POST", handler: partnerCompleteCvUpload });
 http.route({ pathPrefix: "/integrations/v1/cv/", method: "GET", handler: partnerReadCv });
+http.route({ pathPrefix: "/integrations/v1/planner/", method: "GET", handler: plannerReadRouter });
 
 // The Ops System's own reads, behind their own key (OPS_API_TOKEN), so the
 // capacity planner's key can never read an opening's pipeline and either key
