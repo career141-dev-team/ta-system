@@ -250,6 +250,10 @@ export type SearchResults = {
   /** The words typed in the AURA bar go to the search chat as a follow-up (9 Dec 2026: the bar only
    *  matched the words letter for letter in the rows on screen, so "only Colombo" kept nobody). */
   onAsk?: (text: string) => void;
+  /** What this list was narrowed by, oldest first; × on one takes it and the later ones off (9 Dec 2026). */
+  narrowedBy?: string[];
+  narrowing?: boolean;
+  onUnnarrow?: (from: number) => void;
   onDownload: (people: Person[]) => void;
   /** A download waiting for the person's own click (the browser blocks a late save). */
   ready: { label: string; save: () => void } | null;
@@ -495,7 +499,11 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
     gsap.fromTo(el, { opacity: 0, y: 24, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: DUR.base, ease: EASE.out, clearProps: "opacity,transform" });
   }, [panel]);
 
-  const chips = [...(asked ? [{ label: `AURA: ${asked}`, clear: () => setAsked("") }] : []), ...chipsOf(f, setF)];
+  const chips = [
+    ...(search?.narrowedBy ?? []).map((w, i) => ({ label: `AURA: ${w}`, clear: () => search?.onUnnarrow?.(i) })),
+    ...(asked ? [{ label: `AURA: ${asked}`, clear: () => setAsked("") }] : []),
+    ...chipsOf(f, setF),
+  ];
 
   const idx = picked ? shown.indexOf(picked) : -1;
   const step = (d: number) => {
@@ -508,7 +516,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
   // Still reading this opening: a skeleton of the view, never an empty list that looks final (19 Nov).
   if (job && real === undefined) return <ViewSkeleton />;
   return (
-    <div ref={root} data-no-rail={search ? "" : undefined} className="flex min-h-0 flex-1 max-md:flex-col">
+    <div ref={root} data-no-rail={search ? "" : undefined} className="flex min-h-0 flex-1 overflow-hidden max-md:flex-col">
       {/* Two pages in one white board: this one is the list; with Filters open the filters are the second page beside it. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-[max(1.5rem,14px)] pb-[max(1.25rem,12px)] pt-[max(1.4rem,14px)] max-md:pt-11 md:max-[1400px]:pt-[max(3.4rem,34px)]">
       <div className="flex flex-wrap items-center gap-x-[max(1.25rem,12px)] gap-y-2">
@@ -612,9 +620,13 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
         <ul aria-label="Matches" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
           {shown.length === 0 && (
             <li className="flex flex-col items-start gap-2 rounded-md bg-surface-2 p-4 text-small text-ink-2">
-              {rows.length
+              {search?.narrowing
+                ? "AURA is narrowing this list…"
+                : rows.length
                 ? "Nobody here with these filters."
-                : search
+                : search?.narrowedBy?.length
+                  ? "Nobody in this list matches that. Take the AURA filter off to see them again."
+                  : search
                   ? "Nobody left in this search."
                   : real?.ok && real.status === "running"
                     ? "Matching is running - the list fills in about a minute."
@@ -843,7 +855,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
           <input
             value={ask}
             onChange={(e) => setAsk(e.target.value)}
-            placeholder="Type or speak — ask AURA to narrow the list"
+            placeholder={search?.narrowing ? "AURA is narrowing this list…" : "Type or speak — ask AURA to narrow the list"}
             aria-label="Ask AURA to narrow the list"
             className="min-w-0 flex-1 bg-transparent text-body text-ink outline-none placeholder:text-ink-3"
           />
@@ -859,7 +871,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
               <path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" />
             </svg>
           </button>
-          <button disabled={!ask.trim()} aria-label="Send" className="flex size-11 shrink-0 items-center justify-center rounded-full bg-ink text-white hover:bg-ink/85 disabled:opacity-40">
+          <button disabled={!ask.trim() || !!search?.narrowing} aria-label="Send" className="flex size-11 shrink-0 items-center justify-center rounded-full bg-ink text-white hover:bg-ink/85 disabled:opacity-40">
             <svg viewBox="0 0 18 18" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M9 15V3M3.8 8.2 9 3l5.2 5.2" />
             </svg>

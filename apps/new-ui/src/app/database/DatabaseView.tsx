@@ -80,7 +80,7 @@ type Project = { id: string; name: string; guide: string };
 // (ta-system #42, /api/ui/database): the engine and the desk rules.
 const DB_URL = `${OLD_SERVER}/api/ui/database`;
 const NO_LINE = "Could not reach the TA System. Check your connection and try again.";
-async function searchLive(body: { q: string; mode: "natural" | "boolean"; full?: boolean; currentIds?: string[]; guide?: string; chatId?: string } | { page: MoreRow[] }, signal?: AbortSignal): Promise<LiveAnswer | { ok: false; message: string }> {
+async function searchLive(body: { q: string; mode: "natural" | "boolean"; full?: boolean; currentIds?: string[]; guide?: string; chatId?: string; within?: string[] } | { page: MoreRow[] }, signal?: AbortSignal): Promise<LiveAnswer | { ok: false; message: string }> {
   const res = await fetch(DB_URL, { method: "POST", headers: { "Content-Type": "application/json", ...(await cvHeaders(DB_URL)) }, body: JSON.stringify(body), signal }).catch(() => null);
   const got = (await res?.json().catch(() => null)) as (LiveAnswer | { ok: false; message: string }) | null;
   return got ?? { ok: false, message: NO_LINE };
@@ -414,7 +414,10 @@ export default function DatabaseView() {
   const [text, setText] = useState("");
   // "See all" opens one answer's people as a page; its ticks are the same ones as on the tiles.
   const [seeAll, setSeeAll] = useState("");
-  const [openNext, setOpenNext] = useState(false);
+  // "Ask AURA to narrow this list" (owner 9 Dec 2026): each narrowing is a step on that answer's list,
+  // kept here and never sent to the chat; × takes the last step off.
+  const [narrows, setNarrows] = useState<Record<string, { words: string; people: Person[]; more?: MoreRow[]; total: number }[]>>({});
+  const [narrowing, setNarrowing] = useState(false);
   const [peopleTicks, setPeopleTicks] = useState<Record<string, string[]>>({});
   const tickPeople = (turn: string) => (ids: string[]) => setPeopleTicks((all) => ({ ...all, [turn]: ids }));
   const [picked, setPicked] = useState<Person | null>(null);
@@ -591,12 +594,13 @@ ${t}` : t;
   // loaded from the bottom of the See all list. Best first, as the search ranked them; no duplicates.
   const loadMore = async (chatId: string, turnId: string) => {
     const turn = threads.find((x) => x.id === chatId)?.turns.find((x) => x.id === turnId);
-    const more = turn && turn.from === "aura" ? turn.more ?? [] : [];
+    const step = narrows[turnId]?.at(-1);
+    const more = step ? step.more ?? [] : turn && turn.from === "aura" ? turn.more ?? [] : [];
     if (!more.length || loadingMore) return;
     const { alive, signal } = begin();
     setLoadingMore(true);
     const key = (p: Person) => `${p.name.trim().toLowerCase()}|${p.company.trim().toLowerCase()}`;
-    const initialHad = turn && turn.from === "aura" ? turn.people ?? [] : [];
+    const initialHad = step ? step.people : turn && turn.from === "aura" ? turn.people ?? [] : [];
     const seen = new Set([...initialHad.map((p) => p.id), ...initialHad.map(key)]);
     const collected: Person[] = [];
     let offset = 0;
@@ -621,6 +625,17 @@ ${t}` : t;
       setLoadingMore(false);
     }
     if (!alive()) return;
+    if (step) {
+      // A narrowed list pages inside its own step; the chat is not touched.
+      setNarrows((n) => {
+        const steps = n[turnId] ?? [];
+        const last = steps.at(-1);
+        if (!last) return n;
+        const rest = (last.more ?? []).slice(offset);
+        return { ...n, [turnId]: [...steps.slice(0, -1), { ...last, people: [...last.people, ...collected], more: rest.length ? rest : undefined }] };
+      });
+      return;
+    }
     setThreads((all) =>
       all.map((x) => {
         if (x.id !== chatId) return x;
@@ -636,6 +651,33 @@ ${t}` : t;
         return { ...x, turns };
       }),
     );
+  };
+
+  // Narrow the list on See all (owner 9 Dec 2026): AURA reads the chat's search plus the new words, and only
+  // people already in this list come back. The page stays open; nothing goes into the chat.
+  const narrow = async (turnId: string, words: string) => {
+    const turn = thread?.turns.find((x) => x.id === turnId);
+    if (!turn || turn.from !== "aura" || narrowing) return;
+    const steps = narrows[turnId] ?? [];
+    const top = steps.at(-1) ?? { people: turn.people ?? [], more: turn.more };
+    const within = [...top.people.map((p) => p.id), ...(top.more ?? []).map((r) => r[0])];
+    const base = turn.ran ?? turn.boolean ?? thread?.q ?? "";
+    const q = [base, ...steps.map((x) => x.words), words].filter(Boolean).join("\n");
+    const guide = projects.find((p) => p.id === thread?.projectId)?.guide ?? "";
+    const { alive, signal } = begin();
+    setNarrowing(true);
+    petSay("working", "Narrowing this list…");
+    try {
+      const a = await searchLive({ q, mode: "natural", within, ...(guide ? { guide } : {}) }, signal);
+      if (!alive()) return;
+      if (!a.ok) return petSay("failed", a.message);
+      const people = cardsOf(a);
+      const total = people.length + (a.more?.length ?? 0);
+      setNarrows((n) => ({ ...n, [turnId]: [...(n[turnId] ?? []), { words, people, ...(a.more?.length ? { more: a.more } : {}), total }] }));
+      petSay(total ? "done" : "waiting", total ? `${total.toLocaleString()} of them match "${words}".` : `Nobody in this list matches "${words}".`);
+    } finally {
+      setNarrowing(false);
+    }
   };
 
   // One message on the real database. Searches go to old AURA's own search; adding to
@@ -927,13 +969,10 @@ ${t}` : t;
 
   const all = thread?.turns.find((t) => t.id === seeAll);
   // Once the follow-up's answer is in, its list opens (set while rendering, React's own way).
-  const lastTurn = thread?.turns[thread.turns.length - 1];
-  if (openNext && !thinking && lastTurn?.from === "aura") {
-    setOpenNext(false);
-    if (lastTurn.people?.length) setSeeAll(lastTurn.id);
-  }
   const allTurn = all?.from === "aura" ? all : undefined;
-  const allPeople = allTurn?.people;
+  const steps = (allTurn && narrows[allTurn.id]) || [];
+  const step = steps.at(-1);
+  const allPeople = step ? step.people : allTurn?.people;
   // The page and the talk change places by the one switch.
   const talk = useRef<HTMLDivElement>(null);
   useSwap(talk, !!allPeople);
@@ -945,21 +984,19 @@ ${t}` : t;
         key={seeAll}
         search={{
           people: allPeople,
-          total: turnTotal(allTurn),
-          more: allTurn.more?.length ?? 0,
+          total: step ? step.total : turnTotal(allTurn),
+          more: (step ? step.more : allTurn.more)?.length ?? 0,
           loadingMore,
-          onMore: thread && allTurn.more?.length ? () => void loadMore(thread.id, seeAll) : undefined,
+          onMore: thread && (step ? step.more : allTurn.more)?.length ? () => void loadMore(thread.id, seeAll) : undefined,
+          narrowedBy: steps.map((x) => x.words),
+          narrowing,
+          onUnnarrow: (from) => setNarrows((n) => ({ ...n, [seeAll]: (n[seeAll] ?? []).slice(0, from) })),
           jobs: live ? positions.map((j) => ({ id: j.id, label: `${j.title} · ${j.client}` })) : JOBS.map((j) => ({ id: j, label: j })),
           ticked: peopleTicks[seeAll] ?? [],
           setTicked: tickPeople(seeAll),
           onBack: () => setSeeAll(""),
-          // A follow-up from the list's own AURA bar: back to the talk, ask it there,
-          // and open the new list as soon as the answer comes with people.
-          onAsk: (t) => {
-            setOpenNext(true);
-            setSeeAll("");
-            send(t);
-          },
+          // The list's own AURA bar narrows this list on the real database; the sample keeps its word match.
+          onAsk: live ? (t) => void narrow(seeAll, t) : undefined,
           onDownload: (ps) => void downloadCvs(filesOf(ps)),
           ready: ready && {
             label: ready.label,

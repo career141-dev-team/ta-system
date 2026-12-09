@@ -91,11 +91,20 @@ ok("the reply never lists the people the list shows", () => {
   assert.ok(route.includes("Math.max(askedLimit, 20)") && route.includes("Math.max(askedLimit ?? 0, 20) - rows.length"), "at least 20 shown");
 });
 
+ok("narrowing See all stays inside the list and on the page (9 Dec 2026)", () => {
+  const read = readSearchBody({ q: "accountants\nonly Colombo", within: ["a", " b ", 3, ""] });
+  assert.ok(read.ok && JSON.stringify(read.body.within) === JSON.stringify(["a", "b"]));
+  assert.ok(route.includes("keep.has(c.id)") && route.includes("keep.has(h.id)"), "only people already in the list come back");
+  const dbView = fs.readFileSync("apps/new-ui/src/app/database/DatabaseView.tsx", "utf8");
+  assert.ok(!dbView.includes("setOpenNext"), "the page no longer goes back to the chat");
+  assert.ok(dbView.includes("onAsk: live ? (t) => void narrow(seeAll, t)"));
+});
+
 ok("CV buttons follow what really opens, and stay as they were when that cannot be asked", () => {
   const rows = [{ id: "a", hasCv: false }, { id: "b", hasCv: true }];
   assert.deepEqual(markCvs(rows, new Set(["a"])), [{ id: "a", hasCv: true }, { id: "b", hasCv: false }]);
   assert.equal(markCvs(rows, null), rows);
-  assert.equal(route.split("await withCvs(rows)").length - 1, 4, "every answer with people checks their CVs");
+  assert.equal(route.split("await withCvs(rows)").length - 1, 5, "every answer with people checks their CVs");
 });
 
 ok("the route: sign-in and database.read first, the old engine and desk rules", () => {
@@ -163,7 +172,7 @@ ok("see all shows full result count; See more with remaining balance lives at th
   const cvsView = fs.readFileSync("apps/new-ui/src/app/openings/[id]/DatabaseCvsView.tsx", "utf8");
   assert.ok(!dbView.includes("not shown yet"), "chat preview no longer shows Show more under the 4 tiles");
   assert.ok(dbView.includes("{total.toLocaleString()}"), "see all tile displays the full search count");
-  assert.ok(dbView.includes("total: turnTotal(allTurn)") && dbView.includes("more: allTurn.more?.length ?? 0"), "See all receives total and remaining count");
+  assert.ok(dbView.includes("total: step ? step.total : turnTotal(allTurn)") && dbView.includes("more: (step ? step.more : allTurn.more)?.length ?? 0"), "See all receives total and remaining count");
   assert.ok(cvsView.includes("remaining`") && cvsView.includes("onClick={search.onMore}"), "See all list renders See more with remaining count after the last result");
 });
 
