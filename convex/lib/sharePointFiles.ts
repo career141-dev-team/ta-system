@@ -19,11 +19,19 @@ export function kindOf(name: string): FileKind {
 }
 
 /** "sharepoint/CVUploads/ORIGINAL/2025/FGL/COO/x.pdf" -> year 2025, client FGL, position COO.
- *  OLD DATA reads the same way: its next two folders stand for client and position. */
+ *  OLD DATA (9 Dec 2026, the positions dry run): its folders are holders first - a year
+ *  ("2025", "2024_backup"), a person's "SHAMRA ALL CV's", any "backup" - and then the job,
+ *  one folder "CLIENT - POSITION" or two folders CLIENT/POSITION. The holders are skipped. */
 export function placeOf(key: string) {
   const parts = key.slice(ROOT.length).split("/");
   const name = parts.pop() ?? "";
-  return { year: parts[0] ?? "", client: parts[1], position: parts[2], name };
+  const year = parts[0] ?? "";
+  if (year !== "OLD DATA") return { year, client: parts[1], position: parts[2], name };
+  const rest = parts.slice(1);
+  while (rest.length && /^\d{4}([ _-]?backup)?$|all\s*cv|backup/i.test(rest[0])) rest.shift();
+  const dash = rest[0]?.match(/^(.+?)\s+-\s+(.+)$/);
+  if (dash) return { year, client: dash[1].trim(), position: dash[2].trim(), name };
+  return { year, client: rest[0], position: rest[1], name };
 }
 
 export type Fingerprint = { sha256: string; kind: FileKind; held: boolean };

@@ -8,6 +8,13 @@ assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/2025/SAMPLE CO/ROLE A/Sa
 assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/2023/SAMPLE CO/list.xlsx"),
   { year: "2023", client: "SAMPLE CO", position: undefined, name: "list.xlsx" });
 assert.equal(placeOf("sharepoint/CVUploads/ORIGINAL/OLD DATA/backup/ROLE/x.doc").year, "OLD DATA");
+// OLD DATA: holder folders skipped, "CLIENT - POSITION" split (9 Dec). Made-up names.
+assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/OLD DATA/2025/SAMPLE ALL CV's/SAMPLE CO - HR MANAGER/L1.xlsx"),
+  { year: "OLD DATA", client: "SAMPLE CO", position: "HR MANAGER", name: "L1.xlsx" });
+assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/OLD DATA/2024_backup/SAMPLE CO/ROLE A/x.pdf"),
+  { year: "OLD DATA", client: "SAMPLE CO", position: "ROLE A", name: "x.pdf" });
+assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/OLD DATA/SAMPLE CVS/x.pdf"),
+  { year: "OLD DATA", client: "SAMPLE CVS", position: undefined, name: "x.pdf" });
 
 assert.equal(kindOf("a.PDF"), "cv");
 assert.equal(kindOf("a.docx"), "cv");

@@ -9,13 +9,31 @@ import { v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
 import { internalAction, internalMutation, internalQuery } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
-import { groupPositions, type PastPosition, type PlacedFile } from "../lib/sharePointFiles";
+import { groupPositions, placeOf, type PastPosition, type PlacedFile } from "../lib/sharePointFiles";
 
 type Page = { rows: (PlacedFile & { name: string })[]; isDone: boolean; continueCursor: string };
 const pageRef = makeFunctionReference<"query", { paginationOpts: { numItems: number; cursor: string | null }; held?: boolean }, Page>("pastWork/fingerprintsDb:page");
 const sheetsRef = makeFunctionReference<"query", Record<string, never>, { id: string; path: string; peopleCount: number }[]>("pastWork/positions:sheets");
 const clearRef = makeFunctionReference<"mutation", Record<string, never>, number>("pastWork/positions:clear");
 const saveRef = makeFunctionReference<"mutation", { rows: PastPosition[] }, number>("pastWork/positions:save");
+type Fix = { key: string; client?: string; position?: string };
+const fixRef = makeFunctionReference<"mutation", { rows: Fix[] }, number>("pastWork/positions:fixPlaces");
+
+/** Rewrites a file's client/position to what its key reads as now (placeOf), so the
+ *  by_place index the position page reads agrees with the grouping (9 Dec, OLD DATA). */
+export const fixPlaces = internalMutation({
+  args: { rows: v.array(v.object({ key: v.string(), client: v.optional(v.string()), position: v.optional(v.string()) })) },
+  handler: async (ctx, { rows }) => {
+    let fixed = 0;
+    for (const r of rows) {
+      const f = await ctx.db.query("pastFiles").withIndex("by_key", (q) => q.eq("key", r.key)).first();
+      if (!f) continue;
+      await ctx.db.patch(f._id, { client: r.client, position: r.position });
+      fixed++;
+    }
+    return fixed;
+  },
+});
 
 export const sheets = internalQuery({
   args: {},
@@ -57,10 +75,15 @@ export const build = internalAction({
   handler: async (ctx, args) => {
     const dryRun = args.dryRun !== false;
     const files: PlacedFile[] = [];
+    const fixes: Fix[] = [];
     let cursor: string | null = null;
     for (;;) {
       const page: Page = await ctx.runQuery(pageRef, { paginationOpts: { numItems: 2000, cursor } });
-      for (const r of page.rows) files.push({ key: r.key, kind: r.kind, year: r.year, client: r.client, position: r.position });
+      for (const r of page.rows) {
+        const p = placeOf(r.key);
+        if (p.client !== r.client || p.position !== r.position) fixes.push({ key: r.key, client: p.client, position: p.position });
+        files.push({ key: r.key, kind: r.kind, year: p.year, client: p.client, position: p.position });
+      }
       if (page.isDone) break;
       cursor = page.continueCursor;
     }
@@ -73,11 +96,14 @@ export const build = internalAction({
       files: files.length,
       positions: positions.length,
       withLSheets: positions.filter((p) => p.assignmentIds.length).length,
+      lSheetsBesideCvs: positions.filter((p) => p.assignmentIds.length && p.cvs).length,
+      filesReplaced: fixes.length,
       readSheets: read.length,
       linkedSheets: positions.reduce((n, p) => n + p.assignmentIds.length, 0),
       byYear,
     };
     if (!dryRun) {
+      for (let i = 0; i < fixes.length; i += 500) await ctx.runMutation(fixRef, { rows: fixes.slice(i, i + 500) });
       while ((await ctx.runMutation(clearRef, {})) > 0);
       for (let i = 0; i < positions.length; i += 200) await ctx.runMutation(saveRef, { rows: positions.slice(i, i + 200) });
     }
