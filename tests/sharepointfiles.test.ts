@@ -49,3 +49,27 @@ assert.deepEqual(b.csv.trim().split("\n"), [
 ]);
 
 console.log("sharepointfiles ok");
+
+// Master Sheet positions (9 Dec): files and read L sheets grouped by year / client / position.
+import { groupPositions, sheetPlace, yearRank } from "../convex/lib/sharePointFiles";
+const R = "sharepoint/CVUploads/ORIGINAL";
+const pos = groupPositions(
+  [
+    { key: `${R}/2025/SAMPLE CO/ROLE A/a.pdf`, kind: "cv", year: "2025", client: "SAMPLE CO", position: "ROLE A" },
+    { key: `${R}/2025/SAMPLE CO/ROLE A/b.docx`, kind: "cv", year: "2025", client: "SAMPLE CO", position: "ROLE A" },
+    { key: `${R}/2025/SAMPLE CO/ROLE A/L1.xlsx`, kind: "sheet", year: "2025", client: "SAMPLE CO", position: "ROLE A" },
+    { key: `${R}/2025/SAMPLE CO/loose.pdf`, kind: "cv", year: "2025", client: "SAMPLE CO" },
+    { key: `${R}/2025/top.pdf`, kind: "cv", year: "2025" },
+  ],
+  [
+    { id: "s1", path: "/CVUploads/ORIGINAL/2025/SAMPLE CO/ROLE A", peopleCount: 40 },
+    { id: "s2", path: "/Elsewhere/2025/X/Y", peopleCount: 9 },
+  ],
+);
+assert.equal(pos.length, 2, "ROLE A and the loose client folder; the top-of-year file has no place");
+const a = pos.find((p) => p.position === "ROLE A")!;
+assert.deepEqual([a.cvs, a.sheets, a.people, a.assignmentIds], [2, 1, 40, ["s1"]]);
+assert.equal(pos.find((p) => p.position === "")!.cvs, 1);
+assert.equal(sheetPlace("/Elsewhere/2025/X/Y"), null);
+assert.deepEqual(["OLD DATA", "2023", "2026"].sort((x, y) => yearRank(x) - yearRank(y)), ["2026", "2023", "OLD DATA"]);
+console.log("positions ok");

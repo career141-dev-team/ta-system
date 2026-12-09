@@ -124,3 +124,23 @@ export function overviewOf(lists: ListFacts[]) {
     topPositions: biggest(positions),
   };
 }
+
+type SheetPerson = { name?: string; url?: string; phone?: string; title?: string; company?: string; comment?: string; extra?: { tab: string; k: string; v: string }[] };
+
+/**
+ * One tab of an old sheet as a plain table (9 Dec 2026, Master sheet file view): the
+ * columns the reader kept by name, then that tab's other columns in the order first seen,
+ * then the comment. A column empty on every row is left out. The link and phone are shown
+ * as kept (the desk sees them since 3 Dec); other cells go through hide().
+ */
+export function sheetRows(people: SheetPerson[], tab?: string): { columns: string[]; rows: string[][] } {
+  const extraKeys: string[] = [];
+  for (const p of people) for (const c of p.extra ?? []) if ((!tab || c.tab === tab) && c.k && !extraKeys.includes(c.k)) extraKeys.push(c.k);
+  const columns = ["Name", "LinkedIn", "Phone", "Title", "Company", ...extraKeys, "Comment"];
+  const rows = people.map((p) => {
+    const extra = new Map((p.extra ?? []).filter((c) => !tab || c.tab === tab).map((c) => [c.k, c.v]));
+    return [hide(p.name), p.url, p.phone, hide(p.title), hide(p.company), ...extraKeys.map((k) => hide(extra.get(k))), hide(p.comment)].map((x) => x ?? "");
+  });
+  const keep = columns.map((_, i) => rows.some((r) => r[i]));
+  return { columns: columns.filter((_, i) => keep[i]), rows: rows.map((r) => r.filter((_, i) => keep[i])) };
+}

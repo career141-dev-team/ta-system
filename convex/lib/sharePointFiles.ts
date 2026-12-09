@@ -85,3 +85,53 @@ export function batch002(rows: ListedFile[], ledger: Map<string, string>) {
   }
   return { csv: lines.join("\n") + "\n", listed: lines.length - 1, newUnique: best.size, skipped };
 }
+
+/**
+ * The Master Sheet's positions (9 Dec 2026, owner: the library laid out like Openings):
+ * one per year / client / position folder, with its counts and the L sheets already read
+ * from it. A file straight in a client folder sits under position "" ("Files in <client>").
+ */
+export type PlacedFile = { key: string; kind: FileKind; year: string; client?: string; position?: string };
+export type ReadSheet = { id: string; path: string; peopleCount: number };
+export type PastPosition = {
+  year: string; client: string; position: string;
+  cvs: number; sheets: number; other: number; people: number; assignmentIds: string[];
+};
+
+export const placeKey = (year: string, client = "", position = "") => `${year}\u0000${client}\u0000${position}`;
+
+/** A read L sheet's SharePoint folder ("/CVUploads/ORIGINAL/2025/X/Y") -> its place, or null outside the library. */
+export function sheetPlace(path: string) {
+  if (!`sharepoint${path}/`.startsWith(ROOT)) return null;
+  const p = placeOf(`sharepoint${path}/x`);
+  return p.year ? p : null;
+}
+
+export function groupPositions(files: PlacedFile[], read: ReadSheet[]): PastPosition[] {
+  const out = new Map<string, PastPosition>();
+  const at = (year: string, client?: string, position?: string) => {
+    const k = placeKey(year, client, position);
+    let p = out.get(k);
+    if (!p) out.set(k, (p = { year, client: client ?? "", position: position ?? "", cvs: 0, sheets: 0, other: 0, people: 0, assignmentIds: [] }));
+    return p;
+  };
+  for (const f of files) {
+    // A file at the top of a year (no client folder) has no place on the page.
+    if (!f.year || !f.client) continue;
+    const p = at(f.year, f.client, f.position);
+    if (f.kind === "cv") p.cvs++;
+    else if (f.kind === "sheet") p.sheets++;
+    else p.other++;
+  }
+  for (const s of read) {
+    const place = sheetPlace(s.path);
+    if (!place?.client) continue;
+    const p = at(place.year, place.client, place.position);
+    p.assignmentIds.push(s.id);
+    p.people += s.peopleCount;
+  }
+  return [...out.values()];
+}
+
+/** Year tabs newest first, OLD DATA last. */
+export const yearRank = (year: string) => (/^\d{4}$/.test(year) ? -Number(year) : 0);
