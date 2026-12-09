@@ -171,7 +171,7 @@ export function predicate(c: Cond): string {
       const lo = c.min != null ? `coalesce(p.years, -1) >= ${Number(c.min)}` : "true";
       return c.ceiling && c.max != null ? `(${lo} and coalesce(p.years, 999) <= ${Number(c.max)})` : `(${lo})`;
     }
-    case "place": return anyOf(c.values.map((v) => v.replace(/s+(province|district)$/i, "")), (v) => `(${["p.town", "p.district", "p.province", "p.country"].map((col) => `lower(coalesce(${col},'')) = '${esc(v)}'`).join(" or ")})`);
+    case "place": return anyOf(c.values.map((v) => v.replace(/\s+(province|district)$/i, "")), (v) => `(${["p.town", "p.district", "p.province", "p.country"].map((col) => `lower(coalesce(${col},'')) = '${esc(v)}'`).join(" or ")})`);
     case "gender": return `(p.gender = '${esc(c.values[0])}')`;
     case "qualification": return `exists(select 1 from qualifications q where q.person_id = p.id and ${anyOf(c.values, (v) => like("q.qual", v))})`;
     case "skill": return `(exists(select 1 from skills s where s.person_id = p.id and ${anyOf(c.values, (v) => like("s.skill", v))}) or ${anyOf(c.values, (v) => like("p.search_text", v))})`;
