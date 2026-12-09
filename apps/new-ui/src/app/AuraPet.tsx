@@ -27,8 +27,10 @@ import { Veil } from "./TopMenus";
 import { Toggle } from "./strategy/ui";
 import MicButton from "./MicButton";
 
-const W = 120; // shown frame size = 0.625 of 192x208 (owner 19 Nov: slightly bigger)
-const H = 130;
+// Shown frame size = 0.46 of 192x208 (owner 9 Dec 2026: 120x130 covered the chat boxes; "slightly
+// smaller, not too small").
+const W = 88;
+const H = 95;
 /** loops 0 = keeps going until something else happens; otherwise back to idle after. */
 const STATES = {
   idle: { row: 0, frames: 6, ms: 180, loops: 0 },
@@ -198,13 +200,15 @@ export default function AuraPet() {
               <Ask onClose={() => setAsking(false)} />
             ) : (
               said && (
-                <div role="status" className="absolute bottom-full right-0 mb-1 w-max max-w-[max(17rem,220px)] rounded-md bg-surface px-3.5 py-2.5 text-small text-ink shadow-float">
+                <div role="status" className="absolute bottom-full right-0 mb-2.5 w-max max-w-[max(14rem,200px)] rounded-lg rounded-br-xs border border-border bg-surface px-3 py-2 text-caption leading-snug text-ink shadow-float">
+                  {/* A speech bubble (owner 9 Dec 2026): the tail points down at the pet. */}
+                  <span aria-hidden="true" className="absolute -bottom-[5px] size-2.5 rotate-45 border-b border-r border-border bg-surface" style={{ right: W / 2 - 5 }} />
                   <p className="flex items-start gap-2">
-                    <span className={"mt-[0.45em] size-2 shrink-0 rounded-full " + DOT[said.mood]} aria-hidden="true" />
+                    <span className={"mt-[0.4em] size-1.5 shrink-0 rounded-full " + DOT[said.mood]} aria-hidden="true" />
                     <span className={said.actions?.length ? "line-clamp-5" : "line-clamp-3"}>{said.text}</span>
                   </p>
                   {!!said.actions?.length && (
-                    <span className="mt-2 flex flex-wrap gap-1.5 pl-4">
+                    <span className="mt-1.5 flex flex-wrap gap-1 pl-3.5">
                       {said.actions.map((a) => (
                         <button
                           key={a.label}
@@ -214,7 +218,7 @@ export default function AuraPet() {
                             setState("idle");
                             a.run?.();
                           }}
-                          className="rounded-full border border-border-strong px-2.5 py-0.5 text-caption font-medium text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
+                          className="rounded-full border border-border-strong px-2 py-px text-[max(0.7rem,11px)] font-medium text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
                         >
                           {a.label}
                         </button>
