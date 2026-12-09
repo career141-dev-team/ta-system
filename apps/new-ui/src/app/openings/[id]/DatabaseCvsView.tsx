@@ -23,7 +23,6 @@ import { sendToPipeline } from "./pipelineInbox";
 import { useJdApproved, getJd } from "./jdState";
 import {
   ANY,
-  DISTRICTS,
   FITS,
   GENDERS,
   LISTS,
@@ -31,22 +30,19 @@ import {
   PENDING,
   SHOW_PENDING,
   SORTS,
-  TOWNS,
   bySort,
   chipsOf,
   countOf,
-  countryChoices,
   distinct,
   districtOf,
   educationText,
   factIdOf,
   fitLabel,
-  isCountry,
   keep,
-  placeMatches,
   readFilters,
   useAllPlaces,
   valuesOf,
+  whereOfPerson,
   type ChipFacts,
   type FilterChip,
   type Filters,
@@ -1011,13 +1007,33 @@ export function FiltersPanel(props: {
     if (JSON.stringify(d) !== JSON.stringify(applied)) setD(applied);
   }
   const n = props.rows.filter(keep(d, home, props.facts)).length;
-  // From the listed people and their chip cards: countries and places for LocationSearch.
-  const chipPlaces = props.rows.flatMap((p) => props.facts?.get(factIdOf(p))?.places ?? []);
-  const countries = distinct([...props.rows.map((p) => p.country), ...chipPlaces.filter((pl) => isCountry(pl))]);
-  const cities = [
-    ...props.rows.map((p) => p.city),
-    ...chipPlaces.filter((pl) => !isCountry(pl) && !/\s+(District|Province|Emirate|Region)$/i.test(pl) && !/^(Western|Central|Southern|Northern|Eastern|North Western|North Central|Uva|Sabaragamuwa)$/i.test(pl)),
-  ];
+  // Structured Country -> District/City -> Town for every listed person (chip card first, record fallback).
+  const rowWheres = props.rows.map((p) => whereOfPerson(p, props.facts?.get(factIdOf(p))));
+  const countryTallies = tally(rowWheres, (w) => w.country);
+  const countryOptions = distinct([...countryTallies.map(([c]) => c), ...(d.countries ?? [])]).map((c) => {
+    const cnt = countryTallies.find(([x]) => x.toLowerCase() === c.toLowerCase())?.[1] ?? 0;
+    return { value: c, label: `${c} (${cnt})` };
+  });
+  const pickedCountries = new Set((d.countries ?? []).map((c) => c.toLowerCase()));
+  const scopedWheres = pickedCountries.size
+    ? rowWheres.filter((w) => !!w.country && pickedCountries.has(w.country.toLowerCase()))
+    : rowWheres;
+  const toggleCountry = (c: string) => {
+    const cur = d.countries ?? [];
+    const next = cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c];
+    if (!next.length) {
+      setD((x) => ({ ...x, countries: [] }));
+      return;
+    }
+    const nextSet = new Set(next.map((x) => x.toLowerCase()));
+    const allowed = new Set(
+      rowWheres
+        .filter((w) => !!w.country && nextSet.has(w.country.toLowerCase()))
+        .flatMap((w) => [w.district, w.town].filter(Boolean).map((s) => s!.toLowerCase())),
+    );
+    // Drop any picked District/City that does not belong to the newly chosen country set.
+    setD((x) => ({ ...x, countries: next, where: x.where.filter((w) => allowed.has(w.toLowerCase())) }));
+  };
   const clean = JSON.stringify(d) === JSON.stringify(base);
   const sorts = SORTS.filter((s) => s.value !== "new" || base.sort === "new");
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -1060,11 +1076,14 @@ export function FiltersPanel(props: {
     const values = [...rowValues, ...v];
     let body: ReactNode;
     if (k === "nationality") {
+      // Local, Expat, then the nationalities on this list, each with how many it would keep (9 Dec 2026).
+      const kept = (x: string) => props.rows.filter(keep({ ...ANY, lists: { ...ANY.lists, nationality: [x] } }, home, props.facts)).length;
       body = (
         <Pick
-          options={[{ value: "", label: "Any nationality" }, { value: "Local", label: "Local" }, { value: "Expat", label: "Expat" }]}
-          value={v[0] ?? ""}
-          onChange={(x) => listSet(k)(x ? [x] : [])}
+          options={distinct(["Local", "Expat", ...values]).map((x) => ({ value: x, label: `${x} (${kept(x)})` }))}
+          value=""
+          many={v}
+          onChange={(x) => listSet(k)(v.includes(x) ? v.filter((y) => y !== x) : [...v, x])}
         />
       );
     } else if (k === "titles") {
@@ -1218,10 +1237,20 @@ export function FiltersPanel(props: {
           <div className="flex min-w-0 flex-col">
             <FGroup>Person</FGroup>
             {row(
+              "country",
+              "Country",
+              (d.countries ?? []).join(" · "),
+              countryOptions.length ? (
+                <Pick options={countryOptions} value="" many={d.countries ?? []} onChange={toggleCountry} />
+              ) : (
+                <p className="pb-3 text-small text-ink-3">No countries on file for this list.</p>
+              ),
+            )}
+            {row(
               "city",
-              "Location",
+              "District / City",
               d.where.map((w) => { const x = districtOf(w); return x && x !== w ? `${w}, ${x}` : w; }).join(" · "),
-              <LocationSearch values={d.where} onChange={(v) => set("where", v)} cities={cities} countries={countries} places={props.places} />,
+              <LocationSearch values={d.where} onChange={(v) => set("where", v)} wheres={scopedWheres} selectedCountries={d.countries ?? []} />,
             )}
             {words("nationality")}
             {words("workedIn")}
@@ -1260,37 +1289,70 @@ export function FiltersPanel(props: {
   );
 }
 
-/** One box for place: type "pet", "col" or "India", press a suggestion. A district means everyone in it,
- *  an area only that area; a country matches everyone whose record says that country (or names it in their location). */
-function LocationSearch(props: { values: string[]; onChange: (v: string[]) => void; cities: string[]; countries: string[]; places: PlaceIndex | null }) {
+/** Dynamic District / City picker scoped strictly to the matched candidates (and selected countries).
+ *  Zero hardcoded cities: shows only districts, cities, and towns actually present in `props.wheres`. */
+type Where = NonNullable<ChipFacts["where"]>;
+/** How many of the listed people are at each value, most first. */
+const tally = (ws: Where[], pick: (w: Where) => string | null) => {
+  const m = new Map<string, number>();
+  for (const w of ws) { const v = pick(w); if (v) m.set(v, (m.get(v) ?? 0) + 1); }
+  return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+};
+
+function LocationSearch(props: { values: string[]; onChange: (v: string[]) => void; wheres: Where[]; selectedCountries: string[] }) {
   const [q, setQ] = useState("");
   const low = (x: string) => x.toLowerCase();
   const t = low(q.trim());
-  const districts = DISTRICTS.map((x) => ({ value: x, hint: "District" }));
-  // Countries on the result records, so a TA can pick one from this same box without typing.
-  const onFile = props.countries.map((x) => ({ value: x, hint: "Country" }));
-  const abroad = [...new Set(props.cities.filter((c) => c && !DISTRICTS.some((x) => placeMatches(c, x))))].map((x) => ({ value: x, hint: "" }));
-  let list: { value: string; hint: string }[];
+  const ws = props.wheres.filter((w) => !!(w.district || w.town));
+  const picked = new Set(props.values.map(low));
+
+  // Primary bucket per person: Sri Lanka uses District; other countries use District/Emirate or City (e.g. Dubai, Doha, London).
+  const isLk = (w: Where) => low(w.country ?? "") === "sri lanka";
+  const primaryOf = (w: Where) => (isLk(w) ? w.district : (w.district ?? w.town));
+  const primaryKind = (v: string) => (ws.some((w) => isLk(w) && low(w.district ?? "") === low(v)) ? "District" : "City");
+
+  const primaryList = tally(ws, primaryOf).map(([v, n]) => ({
+    value: v,
+    hint: `${primaryKind(v)} · ${n}`,
+    parentDistrict: null as string | null,
+  }));
+
+  // Track each town's parent district so picking a town inside an already-picked district replaces the broader parent.
+  const townParent = new Map<string, string>();
+  for (const w of ws) {
+    if (w.town && w.district && low(w.town) !== low(w.district) && !townParent.has(low(w.town))) {
+      townParent.set(low(w.town), w.district);
+    }
+  }
+  const townsIn = (subset: Where[]) =>
+    tally(subset, (w) => (w.town && (!w.district || low(w.town) !== low(w.district)) ? w.town : null)).map(([v, n]) => {
+      const parent = townParent.get(low(v)) ?? null;
+      return { value: v, hint: parent ? `${parent} · ${n}` : `Town · ${n}`, parentDistrict: parent };
+    });
+
+  let list: { value: string; hint: string; parentDistrict: string | null }[];
   if (!t) {
-    // Nothing typed: the districts and countries the listed people are in.
-    list = [...districts.filter((o) => props.cities.some((c) => placeMatches(c, o.value))), ...onFile];
-  } else {
-    // Districts first, then countries (a country is a valid pick here), then every place of Sri Lanka
-    // (the New opening list: towns, areas, villages), then places abroad.
-    const near = props.places
-      ? props.places.searchPlaces(q, 12).map((p) => ({ value: p.name, hint: p.district + " district" }))
-      : Object.entries(TOWNS).flatMap(([dist, ts]) => ts.filter((x) => x !== dist).map((x) => ({ value: x, hint: dist + " district" })));
-    const countries = countryChoices(q).map((x) => ({ value: x, hint: "Country" }));
+    const inPickedDistrict = ws.filter((w) => !!w.district && picked.has(low(w.district)));
     const seen = new Set<string>();
-    list = [...districts.filter((o) => low(o.value).startsWith(t)), ...countries, ...onFile, ...near, ...abroad.filter((o) => low(o.value).includes(t))].filter((o) => {
+    list = [...townsIn(inPickedDistrict), ...primaryList].filter((o) => {
       const k = low(o.value);
-      return !seen.has(k) && seen.add(k) && (o.hint === "Country" || props.places || low(o.value).includes(t));
+      return !seen.has(k) && seen.add(k);
+    });
+  } else {
+    const seen = new Set<string>();
+    list = [...primaryList, ...townsIn(ws)].filter((o) => {
+      const k = low(o.value);
+      return !seen.has(k) && seen.add(k) && k.includes(t);
     });
   }
-  const picked = new Set(props.values.map(low));
-  list = list.filter((o) => !picked.has(low(o.value))).slice(0, 8);
-  const add = (v: string) => {
-    props.onChange([...props.values, v]);
+  list = list.filter((o) => !picked.has(low(o.value))).slice(0, t ? 10 : 12);
+
+  const add = (o: { value: string; parentDistrict: string | null }) => {
+    // Drilling from District -> Town replaces the parent District so the filter narrows instead of staying wide.
+    const next = o.parentDistrict
+      ? props.values.filter((x) => low(x) !== low(o.parentDistrict!))
+      : props.values;
+    props.onChange([...next, o.value]);
     setQ("");
   };
   return (
@@ -1315,11 +1377,11 @@ function LocationSearch(props: { values: string[]; onChange: (v: string[]) => vo
         onKeyDown={(e) => {
           if (e.key === "Enter" && list[0]) {
             e.preventDefault();
-            add(list[0].value);
+            add(list[0]);
           }
         }}
-        placeholder="Type a district, area or country, e.g. Colombo or India"
-        aria-label="Search places"
+        placeholder={props.selectedCountries.length ? `Search cities in ${props.selectedCountries.join(", ")}` : "Search districts or cities in this list"}
+        aria-label="Search districts or cities"
         className={"h-[max(2.4rem,32px)] w-full px-3.5 text-small text-ink outline-none placeholder:text-ink-3 " + BOX + " " + FOCUS}
       />
       <ul className="mt-1.5 flex flex-col">
@@ -1327,7 +1389,7 @@ function LocationSearch(props: { values: string[]; onChange: (v: string[]) => vo
           <li key={o.value}>
             <button
               type="button"
-              onClick={() => add(o.value)}
+              onClick={() => add(o)}
               className="flex w-full items-center gap-2 rounded-sm px-3 py-1.5 text-left text-small text-ink hover:bg-surface-2"
             >
               {o.value}
@@ -1335,7 +1397,11 @@ function LocationSearch(props: { values: string[]; onChange: (v: string[]) => vo
             </button>
           </li>
         ))}
-        {t && list.length === 0 && <li className="px-3 py-1.5 text-small text-ink-3">No place called that.</li>}
+        {list.length === 0 && (
+          <li className="px-3 py-1.5 text-small text-ink-3">
+            {t ? "No city or district called that in this list." : "No districts or cities on file for the selected country."}
+          </li>
+        )}
       </ul>
     </div>
   );

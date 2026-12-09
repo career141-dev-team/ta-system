@@ -20,6 +20,7 @@ import { DatabaseSync } from "node:sqlite";
 import { PLACE_BY_ID, COUNTRY_BY_CODE, lineage } from "../../convex/lib/search/lists/places";
 import { LEVELS } from "../../convex/lib/search/lists/levels";
 import { placeOfText } from "../../convex/lib/search/lkPlaces";
+import { placeIdFor } from "../../convex/lib/search/candidatePlace";
 import { runQuery, type QueryAnswer } from "./sql";
 export { runQuery, type QueryAnswer } from "./sql";
 
@@ -103,6 +104,24 @@ export function placeFromText(t: string) {
   return null;
 }
 
+/**
+ * The place to read from the CV for a person row, or null (shared by the SQLite and Postgres builds). The CV's
+ * when the card has no town, and since 9 Dec 2026 also when the CV puts a person held in Sri Lanka in another
+ * district than the card ("Kelaniya, Colombo" held as Colombo): a "Colombo" search brought people from Gampaha.
+ */
+export function placeToRead(held: { town?: string | null; district?: string | null; country_code?: string | null }, t: string | null | undefined) {
+  if (!t) return null;
+  if (!held.town) return placeFromText(t);
+  if (!held.district || (held.country_code && held.country_code !== "LK")) return null;
+  const from = placeFromText(t);
+  const same = (s: string) => s.toLowerCase().replace(/^monaragala$/, "moneragala");
+  return from?.district && same(from.district) !== same(held.district) ? from : null;
+}
+
+/** The card's place id checked against the CV's own Location line and address (9 Dec 2026; candidatePlace.placeIdFor). */
+export const placeIdOfCv = (cardPlace: string | null | undefined, t: string | null | undefined): string | null =>
+  placeIdFor(cardPlace, { location: /^Location: (.+)$/m.exec(t ?? "")?.[1], rawText: t });
+
 /** Town, district, province, country as words, from the card's place id. Other countries' regions go in province. */
 export function placeColumns(placeId: string | null | undefined, countryCode?: string | null) {
   const out = { town: null as string | null, district: null as string | null, province: null as string | null, country: null as string | null, country_code: countryCode ?? null };
@@ -174,7 +193,7 @@ export function rowsFor(c: any, year = Date.now() / (365.25 * 864e5)): AgentRows
  * none. False when the person is then unreachable (no name, no email, no phone) and leaves the table.
  */
 export function applyExtra(p: PersonRow, r: CvExtra): boolean {
-  const pl = !p.town && r.t ? placeFromText(r.t) : null;
+  const pl = placeToRead(p, r.t);
   if (pl) Object.assign(p, { town: pl.precision === "town" ? pl.name ?? null : null, district: pl.district ?? null, province: pl.province?.replace(/ Province$/, "") ?? null, country: "Sri Lanka", country_code: "LK" });
   if (r.n) p.name = String(r.n);
   if (typeof r.e === "boolean") { p.has_email = r.e ? 1 : 0; p.has_phone = r.p === true ? 1 : 0; }
@@ -220,7 +239,7 @@ export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iter
     const contact = db.prepare("update people set has_email = ?, has_phone = ? where id = ?");
     // Gender read from the first name (gender.ts), only where the card has none of its own.
     const byName = db.prepare("update people set gender = ?, gender_from = 'name' where id = ? and gender is null");
-    const known = db.prepare("select town from people where id = ?");
+    const known = db.prepare("select town, district, country_code from people where id = ?");
     // A card with no town (29% of cards: built once, from the CV as it was, against a short place list) takes
     // its place from the record's Location line, read against every place in Sri Lanka with its spellings
     // (1 Dec 2026, live: "Koswatta, Battharamulla" on screen, "no town on file" from the AI). Code only.
@@ -231,9 +250,9 @@ export function buildTable(cards: Iterable<any>, file = ":memory:", extra?: Iter
     const keyOf = db.prepare("insert or replace into cv_keys values (?, ?)");
     db.exec("begin");
     for (const r of extra) {
-      const row = r?.id ? (known.get(r.id) as { town: string | null } | undefined) : undefined;
+      const row = r?.id ? (known.get(r.id) as { town: string | null; district: string | null; country_code: string | null } | undefined) : undefined;
       if (!row) continue;
-      const p = !row.town && r.t ? placeFromText(r.t) : null;
+      const p = placeToRead(row, r.t);
       if (p) placed.run(p.precision === "town" ? p.name ?? null : null, p.district ?? null, p.province?.replace(/ Province$/, "") ?? null, r.id);
       if (r.n) name.run(String(r.n), r.id);
       if (typeof r.e === "boolean") contact.run(r.e ? 1 : 0, r.p === true ? 1 : 0, r.id);

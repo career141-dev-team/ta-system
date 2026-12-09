@@ -5,6 +5,7 @@
  * list - keep it out of shared modules.
  */
 import { placeOfText, type CandidatePlace } from "./lkPlaces";
+import { PLACE_BY_ID, lineage, resolvePlace as resolveWorld } from "./lists/places";
 import type { JobPlace } from "../../cvs/cvScoring";
 
 /** The address line near the top of a CV: "Address: 12, Temple Rd, Nugegoda". */
@@ -40,6 +41,31 @@ export function currentPlace(c: { location?: string | null; rawText?: string | n
   const held = c.place;
   if (held && (held.source === "location" ? held.from === loc : !loc)) return held;
   return placeFor(c).place;
+}
+
+const districtId = (name: string) => `lk-d-${name.toLowerCase().replace(/\s+/g, "-").replace(/^moneragala$/, "monaragala")}`;
+
+/**
+ * The world-list place a chip card should hold, checked against where the record and the CV address put the
+ * person (9 Dec 2026, owner: a "Colombo" search brought people from Gampaha). The card's own place comes from a
+ * short town list where the LAST town written wins, so "Kelaniya, Colombo" became Colombo; this full reader
+ * says Kelaniya, Gampaha. Used when a card is built (card.ts), when its facts are read (chip-search/facts.ts)
+ * and when the search table is built (chip-search/table.ts), so all three agree.
+ *
+ * The card's place stands unless the full reader finds a town or district AND that district differs from the
+ * card's (or the card has none). Never touches a card placed abroad. Returns the card's place when nothing is
+ * better.
+ */
+export function placeIdFor(cardPlace: string | null | undefined, c: { location?: string | null; rawText?: string | null }): string | null {
+  const held = cardPlace ?? null;
+  if (held && PLACE_BY_ID.get(held)?.country !== "LK") return held;
+  const { place } = placeFor(c);
+  if ((place.precision !== "town" && place.precision !== "district") || !place.district) return held;
+  const want = districtId(place.district);
+  if (!PLACE_BY_ID.has(want)) return held;
+  if (held && lineage(held).find((id) => id.startsWith("lk-d-")) === want) return held;
+  const town = place.precision === "town" && place.name ? resolveWorld(place.name) : null;
+  return town && lineage(town).includes(want) ? town : want;
 }
 
 /**

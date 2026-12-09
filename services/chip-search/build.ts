@@ -22,8 +22,9 @@ import { lines, histories, cvText, cvDate, searchText } from "./read";
 import { r2FromEnv, rawText } from "./r2";
 import { firstNameOf, genderOfName, learnNames, readKnown, writeKnown } from "./gender";
 import { PROFILE_SYSTEM, profileUser } from "../../convex/lib/search/profile";
-import { card, contactFlags, merged } from "../../convex/lib/search/card";
-import { storeIsPg, writerPool, ensureSchema, syncFile } from "./pg";
+import { card, contactFlags, correctPlace, merged } from "../../convex/lib/search/card";
+import { PLACE_BY_ID, lineage } from "../../convex/lib/search/lists/places";
+import { storeIsPg, writerPool, ensureSchema, syncFile, upsertCards } from "./pg";
 
 const DIR = process.env.CHIP_DIR || "/data";
 const CARDS = path.join(DIR, "cards.jsonl");
@@ -169,11 +170,27 @@ if (mode === "text") process.exit(0);
 const keep: string[] = [];
 const have = new Set<string>();
 let dropped = 0;
+// Every kept card's place is checked again each night (9 Dec 2026): "Kelaniya, Colombo" stored as Colombo becomes
+// Gampaha. Counted by district, old to new, so "nightly.sh plan" shows what a run would change before it does.
+const moved = new Map<string, number>();
+const districtOf = (id: string | null | undefined) => (id ? PLACE_BY_ID.get(lineage(id).find((x) => x.startsWith("lk-d-")) ?? id)?.name ?? id : "none");
+const replaced = (o: any, rec: { text: string; c: any }) => {
+  const from = districtOf(o.place);
+  if (!correctPlace(o, rec)) return false;
+  const k = `${from} -> ${districtOf(o.place)}`;
+  moved.set(k, (moved.get(k) ?? 0) + 1);
+  return true;
+};
+const fixedExtraction: any[] = [];
+// The CV's own first part when the export has it (its address line), else the record text the card was built from.
+const withCv = (id: string) => { const r = recs.get(id)!; return { c: r.c, text: hist.get(id)?.x || r.text }; };
 // Cards built from the CV at extraction (POST /cards) live only in Postgres: kept as they are, never rebuilt here.
 if (pg && mode !== "plan") {
   for (const { card: o } of (await pg.query("select card from cards where source = 'extraction'")).rows) {
     if (!recs.has(o.id)) { dropped++; continue; }
     const f = contactFlags(recs.get(o.id)!.c);
+    // Postgres keeps an extraction card over a nightly one, so a corrected place is written back as extraction.
+    if (replaced(o, withCv(o.id))) fixedExtraction.push(o);
     keep.push(JSON.stringify(f.hasEmail === undefined ? o : Object.assign(o, f)));
     have.add(o.id);
   }
@@ -188,11 +205,14 @@ for await (const l of rl) {
   if (!recs.has(id)) { dropped++; continue; }
   // A kept card is not rebuilt, but an email or phone can be added to the record any day.
   const f = contactFlags(recs.get(id)!.c);
-  keep.push(f.hasEmail === undefined || (o.hasEmail === f.hasEmail && o.hasPhone === f.hasPhone) ? l : JSON.stringify(Object.assign(o, f)));
+  const placeChanged = replaced(o, withCv(id));
+  keep.push(!placeChanged && (f.hasEmail === undefined || (o.hasEmail === f.hasEmail && o.hasPhone === f.hasPhone)) ? l : JSON.stringify(Object.assign(o, f)));
   have.add(id);
 }
 const todo = [...recs.values()].filter((r) => !have.has(r.id));
 log(`export ${recs.size}, cards kept ${keep.length}, dropped ${dropped}, to build ${todo.length} (this night at most ${MAX})`);
+const movedAll = [...moved.values()].reduce((a, b) => a + b, 0);
+log(`places corrected on kept cards: ${movedAll}${movedAll ? ` (${[...moved].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}`);
 if (mode === "plan") process.exit(0);
 
 const now = todo.slice(0, MAX);
@@ -211,4 +231,5 @@ fs.writeFileSync(tmp, keep.concat(built).join("\n") + "\n");
 fs.copyFileSync(CARDS, CARDS + ".prev");
 fs.renameSync(tmp, CARDS);
 await toStore("cards");
+if (pg && fixedExtraction.length) log(`extraction cards with a corrected place: ${await upsertCards(pg, fixedExtraction, "extraction")}`);
 log(`cards now ${keep.length + built.length} (built ${built.length}, model failed ${failed}, ${todo.length - now.length} wait for tomorrow)`);

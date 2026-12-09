@@ -17,6 +17,8 @@ export type ChipFacts = {
   gender: "female" | "male" | null;
   places: string[];
   hasSubCountryPlace: boolean;
+  /** Where they live now, one value per level (9 Dec 2026). Missing from an older chip search. */
+  where?: { country: string | null; district: string | null; town: string | null };
   level: number | null;
   age: number | null;
   years: number | null;
@@ -165,13 +167,15 @@ export const nationalityOf = (v: string | null | undefined): string | undefined 
 
 /** Local / Expat for one person against the job's country. null = nothing on file to tell. */
 export const localOf = (p: { country?: string | null; nationality?: string | null; city?: string | null }, home: string): boolean | null => {
-  const country = p.country ?? countryIn(p.city);
-  if (country) return low(country) === low(home);
+  // Nationality decides (9 Dec 2026, owner): an Indian living in Colombo is an expat, a Sri Lankan in Dubai is
+  // local. Where they live only stands in when no nationality is on file, so nobody drops out silently.
   if (p.nationality) {
     const nat = nationalityOf(p.nationality);
     const here = nationalityOf(home);
     if (nat && here) return low(nat) === low(here);
   }
+  const country = p.country ?? countryIn(p.city);
+  if (country) return low(country) === low(home);
   return null;
 };
 
@@ -242,13 +246,17 @@ export const countryIn = (location: string | null | undefined): string | undefin
   return DISTRICTS.some((d) => parts.some((part) => low(part) === low(d) || inDistrict(d, part))) ? HOME : undefined;
 };
 
+const STREET = /\b(road|rd|street|st|mawatha|mw|lane|ln|avenue|ave)\b/i;
+
 /** A CV's location against a picked place: a district matches the district and every place in it,
  *  a town matches only that town (so "Pettah" does not bring in all of Colombo), a country matches
  *  the country on file or in the location text (and, for home, any district or town in it). */
 export function placeMatches(location: string | null | undefined, place: string, country?: string | null): boolean {
   if (!place) return true;
-  const text = location ?? "";
-  const parts = text.split(/[,/|]/).map((part) => part.trim()).filter(Boolean);
+  // A street is not a place ("Colombo Road, Kurunegala" lives in Kurunegala) and a bracket is not where they
+  // live ("Kandy (willing to work in Colombo)"): 9 Dec 2026, Colombo searches let in people from other districts.
+  const parts = (location ?? "").replace(/\([^)]*\)/g, " ").split(/[,/|]/).map((part) => part.trim()).filter((part) => part && !STREET.test(part));
+  const text = parts.join(", ");
   const word = (v: string) => new RegExp(`\\b${esc(v)}\\b`, "i").test(text);
   if (isCountry(place)) {
     if (low(country) === low(place) || word(place)) return true;
@@ -262,6 +270,35 @@ export function placeMatches(location: string | null | undefined, place: string,
   return parts.some((part) => inDistrict(d, part));
 }
 
+const samePlace = (a: string, b: string) =>
+  low(a).replace(/^monaragala$/, "moneragala") === low(b).replace(/^monaragala$/, "moneragala");
+
+/** Structured residence for one person: chip card first, then record fallback (9 Dec 2026). */
+export function whereOfPerson(
+  p: { city?: string | null; country?: string | null },
+  chip?: ChipFacts,
+): { country: string | null; district: string | null; town: string | null } {
+  if (chip?.where && (chip.where.country || chip.where.district || chip.where.town)) return chip.where;
+  const country = chip?.places.find((pl) => isCountry(pl)) ?? p.country ?? countryIn(p.city) ?? null;
+  const raw = (p.city ?? "").replace(/\([^)]*\)/g, " ").split(/[,/|]/).map((s) => s.trim()).filter((s) => s && !STREET.test(s));
+  const dist = raw.map((part) => districtOf(part)).find(Boolean) ?? null;
+  const first = raw[0] ?? null;
+  const town = first && !isCountry(first) && (!dist || !samePlace(first, dist)) ? first : null;
+  return { country, district: dist, town };
+}
+
+/** Chip-first country check for the separate Country filter (9 Dec 2026). */
+export function chipCountryMatches(
+  p: { city?: string | null; country?: string | null },
+  chip: ChipFacts | undefined,
+  country: string,
+): boolean {
+  if (!country) return true;
+  if (chip?.where?.country) return low(chip.where.country) === low(country);
+  if (chip?.places.length) return chip.places.some((pl) => low(pl) === low(country));
+  return placeMatches(p.city, country, p.country);
+}
+
 /** Chip-first location check: matches any place in the card's lineage (town, district, province, country),
  *  also allowing a Colombo neighbourhood ("Bambalapitiya", "Pettah") named in `p.city` when its district
  *  agrees with the card, and falling back to `placeMatches` when no card or only a country was resolved. */
@@ -271,6 +308,16 @@ export function chipPlaceMatches(
   place: string,
 ): boolean {
   if (!place) return true;
+  // One value per level (9 Dec 2026): a picked country, district or town is that field, exactly, so a Colombo pick
+  // cannot let in Gampaha. A Colombo neighbourhood ("Pettah") still matches by the CV's words inside that district.
+  const w = chip?.where;
+  if (w && (w.country || w.district || w.town)) {
+    if (isCountry(place)) return w.country ? low(w.country) === low(place) || chip!.places.some((pl) => low(pl) === low(place)) : placeMatches(p.city, place, p.country);
+    if (!w.district && !w.town) return placeMatches(p.city, place, p.country);
+    if ([w.district, w.town].some((x) => !!x && samePlace(x, place))) return true;
+    const dist = districtOf(place);
+    return !!dist && !!w.district && samePlace(dist, w.district) && placeMatches(p.city, place, p.country);
+  }
   if (chip?.places.length) {
     if (chip.places.some((pl) => low(pl) === low(place))) return true;
     if (!chip.hasSubCountryPlace && !isCountry(place)) {
@@ -360,7 +407,9 @@ export type Filters = {
   gender: string;
   /** Legacy single-select education field, migrated into lists.qualifications on read. */
   education: string;
-  /** Places picked in Location (a district = everyone in it, an area = only there); any one matches. */
+  /** Countries picked in the Country filter (9 Dec 2026); any one matches, ANDed with `where`. */
+  countries: string[];
+  /** Districts, cities or towns picked in District / City; any one matches. */
   where: string[];
   minYears: number | null;
   maxYears: number | null;
@@ -376,6 +425,7 @@ export const ANY: Filters = {
   notice: "",
   gender: "",
   education: "",
+  countries: [],
   where: [],
   minYears: null,
   maxYears: null,
@@ -431,8 +481,13 @@ export function readFilters(text: string): Filters {
         .filter((x) => typeof x === "string" && AGE_SET.has(x));
       if (!savedPending.age.length) delete savedPending.age;
     }
-    lists.nationality = lists.nationality.filter((w) => w === "Local" || w === "Expat").slice(0, 1);
-    return { ...NEWEST, ...saved, education: "", lists, pending: savedPending };
+    lists.nationality = lists.nationality.filter((w) => typeof w === "string" && !!w.trim());
+    const rawCountries = Array.isArray(saved.countries) ? saved.countries.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
+    const rawWhere = Array.isArray(saved.where) ? saved.where.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
+    // Migrate any saved country entries out of `where` into `countries` (9 Dec 2026).
+    const countries = distinct([...rawCountries, ...rawWhere.filter((w) => isCountry(w))]);
+    const where = rawWhere.filter((w) => !isCountry(w));
+    return { ...NEWEST, ...saved, education: "", countries, where, lists, pending: savedPending };
   } catch {
     return NEWEST;
   }
@@ -446,6 +501,7 @@ export const countOf = (d: Filters) =>
   (d.notice ? 1 : 0) +
   (d.gender ? 1 : 0) +
   (d.education ? 1 : 0) +
+  ((d.countries?.length ?? 0) ? 1 : 0) +
   (d.where.length ? 1 : 0) +
   (d.minYears !== null || d.maxYears !== null ? 1 : 0) +
   LISTS.filter(([k]) => d.lists[k]?.length).length +
@@ -464,7 +520,8 @@ export const valuesOf = (k: ListKey, p: Person, chip?: ChipFacts): string[] =>
   : k === "schools" ? (p.school ? [p.school] : [])
   : k === "industries" ? (p.industries ?? [])
   : k === "qualifications" ? (chip ? chip.quals : (p.quals ?? []))
-  : k === "nationality" ? distinct([chip?.nationality, p.nationality, p.country, countryIn(p.city)])
+  // Nationality only - never where they live (9 Dec 2026), as the nationality word ("Sri Lankan").
+  : k === "nationality" ? distinct([nationalityOf(chip?.nationality ?? p.nationality)])
   : k === "workedIn" ? (chip?.workedIn ?? [])
   : k === "languages" ? (chip?.languages ?? [])
   : [];
@@ -484,15 +541,18 @@ export const keep = (
   const years = p.years > 0 ? p.years : (chip?.years ?? p.years);
   const gender = chip?.gender ?? p.gender;
 
-  const chipCountry = chip?.places.find((pl) => isCountry(pl)) ?? null;
+  const chipCountry = chip?.where?.country ?? chip?.places.find((pl) => isCountry(pl)) ?? null;
   const local = localOf(
     { country: p.country ?? chipCountry, nationality: chip?.nationality ?? p.nationality, city: p.city },
     home,
   );
+  // Local and Expat keep someone nothing is known about (as before); a named nationality needs that nationality.
+  const nat = nationalityOf(chip?.nationality ?? p.nationality);
   const nationalityOk =
     !f.lists.nationality.length ||
-    local === null ||
-    f.lists.nationality.some((w) => (w === "Local" ? local : w === "Expat" ? !local : true));
+    f.lists.nationality.some((w) =>
+      w === "Local" ? local !== false : w === "Expat" ? local !== true : !!nat && low(nat) === low(nationalityOf(w) ?? w),
+    );
 
   const levelLabel =
     chip?.level != null && chip.level >= 0 && chip.level < CHIP_LEVELS.length - 1
@@ -533,6 +593,7 @@ export const keep = (
     (f.fit === "any" || fitBand(p.score) === f.fit) &&
     inBand(noticeDays, f.notice) &&
     factsMatch({ gender, qualification: p.quals?.[0], education: p.education, certifications: p.quals?.slice(1) }, { gender: f.gender, education: f.education }) &&
+    (!f.countries?.length || f.countries.some((c) => chipCountryMatches(p, chip, c))) &&
     (!f.where.length || f.where.some((w) => chipPlaceMatches(p, chip, w))) &&
     (f.minYears === null || years >= f.minYears) &&
     (f.maxYears === null || years <= f.maxYears) &&
@@ -576,6 +637,7 @@ export function chipsOf(f: Filters, setF: (u: (x: Filters) => Filters) => void):
     !!f.notice && { label: `Notice: ${noticeLabel(f.notice)}`, clear: () => setF((x) => ({ ...x, notice: "" })) },
     !!f.gender && { label: f.gender, clear: () => setF((x) => ({ ...x, gender: "" })) },
     !!f.education && { label: `Education: ${f.education}`, clear: () => setF((x) => ({ ...x, education: "" })) },
+    ...(f.countries ?? []).map((c) => ({ label: `Country: ${c}`, clear: () => setF((x) => ({ ...x, countries: (x.countries ?? []).filter((v) => v !== c) })) })),
     ...f.where.map((w) => ({ label: w, clear: () => setF((x) => ({ ...x, where: x.where.filter((v) => v !== w) })) })),
     (f.minYears !== null || f.maxYears !== null) && { label: years, clear: () => setF((x) => ({ ...x, minYears: null, maxYears: null })) },
     ...(f.pending.level ?? []).map((w) => ({

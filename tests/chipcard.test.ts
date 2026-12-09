@@ -36,7 +36,7 @@ const rec = { gender: "Female", genderSource: "cv", fileHash: "h1", hasEmail: tr
 const answer = JSON.stringify({ roles: ["accountant"], level: 1, title: "Accountant", jobs: [{ role: "accountant", level: 1, title: "Accountant", company: "Firm", companyTypes: [], start: "2020", end: "present" }] });
 const a = card({ id: "x1", text: "Accountant at Firm", date: "2026-12-08", c: rec }, answer);
 const build = fs.readFileSync("services/chip-search/build.ts", "utf8");
-ok("build.ts uses the shared card, not a copy of its own", build.includes(`import { card, contactFlags, merged } from "../../convex/lib/search/card";`) && !build.includes("function card("));
+ok("build.ts uses the shared card, not a copy of its own", build.includes(`import { card, contactFlags, correctPlace, merged } from "../../convex/lib/search/card";`) && !build.includes("function card("));
 ok("the record's gender fills the card", a.gender === "female" && a.personKey === "h1" && a.hasEmail === true && a.hasPhone === false);
 ok("contact flags only say yes or no", JSON.stringify(contactFlags({ hasEmail: true, hasPhone: "x" })) === '{"hasEmail":true,"hasPhone":false}');
 
@@ -53,6 +53,25 @@ ok("off unless switched on", /C141_CHIP_CARDS_AT_EXTRACTION \?\? ""\)\.trim\(\)\
 const fields = /const FIELDS = \[([\s\S]*?)\] as const/.exec(cc)?.[1] ?? "";
 ok("no email, phone or link is sent", fields.length > 0 && !/email|phone|linkedin/i.test(fields), fields);
 const server = fs.readFileSync("services/chip-search/server.ts", "utf8");
+console.log("the card's place: the full Sri Lanka reader settles a district the short list got wrong (9 Dec 2026)");
+{
+  const placeOf = (location: string, said: string | null, country = "LK") => card({ id: "p1", text: "Accountant at Firm", date: "2026-12-09", c: { location } }, JSON.stringify({ ...JSON.parse(answer), residence: said ? { place: said, country } : null })).place;
+  ok("'Kelaniya, Colombo' is Kelaniya (Gampaha), not Colombo", placeOf("Kelaniya, Colombo", "Kelaniya, Colombo") === "lk-kelaniya", String(placeOf("Kelaniya, Colombo", "Kelaniya, Colombo")));
+  ok("'Nugegoda, Colombo' stays in Colombo (the same district, the card is left as it was)", placeOf("Nugegoda, Colombo", "Nugegoda, Colombo") === "lk-colombo");
+  ok("'Colombo Road, Kadawatha' is Kadawatha", placeOf("Colombo Road, Kadawatha", "Colombo Road, Kadawatha") === "lk-kadawatha");
+  ok("a country-only card takes the town the location names", placeOf("Wattala, Sri Lanka", null) === "lk-wattala");
+  ok("a card placed abroad is left alone", placeOf("Kelaniya, Colombo", "Dubai, UAE", "AE") === "ae-dubai");
+  ok("no location, no change", placeOf("", "Kelaniya") === "lk-kelaniya");
+}
+
+{
+  // Every kept card's place is checked each night, and "plan" only counts (9 Dec 2026).
+  const b = fs.readFileSync("services/chip-search/build.ts", "utf8");
+  const planExit = b.indexOf('if (mode === "plan") process.exit(0)');
+  ok("the nightly run corrects the place of kept cards, file and extraction ones", b.includes("replaced(o, withCv(id))") && b.includes("replaced(o, withCv(o.id))"));
+  ok("'plan' counts the places it would change and writes nothing", b.indexOf("places corrected on kept cards") < planExit && b.indexOf("fs.writeFileSync(tmp") > planExit && b.indexOf("upsertCards(pg, fixedExtraction") > planExit);
+}
+
 const nc = server.slice(server.indexOf("async function newCard"));
 ok("/cards checks the secret before anything else", nc.indexOf("CARD_SECRET.length < 16 || secret !== CARD_SECRET") > 0 && nc.indexOf("CARD_SECRET.length < 16") < nc.indexOf("await"));
 ok("/cards builds with Haiku only", /ask\(PROFILE_SYSTEM, profileUser\(text, date\), \{ claudeOnly: true \}\)/.test(nc));

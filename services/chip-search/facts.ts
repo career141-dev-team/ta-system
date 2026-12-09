@@ -9,7 +9,7 @@ import { COMPANY_TYPES, EMPLOYERS } from "../../convex/lib/search/lists/companie
 import { COUNTRY_BY_CODE, PLACE_BY_ID, lineage } from "../../convex/lib/search/lists/places";
 import { QUAL_BY_ID } from "../../convex/lib/search/lists/qualifications";
 import { now } from "../../convex/lib/search/today";
-import { placeFromText } from "./table";
+import { placeFromText, placeIdOfCv } from "./table";
 
 export const MAX_FACTS_IDS = 200;
 
@@ -17,6 +17,8 @@ export type ChipFacts = {
   gender: "female" | "male" | null;
   places: string[];
   hasSubCountryPlace: boolean;
+  /** Where they live now, one value per level (9 Dec 2026), for exact Location filters and their offers. */
+  where: { country: string | null; district: string | null; town: string | null };
   level: number | null;
   age: number | null;
   years: number | null;
@@ -100,11 +102,22 @@ export function factsOf(card: any, cvText?: string | null, atMs = now().getTime(
 
   const rawPlaces: string[] = [];
   let hasSubCountryPlace = false;
-  if (typeof card?.place === "string" && card.place) {
-    for (const id of lineage(card.place)) {
+  const where: ChipFacts["where"] = { country: null, district: null, town: null };
+  const bare = (name: string) => name.replace(/\s+(District|Province|Emirate|Region)$/i, "").trim();
+  const normLkDistrict = (name: string) => (/^monaragala$/i.test(name) ? "Moneragala" : name);
+  // The CV's own Location line wins when it puts the person in another district than the card (9 Dec 2026).
+  const cardPlace = placeIdOfCv(typeof card?.place === "string" ? card.place : null, cvText);
+  if (cardPlace) {
+    for (const id of lineage(cardPlace)) {
       const p = PLACE_BY_ID.get(id);
       if (!p) continue;
       rawPlaces.push(p.name);
+      // Town = the city itself; district = a Sri Lankan district, or abroad the first region above the city.
+      if (p.kind === "city" && !where.town) where.town = p.name;
+      else if (p.kind === "region" && !where.district && (p.country !== "LK" || id.startsWith("lk-d-"))) {
+        where.district = p.country === "LK" ? normLkDistrict(bare(p.name)) : bare(p.name);
+      }
+      if (p.country && !where.country) where.country = COUNTRY_BY_CODE.get(p.country)?.name ?? null;
       if (p.kind !== "country" && p.kind !== "group") hasSubCountryPlace = true;
       if (p.kind === "region") {
         const stripped = p.name.replace(/\s+(District|Province|Emirate|Region)$/i, "").trim();
@@ -129,18 +142,35 @@ export function factsOf(card: any, cvText?: string | null, atMs = now().getTime(
     const rec = placeFromText(cvText);
     if (rec) {
       hasSubCountryPlace = true;
+      const dist = rec.district ? normLkDistrict(rec.district) : null;
+      Object.assign(where, { country: "Sri Lanka", district: dist, town: rec.precision === "town" ? rec.name ?? null : null });
       if (rec.precision === "town" && rec.name) rawPlaces.push(rec.name);
-      if (rec.district) rawPlaces.push(rec.district, `${rec.district} District`);
+      if (dist) rawPlaces.push(dist, `${dist} District`);
       if (rec.province) {
         const stripped = rec.province.replace(/\s+Province$/i, "").trim();
         rawPlaces.push(rec.province, stripped);
       }
       rawPlaces.push("Sri Lanka");
     }
+  } else if (
+    where.country === "Sri Lanka" &&
+    where.district &&
+    (!where.town || where.town.toLowerCase() === where.district.toLowerCase()) &&
+    typeof cvText === "string" &&
+    cvText
+  ) {
+    // Recover smaller Sri Lankan towns outside the ~150-town world list (e.g. Wadduwa, Bandaragama)
+    // and suburbs collapsed into generic "Colombo" (e.g. "Dehiwala, Colombo") when the district agrees.
+    const rec = placeFromText(cvText);
+    if (rec?.precision === "town" && rec.name && rec.district && normLkDistrict(rec.district).toLowerCase() === where.district.toLowerCase()) {
+      where.town = rec.name;
+      rawPlaces.push(rec.name);
+    }
   }
   if (!rawPlaces.length && typeof card?.country === "string") {
     const cn = COUNTRY_BY_CODE.get(card.country.toUpperCase())?.name;
     if (cn) rawPlaces.push(cn);
+    where.country = cn ?? null;
   }
   const places = uniq(rawPlaces);
 
@@ -188,7 +218,7 @@ export function factsOf(card: any, cvText?: string | null, atMs = now().getTime(
   const nonInternJobs = jobs.filter((j) => !j?.internship);
   const resCountry =
     (typeof card?.country === "string" && card.country) ||
-    (typeof card?.place === "string" ? PLACE_BY_ID.get(card.place)?.country : null) ||
+    (cardPlace ? PLACE_BY_ID.get(cardPlace)?.country : null) ||
     null;
   const workedCodes = [
     ...(Array.isArray(card?.workedCountries) ? card.workedCountries : []),
@@ -200,6 +230,7 @@ export function factsOf(card: any, cvText?: string | null, atMs = now().getTime(
   return {
     gender,
     places,
+    where,
     hasSubCountryPlace,
     level,
     age,

@@ -99,5 +99,25 @@ console.log("the whole request");
   ok("FMCG, the manager and the GM are not among them", !top.some((id) => ["unilever-senior-exec", "chemanex-manager", "hayleys-gm"].includes(id)), top.join());
 }
 
+console.log("places: 'Colombo District' and 'Western Province' read as the district and the province (9 Dec 2026)");
+{
+  const at = (id: string, place: string) => ({ ...card(id, "Accountant", "Acme", 5, 1), place, country: "LK" });
+  const pdb = buildTable([at("nugegoda", "lk-nugegoda"), at("kelaniya", "lk-kelaniya"), at("kandy", "lk-kandy")]);
+  const inPlace = async (v: string) => {
+    const r = await runQuery(pdb, `select p.id from people p where ${predicate({ kind: "place", values: [v], must: true } as Cond)} order by p.id`);
+    return r.ok ? r.rows.map((x) => String(x[0])).join() : "error";
+  };
+  ok("'Colombo' is the district, Kelaniya (Gampaha) is not in it", (await inPlace("Colombo")) === "nugegoda", await inPlace("Colombo"));
+  ok("'Colombo District' means the same as 'Colombo'", (await inPlace("Colombo District")) === "nugegoda", await inPlace("Colombo District"));
+  ok("'Western Province' holds Colombo and Gampaha, not Kandy", (await inPlace("Western Province")) === "kelaniya,nugegoda", await inPlace("Western Province"));
+  // A card that holds Colombo for "Kelaniya, Colombo" is moved by the CV's own Location line when the table is built.
+  const fixed = buildTable([at("misplaced", "lk-colombo"), at("real", "lk-nugegoda")], ":memory:", [{ id: "misplaced", t: "Location: Kelaniya, Colombo" }, { id: "real", t: "Location: Nugegoda, Colombo" }], { cvText: false });
+  const inFixed = async (v: string) => {
+    const r = await runQuery(fixed, `select p.id from people p where ${predicate({ kind: "place", values: [v], must: true } as Cond)} order by p.id`);
+    return r.ok ? r.rows.map((x) => String(x[0])).join() : "error";
+  };
+  ok("the table puts 'Kelaniya, Colombo' in Gampaha, not Colombo", (await inFixed("Colombo")) === "real" && (await inFixed("Gampaha")) === "misplaced", `${await inFixed("Colombo")} / ${await inFixed("Gampaha")}`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
