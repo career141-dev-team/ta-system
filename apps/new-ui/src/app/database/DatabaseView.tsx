@@ -414,6 +414,7 @@ export default function DatabaseView() {
   const [text, setText] = useState("");
   // "See all" opens one answer's people as a page; its ticks are the same ones as on the tiles.
   const [seeAll, setSeeAll] = useState("");
+  const [openNext, setOpenNext] = useState(false);
   const [peopleTicks, setPeopleTicks] = useState<Record<string, string[]>>({});
   const tickPeople = (turn: string) => (ids: string[]) => setPeopleTicks((all) => ({ ...all, [turn]: ids }));
   const [picked, setPicked] = useState<Person | null>(null);
@@ -925,6 +926,12 @@ ${t}` : t;
     : undefined;
 
   const all = thread?.turns.find((t) => t.id === seeAll);
+  // Once the follow-up's answer is in, its list opens (set while rendering, React's own way).
+  const lastTurn = thread?.turns[thread.turns.length - 1];
+  if (openNext && !thinking && lastTurn?.from === "aura") {
+    setOpenNext(false);
+    if (lastTurn.people?.length) setSeeAll(lastTurn.id);
+  }
   const allTurn = all?.from === "aura" ? all : undefined;
   const allPeople = allTurn?.people;
   // The page and the talk change places by the one switch.
@@ -946,6 +953,13 @@ ${t}` : t;
           ticked: peopleTicks[seeAll] ?? [],
           setTicked: tickPeople(seeAll),
           onBack: () => setSeeAll(""),
+          // A follow-up from the list's own AURA bar: back to the talk, ask it there,
+          // and open the new list as soon as the answer comes with people.
+          onAsk: (t) => {
+            setOpenNext(true);
+            setSeeAll("");
+            send(t);
+          },
           onDownload: (ps) => void downloadCvs(filesOf(ps)),
           ready: ready && {
             label: ready.label,

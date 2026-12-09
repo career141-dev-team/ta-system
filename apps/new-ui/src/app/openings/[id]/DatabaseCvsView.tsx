@@ -247,6 +247,9 @@ export type SearchResults = {
   ticked: string[];
   setTicked: (ids: string[]) => void;
   onBack: () => void;
+  /** The words typed in the AURA bar go to the search chat as a follow-up (9 Dec 2026: the bar only
+   *  matched the words letter for letter in the rows on screen, so "only Colombo" kept nobody). */
+  onAsk?: (text: string) => void;
   onDownload: (people: Person[]) => void;
   /** A download waiting for the person's own click (the browser blocks a late save). */
   ready: { label: string; save: () => void } | null;
@@ -827,6 +830,10 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
             e.preventDefault();
             const t = ask.trim();
             if (!t) return;
+            if (search?.onAsk) {
+              setAsk("");
+              return search.onAsk(t);
+            }
             setAsked(t);
             setAsk("");
           }}
@@ -875,7 +882,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
             facts={facts}
             places={places}
             onLive={setF}
-            onAsk={(t) => setAsked(t)}
+            onAsk={(t) => (search?.onAsk ? search.onAsk(t) : setAsked(t))}
             onClear={() => {
               setF({ ...ANY });
               setAsked("");
