@@ -58,8 +58,11 @@ const csvCell = (s: string | number | undefined) => {
  * Batch-002 for the bulk reading (8 Dec 2026): one row per CV fingerprint that the
  * database does not hold and batch-001's ledger.csv never saw, so no CV is read twice.
  * Of the copies of one file the latest year folder is the one listed (OLD DATA = 0).
- * `skipped` counts the new fingerprints left out by their ledger status.
+ * `skipped` counts the new fingerprints left out by their ledger status. Batch-001's
+ * failed and unreadable reads are listed again (owner, 9 Dec), marked in `batch001`.
  */
+const RETRY = new Set(["failed", "unreadable"]);
+
 export function batch002(rows: ListedFile[], ledger: Map<string, string>) {
   const best = new Map<string, { row: ListedFile; copies: number }>();
   for (const r of rows) {
@@ -73,12 +76,12 @@ export function batch002(rows: ListedFile[], ledger: Map<string, string>) {
     }
   }
   const skipped: Record<string, number> = {};
-  const lines = ["fileHash,r2Key,ext,size,year,client,position,fileName,copies"];
+  const lines = ["fileHash,r2Key,ext,size,year,client,position,fileName,copies,batch001"];
   for (const [sha, { row, copies }] of [...best].sort((a, b) => a[1].row.key.localeCompare(b[1].row.key))) {
     const status = ledger.get(sha);
-    if (status !== undefined) { skipped[status || "unknown"] = (skipped[status || "unknown"] ?? 0) + 1; continue; }
+    if (status !== undefined && !RETRY.has(status)) { skipped[status || "unknown"] = (skipped[status || "unknown"] ?? 0) + 1; continue; }
     const ext = /\.([^.]+)$/.exec(row.name)?.[1]?.toLowerCase() ?? "";
-    lines.push([sha, row.key, ext, row.size, row.year, row.client, row.position, row.name, copies].map(csvCell).join(","));
+    lines.push([sha, row.key, ext, row.size, row.year, row.client, row.position, row.name, copies, status ?? ""].map(csvCell).join(","));
   }
   return { csv: lines.join("\n") + "\n", listed: lines.length - 1, newUnique: best.size, skipped };
 }

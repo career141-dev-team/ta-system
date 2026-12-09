@@ -35,15 +35,17 @@ const b = batch002([
   f("b", "x/2024/b new.DOCX", "2024"),        // latest copy wins
   f("c", "x/2023/c.pdf", "2023"),             // in batch-001: out
   f("d", "x/2025/d.pdf", "2025"),
+  f("e", "x/2025/e.pdf", "2025"),             // batch-001 failed: listed again
   f("s", "x/2025/s.xlsx", "2025", false, "sheet"),
-], new Map([["c", "known_person"]]));
-assert.equal(b.newUnique, 3);
-assert.equal(b.listed, 2);
+], new Map([["c", "known_person"], ["e", "failed"]]));
+assert.equal(b.newUnique, 4);
+assert.equal(b.listed, 3);
 assert.deepEqual(b.skipped, { known_person: 1 });
 assert.deepEqual(b.csv.trim().split("\n"), [
-  "fileHash,r2Key,ext,size,year,client,position,fileName,copies",
-  'b,x/2024/b new.DOCX,docx,10,2024,"SAMPLE, CO",ROLE,b new.DOCX,2',
-  'd,x/2025/d.pdf,pdf,10,2025,"SAMPLE, CO",ROLE,d.pdf,1',
+  "fileHash,r2Key,ext,size,year,client,position,fileName,copies,batch001",
+  'b,x/2024/b new.DOCX,docx,10,2024,"SAMPLE, CO",ROLE,b new.DOCX,2,',
+  'd,x/2025/d.pdf,pdf,10,2025,"SAMPLE, CO",ROLE,d.pdf,1,',
+  'e,x/2025/e.pdf,pdf,10,2025,"SAMPLE, CO",ROLE,e.pdf,1,failed',
 ]);
 
 console.log("sharepointfiles ok");
