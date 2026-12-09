@@ -100,7 +100,10 @@ export function AssignPanel({
     const p = el.current!.getBoundingClientRect();
     const right = anchor.right + 14 + p.width < innerWidth - 8;
     const left = innerWidth < 640 ? (innerWidth - p.width) / 2 : right ? anchor.right + 14 : Math.max(8, anchor.left - 14 - p.width);
-    setPos({ left, top: Math.min(Math.max(8, anchor.top - 24), innerHeight - p.height - 8) });
+    // Never above the window (9 Dec 2026: with 16 TAs the panel was taller than the window and its
+    // top, with the first TAs, sat under the top bar). The panel is capped at the window's height
+    // and the Who list scrolls inside it.
+    setPos({ left, top: Math.max(8, Math.min(anchor.top - 24, innerHeight - p.height - 8)) });
     gsap.fromTo(el.current, LIFT_OUT, { opacity: 1, y: 0, scale: 1, duration: DUR.fast });
   }, [anchor]);
   useEffect(() => {
@@ -126,7 +129,7 @@ export function AssignPanel({
       role="dialog"
       aria-label={`${name} on ${jobTitle}`}
       style={{ left: pos.left, top: pos.top, opacity: 0 }}
-      className="fixed z-[80] w-[max(23.75rem,290px)] max-w-[calc(100vw-16px)] rounded-lg bg-surface p-[max(1.375rem,16px)] shadow-float"
+      className="fixed z-[80] flex max-h-[calc(100dvh-16px)] w-[max(23.75rem,290px)] max-w-[calc(100vw-16px)] flex-col rounded-lg bg-surface p-[max(1.375rem,16px)] shadow-float"
     >
       <h3 className="text-h3 font-medium text-ink">{name}</h3>
       <p className="truncate text-small text-ink-3">{jobTitle}</p>
@@ -139,7 +142,7 @@ export function AssignPanel({
       ) : (
         <>
           <p className="mt-4 mb-2 text-caption font-medium uppercase text-ink-3">Who</p>
-          <div className="flex flex-col gap-1">
+          <div className="-mx-1 flex min-h-0 shrink flex-col gap-1 overflow-y-auto px-1">
             {TAS.map((t) => {
               const n = t.week + (extra[t.id] ?? 0);
               const full = busy({ ...t, week: n });
