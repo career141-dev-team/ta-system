@@ -3148,7 +3148,17 @@ export default defineSchema({
     key: v.string(), year: v.string(), client: v.optional(v.string()), position: v.optional(v.string()),
     name: v.string(), size: v.number(), sha256: v.string(),
     kind: v.union(v.literal("cv"), v.literal("sheet"), v.literal("other")),
-  }).index("by_key", ["key"]).index("by_sha256", ["sha256"]).index("by_year_client", ["year", "client"]),
+  }).index("by_key", ["key"]).index("by_sha256", ["sha256"]).index("by_year_client", ["year", "client"])
+    .index("by_place", ["year", "client", "position"]),
+
+  /** The Master Sheet's positions (9 Dec): one per year / client / position folder of the old
+   *  library, with counts and the L sheets read from it. Built by pastWork/positions:build. */
+  pastPositions: defineTable({
+    year: v.string(), client: v.string(), position: v.string(), label: v.string(),
+    cvs: v.number(), sheets: v.number(), other: v.number(), people: v.number(),
+    assignmentIds: v.array(v.id("pastAssignments")),
+  }).index("by_place", ["year", "client", "position"])
+    .searchIndex("search_label", { searchField: "label", filterFields: ["year"] }),
 
   /** Calls made to find a contact number for somebody being headhunted. */
   refereeCalls: defineTable({

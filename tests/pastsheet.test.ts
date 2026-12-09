@@ -70,3 +70,13 @@ assert.equal(colomboDayStart(Date.parse("2026-12-03T18:29:00Z")), Date.parse("20
 assert.equal(colomboDayStart(Date.parse("2026-12-03T18:31:00Z")), Date.parse("2026-12-03T18:30:00Z"));
 
 console.log("past sheet: ok");
+
+// The Master sheet file view (9 Dec): one tab as a table, empty columns dropped. Made-up rows.
+import { sheetRows } from "../convex/ui/masterSheetRules";
+const t1 = sheetRows([
+  { name: "Sample One", url: "https://linkedin.com/in/sample-one", comment: "interested", extra: [{ tab: "L1", k: "Call 1", v: "12 Mar" }, { tab: "L2", k: "Other tab", v: "x" }] },
+  { name: "Sample Two", extra: [{ tab: "L1", k: "Call 1", v: "13 Mar" }, { tab: "L1", k: "Call 2", v: "14 Mar" }] },
+], "L1");
+assert.deepEqual(t1.columns, ["Name", "LinkedIn", "Call 1", "Call 2", "Comment"]);
+assert.deepEqual(t1.rows[1], ["Sample Two", "", "13 Mar", "14 Mar", ""]);
+console.log("sheetRows ok");

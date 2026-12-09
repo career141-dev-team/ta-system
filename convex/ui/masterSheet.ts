@@ -4,13 +4,15 @@
  * only says whether one is on file. The only writes are a person's own saved shortcuts.
  */
 import { v } from "convex/values";
-import { mutation, query, type QueryCtx } from "../_generated/server";
+import { paginationOptsValidator } from "convex/server";
+import { internalQuery, mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { NotSignedIn, uiUser } from "./me";
 import { isGone } from "../../src/lib/bin";
 import { profileSlug } from "../lib/samePerson";
 import { isDeskWideUser } from "../ta/guard";
-import { cleanDetails, colomboDayStart, hasWords, hide, outcomeOf, overviewOf, pageOf, USES_A_DAY, whyOf, type Outcome } from "./masterSheetRules";
+import { yearRank } from "../lib/sharePointFiles";
+import { cleanDetails, colomboDayStart, hasWords, hide, outcomeOf, overviewOf, pageOf, sheetRows, USES_A_DAY, whyOf, type Outcome } from "./masterSheetRules";
 
 const LISTS_A_PAGE = 6;
 const PEOPLE_A_PAGE = 10;
@@ -472,5 +474,185 @@ export const helped = mutation({
     const on = idea.helped.includes(me!._id);
     await ctx.db.patch(idea._id, { helped: on ? idea.helped.filter((u) => u !== me!._id) : [...idea.helped, me!._id] });
     return { ok: true as const };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// The library laid out like Openings (9 Dec 2026, owner): Year > Client > Position,
+// built by pastWork/positions:build. CVs are not read yet, so a CV is its file, with
+// the person only when the same file is already a candidate here.
+
+const POSITIONS_A_PAGE = 24;
+const FILES_A_PAGE = 30;
+const SHEET_ROWS_A_PAGE = 50;
+const ROOT_KEY = "sharepoint/CVUploads/ORIGINAL/";
+
+const positionCard = (p: Doc<"pastPositions">) => ({
+  id: p._id as string,
+  year: p.year,
+  client: hide(p.client) ?? p.client,
+  position: p.position ? (hide(p.position) ?? p.position) : `Files in ${p.client}`,
+  cvs: p.cvs,
+  sheets: p.sheets,
+  lists: p.assignmentIds.length,
+  people: p.people,
+});
+
+/** The year tabs: how many positions and CVs each holds, newest first. */
+export const years = query({
+  args: { as: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { no } = await who(ctx, args.as);
+    if (no) return refused(no);
+    // ponytail: a few thousand small rows read whole; keep a stored count if this grows past ~10k.
+    const all = await ctx.db.query("pastPositions").collect();
+    const by = new Map<string, { year: string; positions: number; cvs: number }>();
+    for (const p of all) {
+      const y = by.get(p.year) ?? { year: p.year, positions: 0, cvs: 0 };
+      y.positions++;
+      y.cvs += p.cvs;
+      by.set(p.year, y);
+    }
+    return { ok: true as const, built: all.length > 0, years: [...by.values()].sort((a, b) => yearRank(a.year) - yearRank(b.year)) };
+  },
+});
+
+/** One year's positions, client A-Z, a page at a time; or found by words across the years. */
+export const positions = query({
+  args: {
+    year: v.optional(v.string()),
+    client: v.optional(v.string()),
+    q: v.optional(v.string()),
+    paginationOpts: paginationOptsValidator,
+    as: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { no } = await who(ctx, args.as);
+    if (no) return refused(no);
+    const asked = (args.q ?? "").trim().slice(0, 100);
+    if (asked) {
+      const found = await ctx.db
+        .query("pastPositions")
+        .withSearchIndex("search_label", (q) => (args.year ? q.search("label", asked).eq("year", args.year) : q.search("label", asked)))
+        .take(POSITIONS_A_PAGE * 2);
+      return { ok: true as const, page: found.map(positionCard), isDone: true, continueCursor: "" };
+    }
+    if (!args.year) return refused("Pick a year.");
+    const numItems = Math.min(args.paginationOpts.numItems, POSITIONS_A_PAGE);
+    const out = await ctx.db
+      .query("pastPositions")
+      .withIndex("by_place", (q) => (args.client ? q.eq("year", args.year!).eq("client", args.client) : q.eq("year", args.year!)))
+      .paginate({ ...args.paginationOpts, numItems });
+    return { ok: true as const, page: out.page.map(positionCard), isDone: out.isDone, continueCursor: out.continueCursor };
+  },
+});
+
+/** A position's page: its header, the read L sheets with what happened, and its sheet files. */
+export const position = query({
+  args: { id: v.string(), as: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { no } = await who(ctx, args.as);
+    if (no) return refused(no);
+    const id = ctx.db.normalizeId("pastPositions", args.id);
+    const p = id ? await ctx.db.get(id) : null;
+    if (!p) return refused("That position is not here any more.");
+    const outcomes: Record<Outcome, number> = { interested: 0, cv: 0, not: 0, noAnswer: 0, unknown: 0 };
+    let saved = 0;
+    const lists = [];
+    const readKeys = new Map<string, string>();
+    for (const aid of p.assignmentIds) {
+      const a = await ctx.db.get(aid);
+      if (!a) continue;
+      lists.push(card(a));
+      readKeys.set(`sharepoint${a.path}/${a.fileName}`, a._id);
+      // ponytail: 1,500 people a list, as list() reads; the biggest old lists are under 600.
+      for (const x of await ctx.db.query("pastProfiles").withIndex("by_assignment", (q) => q.eq("assignmentId", aid)).take(1500)) {
+        saved++;
+        outcomes[outcomeOf(x.comment, x.extra)] += 1;
+      }
+    }
+    const files = await ctx.db
+      .query("pastFiles")
+      .withIndex("by_place", (q) => q.eq("year", p.year).eq("client", p.client || undefined).eq("position", p.position || undefined))
+      .take(2000);
+    return {
+      ok: true as const,
+      position: positionCard(p),
+      overview: { saved, approached: saved - outcomes.unknown, ...outcomes },
+      lists,
+      sheetFiles: files
+        .filter((f) => f.kind === "sheet")
+        .map((f) => ({ key: f.key, name: f.name, size: f.size, listId: readKeys.get(f.key) })),
+    };
+  },
+});
+
+/** A position's CVs, a page at a time: the file, and the person when we already hold that file. */
+export const files = query({
+  args: { id: v.string(), q: v.optional(v.string()), paginationOpts: paginationOptsValidator, as: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { no } = await who(ctx, args.as);
+    if (no) return refused(no);
+    const id = ctx.db.normalizeId("pastPositions", args.id);
+    const p = id ? await ctx.db.get(id) : null;
+    if (!p) return refused("That position is not here any more.");
+    const out = await ctx.db
+      .query("pastFiles")
+      .withIndex("by_place", (q) => q.eq("year", p.year).eq("client", p.client || undefined).eq("position", p.position || undefined))
+      .paginate({ ...args.paginationOpts, numItems: Math.min(args.paginationOpts.numItems, FILES_A_PAGE) });
+    const asked = (args.q ?? "").slice(0, 100);
+    // ponytail: words filter the page read, not the folder; folders hold a few hundred CVs.
+    const cvs = out.page.filter((f) => f.kind === "cv" && hasWords(asked, f.name));
+    const page = await Promise.all(cvs.map(async (f) => {
+      const c = await ctx.db.query("candidates").withIndex("by_fileHash", (q) => q.eq("fileHash", f.sha256)).first();
+      const held = c && !c.mergedInto ? c : null;
+      return {
+        key: f.key,
+        name: f.name,
+        size: f.size,
+        ext: (f.name.match(/\.(\w+)$/)?.[1] ?? "").toLowerCase(),
+        person: held ? { candidateId: held._id as string, name: hide(held.fullName), title: hide(held.currentJobTitle) } : undefined,
+      };
+    }));
+    return { ok: true as const, page, isDone: out.isDone, continueCursor: out.continueCursor };
+  },
+});
+
+/** A read sheet as the team kept it: its tabs, and one tab's rows with every column. */
+export const sheetFile = query({
+  args: { listId: v.string(), tab: v.optional(v.string()), page: v.optional(v.number()), as: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { no } = await who(ctx, args.as);
+    if (no) return refused(no);
+    const id = ctx.db.normalizeId("pastAssignments", args.listId);
+    const a = id ? await ctx.db.get(id) : null;
+    if (!id || !a) return refused("That sheet is not here any more.");
+    const tabs = (await ctx.db.query("pastTabs").withIndex("by_assignment", (q) => q.eq("assignmentId", id)).take(40)).sort((x, y) => x.sheet - y.sheet);
+    const tab = tabs.find((t) => t.name === args.tab) ?? tabs[0];
+    const all = await ctx.db.query("pastProfiles").withIndex("by_assignment", (q) => q.eq("assignmentId", id)).take(1500);
+    const rows = all.filter((p) => !tab || (p.tabs ?? []).includes(tab.name) || (!p.tabs && p.sheet === tab.sheet)).sort((x, y) => x.row - y.row);
+    const sheet = sheetRows(rows, tab?.name);
+    const { rows: shown, ...paging } = pageOf(sheet.rows, args.page, SHEET_ROWS_A_PAGE);
+    return {
+      ok: true as const,
+      file: { name: a.fileName, key: `sharepoint${a.path}/${a.fileName}` },
+      tabs: tabs.map((t) => t.name),
+      tab: tab?.name,
+      columns: sheet.columns,
+      rows: shown,
+      ...paging,
+    };
+  },
+});
+
+/** The file link's check: a library file, for someone on the desk (pastFile:link signs it). */
+export const fileFor = internalQuery({
+  args: { key: v.string() },
+  handler: async (ctx, { key }) => {
+    const { no } = await who(ctx);
+    if (no) return refused(no);
+    if (!key.startsWith(ROOT_KEY)) return refused("That file is not in the old library.");
+    const f = await ctx.db.query("pastFiles").withIndex("by_key", (q) => q.eq("key", key)).first();
+    return f ? { ok: true as const, name: f.name } : refused("That file is not in the old library.");
   },
 });

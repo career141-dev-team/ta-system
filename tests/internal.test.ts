@@ -85,6 +85,13 @@ const ALLOWED_PUBLIC = new Set<string>([
   // People hunted for a position, and the Idea Hub (3 Dec).
   "ui/masterSheet:hunted",
   "ui/masterSheet:browse",
+  // The library laid out like Openings (9 Dec): positions, their CVs, sheets, file links.
+  "ui/masterSheet:years",
+  "ui/masterSheet:positions",
+  "ui/masterSheet:position",
+  "ui/masterSheet:files",
+  "ui/masterSheet:sheetFile",
+  "ui/pastFile:link",
   "ui/masterAsk:read",
   "ui/masterSheet:ideas",
   "ui/masterSheet:addIdea",
