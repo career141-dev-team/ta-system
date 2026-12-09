@@ -24,6 +24,7 @@ export const PAGES: [string, string][] = [
   ["/strategy/manage", "Strategy list"],
   ["/database", "Database"],
   ["/master-sheet", "Master Sheet"],
+  ["/master-sheet/chat", "Ask AURA"],
   ["/linkedin-search", "LinkedIn Search"],
   ["/excel-tables", "Excel Tables"],
   ["/ta-track", "TA Track"],
