@@ -40,7 +40,7 @@ An Openings card shows a red "Confidential" pill with a lock (`ui/openings:list`
 - Another post (`ui/posts:moveCvs` with `applicationIds`; omitted = all): same opening, from a paused post into a live one, stage kept.
 - Copy to another opening (`ui/posts:moveToOpening`, the old name): needs manage on both openings, an active destination and a live post (asked only when there are several). The original application stays untouched; a new one is inserted as `new_cvs` with `movedFrom` {opening and post titles, by, at, copied} shown on its row ("Copied from"; older rows without `copied` read "Moved from"). Only the person, CV, source and salary/notice facts are carried, never scores, answers, messages, notes or the claim. Only unowned rows in new_cvs / matched_candidates / rejected copy; someone already on the destination is left where they are. Pause is not required. The Move / Copy button waits for Start workday like Shortlist; Escape leaves tick mode.
 
-LinkedIn Job applicant rows read like Database CVs (the whole row opens the CV; Not a fit and Shortlist show on hover, always on touch) and use its Filters panel (2 Dec 2026, `DatabaseCvsView.FiltersPanel`; replaced the old drawer, so there is no age or industry-typing filter), plus a search box; order starts "Newest first". `ui/opening:postApplicants` sends `score` (the JD match; none until the JD is approved and the CV scored) and the filter tags (industries, recent school, nationality); rows with nothing on record say "years / notice not on file". An applicant with a LinkedIn profile on record gets an "in" link beside the name (`linkedinUrl`; only linkedin.com addresses are followed, `filters.profileUrl`). With none on record the row shows a greyed mark and a pencil to type one in (`ui/manage:addLinkedin`; not offered on another recruiter's claim). The post form's Referee opening switch is stored on the post (`jobPosts.referee`, via `ui/posts:addPost` / `updatePost`, read by `ui/posts:list`); a referee post shows a "Referee opening" chip on its card and header. It is a label only: it changes no routing or messages, and is separate from the opening's own referee mark.
+LinkedIn Job applicant rows read like Database CVs (the whole row opens the CV; Not a fit and Shortlist show on hover, always on touch) and use its Filters panel (2 Dec 2026, `DatabaseCvsView.FiltersPanel`; since 8 Dec 2026 Database CVs, Search "See all", LinkedIn Job and Scoops all load non-identifying chip facts once per listed batch via `useChipFacts` -> `POST /api/ui/chip-facts` -> `services/chip-search` `POST /facts`, powering Gender, district/town Location lineage, the 9-step `CHIP_LEVELS` ladder, multi-select `AGE_BANDS` + "Age not known", Languages, unified multi-select Qualifications, Company type, Worked in and Skills chips, falling back to record fields when a card is missing), plus a search box; order starts "Newest first". `ui/opening:postApplicants` sends `score` (the JD match; none until the JD is approved and the CV scored) and the filter tags (industries, recent school, nationality); rows with nothing on record say "years / notice not on file". An applicant with a LinkedIn profile on record gets an "in" link beside the name (`linkedinUrl`; only linkedin.com addresses are followed, `filters.profileUrl`). With none on record the row shows a greyed mark and a pencil to type one in (`ui/manage:addLinkedin`; not offered on another recruiter's claim). The post form's Referee opening switch is stored on the post (`jobPosts.referee`, via `ui/posts:addPost` / `updatePost`, read by `ui/posts:list`); a referee post shows a "Referee opening" chip on its card and header. It is a label only: it changes no routing or messages, and is separate from the opening's own referee mark.
 
 ## AURA's Pipeline reply counts
 
@@ -251,6 +251,7 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - Owner flags (do not decide alone): anything that changes what users see on `/openings`, Overview, status labels, dashboard wording, or what candidates receive (JD prompts feed adverts; snippets); status/automation effects; access rules; Bin retention. Never touch the live server/backend without the owner's explicit go-ahead in conversation.
 
 ## History
+- 2026-12-08 `hdbinath/chip-filters`: Database CVs, LinkedIn Job, Scoops and Database Search "See all" share chip-backed list filtering (`apps/new-ui/src/app/openings/[id]/filters.ts` + `useChipFacts` in `DatabaseCvsView.tsx` -> `POST /api/ui/chip-facts` -> `services/chip-search` `POST /facts`): Gender, Location place chain (with stripped district names and GeoNames fallback), 9-step `CHIP_LEVELS`, multi-select `AGE_BANDS` + "Age not known", Languages, unified multi-select Qualifications, Company type, Worked in, and clickable Skills chips, with automatic record fallback if chip-search is down or a candidate has no card yet.
 - 2026-12-02 `sanjeev200009/chip-match-live`: ta/requirements applyExtraction and markExtractionFailed start Database matches (matching/startMatch) when the opening's JD is approved - the backend now starts matching after approval; before, only the old app's server did. See database-search.
 - 2026-12-02 profile-feedback-merge PR: touches shared files only - `refereeCalls.linkVaultId` (optional, the Excel Tables row a call was written on; schema, types, model/tables) and `saveLinkCall` / `repo.saveLinkCall` (a referee call logged from an Excel row). Nothing in this feature changes; see the excel-tables skill.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
@@ -279,9 +280,9 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - 2026-11-29 New opening knows every place in Sri Lanka (radius step 2): a city found in the list (`apps/new-ui/src/lib/places.ts` over `public/lk-places.json`, the backend's `lkPlacesCore.ts` copied by `scripts/build-lk-places.ts --copy`) shows "· 15 km" in its pill (a small menu: 5-50 km / Anywhere, a line naming the towns covered); "+ Add a city" lists places with their district; AURA asks only for a shared or unknown name; "within 20 km" in the brief or a correction sets it. Saved as `workLocations[].lat/lng/radiusKm` through `createFields`. Nothing reads the distance yet (steps 3-4).
 
 <!-- skill-meta
-verified-commit: 803acced
-verified-hash: c0da969aede9f920e6764f0fbed47038964d0ead
-verified-date: 2026-12-02
+verified-commit: e293e3e4
+verified-hash: 33a17f8fe0adc444f726803a7df070d6c3085b93
+verified-date: 2026-12-09
 sources:
   convex/ta/openings.ts
   convex/ta/openingAccess.ts
@@ -322,4 +323,9 @@ sources:
   src/components/PostManager.tsx
   src/data/convex/map.ts
   docs/work-locations.md
+  src/app/api/ui/chip-facts/route.ts
+  apps/new-ui/src/app/openings/[id]/filters.ts
+  apps/new-ui/src/app/openings/[id]/DatabaseCvsView.tsx
+  apps/new-ui/src/app/openings/[id]/LinkedInJobView.tsx
+  apps/new-ui/src/app/openings/[id]/ScoopsView.tsx
 -->

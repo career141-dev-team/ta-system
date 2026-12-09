@@ -152,6 +152,19 @@ export async function candidateOffers(openingId: string, appId: string): Promise
   return got?.ok ? (got.offers ?? []) : null;
 }
 
+/** Non-identifying chip facts for up to 200 listed candidates (8 Dec 2026); null on failure so filters fall back cleanly. */
+export async function chipFacts<T = unknown>(openingId: string | null | undefined, ids: string[]): Promise<Record<string, T> | null> {
+  if (!LIVE || !ids.length) return null;
+  const url = `${OLD_SERVER}/api/ui/chip-facts`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await cvHeaders(url)) },
+    body: JSON.stringify(openingId ? { openingId, ids } : { ids }),
+  }).catch(() => null);
+  const got = (await res?.json().catch(() => null)) as { ok?: boolean; facts?: Record<string, T> } | null;
+  return got?.ok && got.facts && typeof got.facts === "object" ? got.facts : null;
+}
+
 function CvSession() {
   const session = useSessionHeaders();
   useEffect(() => {

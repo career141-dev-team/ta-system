@@ -17,6 +17,8 @@ import { firstNameIn } from "./live";
 
 export type Person = {
   id: string;
+  /** The candidate record id when `id` is an application id (LinkedIn Job, Scoops). */
+  candidateId?: string;
   name: string;
   title: string;
   company: string;

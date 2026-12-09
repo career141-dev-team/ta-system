@@ -3,10 +3,11 @@
 import { ViewSkeleton } from "@/app/Skeleton";
 import { door, jobFromAddress, useDoorMutation, useDoorQuery, useLive, type Answer, type DoorDone, cvUrl } from "@/lib/backend";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DUR, EASE, gsap, useExit, useGSAP, swapIn, useSwap } from "@/lib/gsap";
 import { BackButton, LinkedInIcon } from "./PipelineBoard";
-import { CareerColumns, FilterChips, FiltersPanel, NEWEST, ROW_ACT, ROW_CHECK, ROW_PAD, ROW_WHO, Ring, bySort, chipsOf, countOf, factTicks, keep, periodOf, rowGrid, usePanelFilters } from "./DatabaseCvsView";
+import { CareerColumns, FilterChips, FiltersPanel, NEWEST, ROW_ACT, ROW_CHECK, ROW_PAD, ROW_WHO, Ring, bySort, chipsOf, countOf, factTicks, keep, periodOf, rowGrid, useChipFacts, usePanelFilters, type ChipFacts } from "./DatabaseCvsView";
+import { HOME } from "../createRules";
 import type { Person } from "../../database/aura";
 import { usePlaces } from "@/lib/places";
 import CvPages, { warmPdf } from "./CvPages";
@@ -111,7 +112,7 @@ const WHO: MenuOption[] = [
 
 /** A scoop as the shared Database CVs filters and ticks read a person. */
 const toPerson = (s: Scoop): Person => ({
-  id: s.id, name: s.name, title: s.title, company: s.company, city: s.location, cv: s.cv, years: s.years,
+  id: s.id, candidateId: s.candidateId, name: s.name, title: s.title, company: s.company, city: s.location, cv: s.cv, years: s.years,
   notice: Math.round(s.notice / 30), noticeDays: s.notice,
   gender: s.gender, education: s.education, quals: s.quals ?? (s.education ? [s.education] : []),
   industries: s.industries, school: s.school, nationality: s.nationality, country: s.country,
@@ -119,8 +120,8 @@ const toPerson = (s: Scoop): Person => ({
 });
 
 /** The search box and the Scoops-only "who" choice; everything else is the Filters panel. */
-function matches(s: Scoop, f: { q: string; who: string }) {
-  if (!matchesAll(f.q, s.name, s.title, s.company, s.location, ...(s.career ?? []).flatMap((c) => [c.title, c.company]))) return false;
+function matches(s: Scoop, f: { q: string; who: string }, chip?: ChipFacts) {
+  if (!matchesAll(f.q, s.name, s.title, s.company, s.location, ...(chip?.skills ?? []), ...(chip?.quals ?? []), ...(s.career ?? []).flatMap((c) => [c.title, c.company]))) return false;
   if (f.who === "open") return !s.mine && !s.lockedBy;
   if (f.who === "mine") return !!s.mine;
   if (f.who === "today") return s.sentDay === "today";
@@ -358,8 +359,13 @@ export default function ScoopsView() {
     setRemoved(null);
     setNotice((n) => ({ bold, rest, warn, n: (n?.n ?? 0) + 1 }));
   };
-  const byChosen = bySort(pf.sort);
-  const shown = list.filter((s) => matches(s, applied) && keep(pf)(toPerson(s))).sort((a, b) => byChosen(toPerson(a), toPerson(b)));
+  const scoopPeople = useMemo(() => list.map(toPerson), [list]);
+  const candidateIds = useMemo(() => scoopPeople.map((p) => p.candidateId ?? p.id), [scoopPeople]);
+  const facts = useChipFacts(job, candidateIds);
+  const byChosen = bySort(pf.sort, facts);
+  const shown = list
+    .filter((s) => matches(s, applied, facts.get(s.candidateId ?? s.id)) && keep(pf, HOME, facts)(toPerson(s)))
+    .sort((a, b) => byChosen(toPerson(a), toPerson(b)));
   // The ticked scoops for the tick bar's Export / Add to opening (PR 3, 30 Nov 2026):
   // signed in the server builds the file and keeps the claim lock; signed out the
   // sample rows below (never another TA's claim).
@@ -1168,7 +1174,8 @@ export default function ScoopsView() {
         <FiltersPanel
           applied={pf}
           base={NEWEST}
-          rows={list.map(toPerson)}
+          rows={scoopPeople}
+          facts={facts}
           places={places}
           onLive={setPf}
           onAsk={(q) => setFilters({ q })}

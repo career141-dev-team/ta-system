@@ -1,8 +1,33 @@
-import type { MenuOption } from "./PillMenu";
+import type { Person } from "../../database/aura";
 import { COUNTRIES, HOME } from "../createRules";
 
-// The TA System's list filters, shared by every candidate list in an opening
-// (Scoops, LinkedIn Job applicants), so the same words filter the same way.
+export type MenuOption = {
+  value: string;
+  label: string;
+  hint?: string;
+  dot?: string;
+  pillLabel?: string;
+};
+
+// The TA System's list filters, shared by every candidate list in AURA
+// (Database CVs, Database Search "See all", LinkedIn Job applicants, Scoops),
+// reading each person's chip card when present and falling back cleanly when not.
+
+export type ChipFacts = {
+  gender: "female" | "male" | null;
+  places: string[];
+  hasSubCountryPlace: boolean;
+  level: number | null;
+  age: number | null;
+  years: number | null;
+  noticeDays: number | null;
+  nationality: string | null;
+  languages: string[];
+  skills: string[];
+  quals: string[];
+  companyTypes: string[];
+  workedIn: string[];
+};
 
 export const EXPERIENCE: MenuOption[] = [
   { value: "", label: "Any experience" },
@@ -24,10 +49,8 @@ export const FIELD_PILL =
   "flex h-[max(2.6rem,34px)] items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface px-[max(1.1rem,12px)] text-small";
 
 /* ---------- One filter set for every candidate list (meeting 26 Nov 2026) ----------
- * Owner: "keep it the same for all the filters, don't reduce" - gender, education,
- * location and one notice list on every screen. Nothing on file always passes: most
- * records hold no gender or notice, and a filter that drops them empties the list
- * without saying why (the search fault fixed 25 Nov). */
+ * Owner: "keep it the same for all the filters, don't reduce" - gender, qualifications,
+ * location and one notice list on every screen. */
 
 export const GENDERS: MenuOption[] = [
   { value: "", label: "Any gender" },
@@ -45,6 +68,33 @@ export const NOTICES: MenuOption[] = [
   { value: "0-60", label: "2 months" },
   { value: "0-90", label: "3 months" },
 ];
+
+/** The chip search's 9-step level ladder (convex/lib/search/lists/levels.ts) + unknown. */
+export const CHIP_LEVELS = [
+  "Trainee / Intern",
+  "Executive / Officer / Associate",
+  "Senior Executive / Senior Officer",
+  "Assistant Manager / Team Lead / Supervisor",
+  "Manager",
+  "Senior Manager",
+  "Head / AGM / DGM / Associate Director",
+  "GM / Director / VP",
+  "C-suite / MD / CEO",
+  "Level not known",
+] as const;
+
+/** Multi-select age bands + unknown (8 Dec 2026). Unknown ages stay out unless "Age not known" is ticked. */
+export const AGE_BANDS = ["Under 25", "25 – 35", "36 – 45", "Over 45", "Age not known"] as const;
+
+export function inAgeBand(age: number | null | undefined, band: string): boolean {
+  if (band === "Age not known") return age == null || Number.isNaN(age);
+  if (age == null || Number.isNaN(age)) return false;
+  if (band === "Under 25") return age < 25;
+  if (band === "25 – 35") return age >= 25 && age <= 35;
+  if (band === "36 – 45" || band === "35 – 45") return age >= 36 && age <= 45;
+  if (band === "Over 45") return age > 45;
+  return false;
+}
 
 /** A "lo-hi" band; empty = any; nothing on file passes. */
 export const inBand = (v: number | null | undefined, band: string) => {
@@ -125,9 +175,8 @@ export const localOf = (p: { country?: string | null; nationality?: string | nul
   return null;
 };
 
-/** Levels offered on every list, each with the ways a CV writes it (matched in lower
- *  case with dots and apostrophes taken out, so "B.Sc" and "Master's" read). */
-const LEVELS: [string, RegExp][] = [
+/** Degree levels offered as fallback when a candidate has no chip card yet. */
+const EDU_LEVELS: [string, RegExp][] = [
   ["Doctorate (PhD)", /\b(phd|dphil|dba|doctorate|doctoral)\b/],
   ["Master's degree", /\b(masters|master (of|in|degree)|m ?sc|mba|m ?eng|m ?com|m ?phil|m ?tech|llm|ma|med|mca|mpa)\b/],
   ["Bachelor's degree", /\b(bachelors?|b ?sc|b ?eng|b ?com|b ?tech|ba|bba|bbm|bit|bis|bca|bed|llb|mbbs|bds)\b/],
@@ -138,8 +187,8 @@ const LEVELS: [string, RegExp][] = [
 /** "Any education", the levels, then the file's own values. */
 export const withLevels = ([any, ...own]: MenuOption[]): MenuOption[] => [
   any,
-  ...LEVELS.map(([l]) => ({ value: l, label: l })),
-  ...own.filter((o) => !LEVELS.some(([l]) => low(l) === low(o.value))),
+  ...EDU_LEVELS.map(([l]) => ({ value: l, label: l })),
+  ...own.filter((o) => !EDU_LEVELS.some(([l]) => low(l) === low(o.value))),
 ];
 
 /** The education values a list can offer (the levels, then degrees and certificates on these rows). */
@@ -213,6 +262,32 @@ export function placeMatches(location: string | null | undefined, place: string,
   return parts.some((part) => inDistrict(d, part));
 }
 
+/** Chip-first location check: matches any place in the card's lineage (town, district, province, country),
+ *  also allowing a Colombo neighbourhood ("Bambalapitiya", "Pettah") named in `p.city` when its district
+ *  agrees with the card, and falling back to `placeMatches` when no card or only a country was resolved. */
+export function chipPlaceMatches(
+  p: { city?: string | null; country?: string | null },
+  chip: ChipFacts | undefined,
+  place: string,
+): boolean {
+  if (!place) return true;
+  if (chip?.places.length) {
+    if (chip.places.some((pl) => low(pl) === low(place))) return true;
+    if (!chip.hasSubCountryPlace && !isCountry(place)) {
+      return placeMatches(p.city, place, p.country);
+    }
+    const isDist = DISTRICTS.some((d) => low(d) === low(place));
+    if (!isCountry(place) && !isDist) {
+      const dist = districtOf(place);
+      if (dist && chip.places.some((pl) => low(pl) === low(dist))) {
+        return placeMatches(p.city, place, p.country);
+      }
+    }
+    return false;
+  }
+  return placeMatches(p.city, place, p.country);
+}
+
 /** "Any location", Sri Lanka's districts (so the list is never empty), then the rows' other places. */
 export const locationChoices = (values: (string | null | undefined)[]): MenuOption[] => [
   { value: "", label: "Any location" },
@@ -233,9 +308,289 @@ export function factsMatch(p: Facts, f: { gender?: string; education?: string; l
   if (f.gender && p.gender && low(p.gender) !== low(f.gender)) return false;
   if (f.education) {
     const t = low(educationText(p));
-    const level = LEVELS.find(([l]) => l === f.education)?.[1];
+    const level = EDU_LEVELS.find(([l]) => l === f.education)?.[1];
     if (t && !(level ? level.test(t.replace(/[.'’]/g, "")) : t.includes(low(f.education)))) return false;
   }
   if (f.location && p.location && !low(p.location).includes(low(f.location))) return false;
   return true;
+}
+
+/* ---------- Shared Filters Panel state & pure keep() engine (8 Dec 2026) ---------- */
+
+export const LISTS = [
+  ["company", "Company"],
+  ["past", "Past companies"],
+  ["companyTypes", "Company type"],
+  ["skills", "Skills"],
+  ["schools", "Schools"],
+  ["industries", "Industries"],
+  ["titles", "Job titles"],
+  ["qualifications", "Qualifications"],
+  ["nationality", "Nationality"],
+  ["workedIn", "Worked in"],
+  ["languages", "Languages"],
+] as const;
+
+export type ListKey = (typeof LISTS)[number][0];
+
+export const FITS = [
+  { value: "any", label: "Any fit" },
+  { value: "strong", label: "Strong fit (75+)" },
+  { value: "worth", label: "Worth a look (60 – 74)" },
+  { value: "loose", label: "Loose fit (under 60)" },
+  { value: "unscored", label: "Not scored yet" },
+] as const;
+export type FitValue = (typeof FITS)[number]["value"];
+export const fitBand = (score: number): Exclude<FitValue, "any"> =>
+  score >= 75 ? "strong" : score >= 60 ? "worth" : score > 0 ? "loose" : "unscored";
+export const fitLabel = (v: FitValue) => FITS.find((x) => x.value === v)?.label ?? v;
+
+export type SortKey = "new" | "fit" | "years" | "notice";
+export const SORTS: { value: SortKey; label: string }[] = [
+  { value: "new", label: "Newest first" },
+  { value: "fit", label: "Best fit first" },
+  { value: "years", label: "Most experience first" },
+  { value: "notice", label: "Shortest notice first" },
+];
+
+export type Filters = {
+  fit: FitValue;
+  /** A NOTICES band ("0-30" = a month at most); "" = any; not on file passes. */
+  notice: string;
+  gender: string;
+  /** Legacy single-select education field, migrated into lists.qualifications on read. */
+  education: string;
+  /** Places picked in Location (a district = everyone in it, an area = only there); any one matches. */
+  where: string[];
+  minYears: number | null;
+  maxYears: number | null;
+  lists: Record<ListKey, string[]>;
+  sort: SortKey;
+  /** Pending / ladder multi-select fields ("level", "age", plus hidden "english", "addons"). */
+  pending: Record<string, string[]>;
+};
+
+const NO_LISTS = Object.fromEntries(LISTS.map(([k]) => [k, []])) as unknown as Record<ListKey, string[]>;
+export const ANY: Filters = {
+  fit: "any",
+  notice: "",
+  gender: "",
+  education: "",
+  where: [],
+  minYears: null,
+  maxYears: null,
+  lists: NO_LISTS,
+  sort: "fit",
+  pending: {},
+};
+/** LinkedIn Job and Scoops start in arrival order, which their lists already have. */
+export const NEWEST: Filters = { ...ANY, sort: "new" };
+
+/** Level and Age are live from chip cards; English level and Add-ons remain hidden until wired. */
+export const SHOW_PENDING = new Set<string>(["level", "age"]);
+export const PENDING: { key: string; label: string; options?: readonly string[]; group: 1 | 2 | 3 }[] = [
+  { key: "level", label: "Level", group: 1, options: CHIP_LEVELS },
+  { key: "english", label: "English level", group: 2, options: ["Basic", "Good", "Fluent", "Native"] },
+  { key: "age", label: "Age", group: 2, options: AGE_BANDS },
+  { key: "addons", label: "Add-ons and backups", group: 3, options: ["Add-ons only", "Backups only"] },
+];
+
+const LEVEL_SET = new Set<string>(CHIP_LEVELS);
+const AGE_SET = new Set<string>(AGE_BANDS);
+
+/** Restores saved panel filters while dropping outdated Figma level labels and migrating legacy keys. */
+export function readFilters(text: string): Filters {
+  try {
+    const saved = (text ? JSON.parse(text) : {}) as Partial<Filters>;
+    const rawLists = (saved.lists ?? {}) as Partial<Record<ListKey, unknown>>;
+    const lists = { ...NEWEST.lists };
+    for (const [k] of LISTS) {
+      const v = rawLists[k];
+      lists[k] = Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
+    }
+    // Migrate legacy single-select education or pending.languages into their unified LISTS keys.
+    if (typeof saved.education === "string" && saved.education.trim() && !lists.qualifications.includes(saved.education.trim())) {
+      lists.qualifications = [...lists.qualifications, saved.education.trim()];
+    }
+    const savedPending = saved.pending && typeof saved.pending === "object" ? { ...saved.pending } : {};
+    if (Array.isArray(savedPending.languages)) {
+      for (const lang of savedPending.languages) {
+        if (typeof lang === "string" && lang.trim() && !lists.languages.includes(lang.trim())) {
+          lists.languages = [...lists.languages, lang.trim()];
+        }
+      }
+      delete savedPending.languages;
+    }
+    if (Array.isArray(savedPending.level)) {
+      savedPending.level = savedPending.level.filter((x) => typeof x === "string" && LEVEL_SET.has(x));
+      if (!savedPending.level.length) delete savedPending.level;
+    }
+    if (Array.isArray(savedPending.age)) {
+      savedPending.age = savedPending.age
+        .map((x) => (x === "35 – 45" ? "36 – 45" : x))
+        .filter((x) => typeof x === "string" && AGE_SET.has(x));
+      if (!savedPending.age.length) delete savedPending.age;
+    }
+    lists.nationality = lists.nationality.filter((w) => w === "Local" || w === "Expat").slice(0, 1);
+    return { ...NEWEST, ...saved, education: "", lists, pending: savedPending };
+  } catch {
+    return NEWEST;
+  }
+}
+
+export const noticeLabel = (band: string) => NOTICES.find((o) => o.value === band)?.label ?? band;
+
+/** How many filters are active; shown on the Filters button and sheet header. */
+export const countOf = (d: Filters) =>
+  (d.fit !== "any" ? 1 : 0) +
+  (d.notice ? 1 : 0) +
+  (d.gender ? 1 : 0) +
+  (d.education ? 1 : 0) +
+  (d.where.length ? 1 : 0) +
+  (d.minYears !== null || d.maxYears !== null ? 1 : 0) +
+  LISTS.filter(([k]) => d.lists[k]?.length).length +
+  (d.pending.level?.length ? 1 : 0) +
+  (d.pending.age?.length ? 1 : 0);
+
+/** Lookup key on the facts map: `candidateId` for application rows (LinkedIn Job, Scoops), else `id`. */
+export const factIdOf = (p: Pick<Person, "id" | "candidateId">) => p.candidateId || p.id;
+
+/** The values one person has for a pick-by-tag filter, reading their chip card when present. */
+export const valuesOf = (k: ListKey, p: Person, chip?: ChipFacts): string[] =>
+  k === "company" ? (p.company ? [p.company] : [])
+  : k === "past" ? (p.career ?? []).map((c) => c.company).filter((c) => !!c && c !== p.company)
+  : k === "companyTypes" ? (chip?.companyTypes ?? [])
+  : k === "skills" ? distinct([...(chip?.skills ?? []), ...p.tags])
+  : k === "schools" ? (p.school ? [p.school] : [])
+  : k === "industries" ? (p.industries ?? [])
+  : k === "qualifications" ? (chip ? chip.quals : (p.quals ?? []))
+  : k === "nationality" ? distinct([chip?.nationality, p.nationality, p.country, countryIn(p.city)])
+  : k === "workedIn" ? (chip?.workedIn ?? [])
+  : k === "languages" ? (chip?.languages ?? [])
+  : [];
+
+const EXACT_TAG_LISTS = new Set<ListKey>(["companyTypes", "qualifications", "workedIn", "languages"]);
+
+/** Returns a predicate keeping candidates who match all active filters, reading chip facts first. */
+export const keep = (
+  f: Filters,
+  home: string = HOME,
+  facts?: ReadonlyMap<string, ChipFacts>,
+) => (p: Person): boolean => {
+  const chip = facts?.get(factIdOf(p));
+
+  const rawDays = p.noticeDays ?? p.notice * 30;
+  const noticeDays = Number.isNaN(rawDays) ? (chip?.noticeDays ?? Number.NaN) : rawDays;
+  const years = p.years > 0 ? p.years : (chip?.years ?? p.years);
+  const gender = chip?.gender ?? p.gender;
+
+  const chipCountry = chip?.places.find((pl) => isCountry(pl)) ?? null;
+  const local = localOf(
+    { country: p.country ?? chipCountry, nationality: chip?.nationality ?? p.nationality, city: p.city },
+    home,
+  );
+  const nationalityOk =
+    !f.lists.nationality.length ||
+    local === null ||
+    f.lists.nationality.some((w) => (w === "Local" ? local : w === "Expat" ? !local : true));
+
+  const levelLabel =
+    chip?.level != null && chip.level >= 0 && chip.level < CHIP_LEVELS.length - 1
+      ? CHIP_LEVELS[chip.level]
+      : "Level not known";
+  const levelOk = !f.pending.level?.length || f.pending.level.includes(levelLabel);
+  const ageOk = !f.pending.age?.length || f.pending.age.some((band) => inAgeBand(chip?.age, band));
+
+  const text: Record<Exclude<ListKey, "companyTypes" | "qualifications" | "nationality" | "workedIn" | "languages">, string> = {
+    company: p.company.toLowerCase(),
+    past: valuesOf("past", p, chip).join(" ").toLowerCase(),
+    skills: [p.title, ...p.tags, ...(chip?.skills ?? [])].join(" ").toLowerCase(),
+    schools: valuesOf("schools", p, chip).join(" ").toLowerCase(),
+    industries: valuesOf("industries", p, chip).join(" ").toLowerCase(),
+    titles: p.title.toLowerCase(),
+  };
+
+  const listsOk = LISTS.every(([k]) => {
+    const wanted = f.lists[k];
+    if (k === "nationality" || !wanted?.length) return true;
+    if (EXACT_TAG_LISTS.has(k)) {
+      if (k === "qualifications" && !chip) {
+        const own = (p.quals ?? []).map(low);
+        if (wanted.some((w) => own.includes(low(w)))) return true;
+        const hasEdu = Boolean(p.quals?.length || p.education);
+        return hasEdu && wanted.some((w) =>
+          factsMatch({ qualification: p.quals?.[0], education: p.education, certifications: p.quals?.slice(1) }, { education: w }),
+        );
+      }
+      const have = valuesOf(k, p, chip).map(low);
+      return wanted.some((w) => have.includes(low(w)));
+    }
+    const hay = text[k as keyof typeof text];
+    return wanted.some((w) => hay.includes(low(w)));
+  });
+
+  return (
+    (f.fit === "any" || fitBand(p.score) === f.fit) &&
+    inBand(noticeDays, f.notice) &&
+    factsMatch({ gender, qualification: p.quals?.[0], education: p.education, certifications: p.quals?.slice(1) }, { gender: f.gender, education: f.education }) &&
+    (!f.where.length || f.where.some((w) => chipPlaceMatches(p, chip, w))) &&
+    (f.minYears === null || years >= f.minYears) &&
+    (f.maxYears === null || years <= f.maxYears) &&
+    levelOk &&
+    ageOk &&
+    nationalityOk &&
+    listsOk
+  );
+};
+
+/** The chosen sort. Not on file (NaN) goes last for both numeric sorts; "new" keeps the list's own order. */
+export const bySort = (sort: Filters["sort"], facts?: ReadonlyMap<string, ChipFacts>) => (a: Person, b: Person) => {
+  if (sort === "new") return 0;
+  if (sort === "years") {
+    const ya = a.years > 0 ? a.years : (facts?.get(factIdOf(a))?.years ?? 0);
+    const yb = b.years > 0 ? b.years : (facts?.get(factIdOf(b))?.years ?? 0);
+    return yb - ya;
+  }
+  if (sort === "notice") {
+    const days = (p: Person) => {
+      const raw = p.noticeDays ?? p.notice * 30;
+      const d = Number.isNaN(raw) ? (facts?.get(factIdOf(p))?.noticeDays ?? Number.NaN) : raw;
+      return Number.isNaN(d) ? 1e9 : d;
+    };
+    return days(a) - days(b);
+  }
+  return b.score - a.score;
+};
+
+export type FilterChip = { label: string; clear: () => void };
+/** One chip per filter that is on. Each clears with a functional update, so "Clear the filters" can run them all. */
+export function chipsOf(f: Filters, setF: (u: (x: Filters) => Filters) => void): FilterChip[] {
+  const years =
+    f.minYears !== null && f.maxYears !== null
+      ? `${f.minYears}–${f.maxYears} years`
+      : f.minYears !== null
+        ? `${f.minYears}+ years`
+        : `Up to ${f.maxYears} years`;
+  return [
+    f.fit !== "any" && { label: `Fit: ${fitLabel(f.fit)}`, clear: () => setF((x) => ({ ...x, fit: "any" })) },
+    !!f.notice && { label: `Notice: ${noticeLabel(f.notice)}`, clear: () => setF((x) => ({ ...x, notice: "" })) },
+    !!f.gender && { label: f.gender, clear: () => setF((x) => ({ ...x, gender: "" })) },
+    !!f.education && { label: `Education: ${f.education}`, clear: () => setF((x) => ({ ...x, education: "" })) },
+    ...f.where.map((w) => ({ label: w, clear: () => setF((x) => ({ ...x, where: x.where.filter((v) => v !== w) })) })),
+    (f.minYears !== null || f.maxYears !== null) && { label: years, clear: () => setF((x) => ({ ...x, minYears: null, maxYears: null })) },
+    ...(f.pending.level ?? []).map((w) => ({
+      label: `Level: ${w}`,
+      clear: () => setF((x) => ({ ...x, pending: { ...x.pending, level: (x.pending.level ?? []).filter((v) => v !== w) } })),
+    })),
+    ...(f.pending.age ?? []).map((w) => ({
+      label: `Age: ${w}`,
+      clear: () => setF((x) => ({ ...x, pending: { ...x.pending, age: (x.pending.age ?? []).filter((v) => v !== w) } })),
+    })),
+    ...LISTS.flatMap(([k, name]) =>
+      (f.lists[k] ?? []).map((w) => ({
+        label: `${name}: ${w}`,
+        clear: () => setF((x) => ({ ...x, lists: { ...x.lists, [k]: (x.lists[k] ?? []).filter((v) => v !== w) } })),
+      })),
+    ),
+  ].filter(Boolean) as FilterChip[];
 }
