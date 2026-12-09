@@ -260,6 +260,13 @@ export const door = {
   masterIdeas: makeFunctionReference<"query">("ui/masterSheet:ideas"),
   masterAddIdea: makeFunctionReference<"mutation">("ui/masterSheet:addIdea"),
   masterHelped: makeFunctionReference<"mutation">("ui/masterSheet:helped"),
+  // The old library by position (9 Dec 2026): years, position cards, one position, its CVs, a read sheet, a file link.
+  pastYears: makeFunctionReference<"query">("ui/masterSheet:years"),
+  pastPositions: makeFunctionReference<"query">("ui/masterSheet:positions"),
+  pastPosition: makeFunctionReference<"query">("ui/masterSheet:position"),
+  pastFiles: makeFunctionReference<"query">("ui/masterSheet:files"),
+  pastSheet: makeFunctionReference<"query">("ui/masterSheet:sheetFile"),
+  pastLink: makeFunctionReference<"action">("ui/pastFile:link"),
   followUpChat: makeFunctionReference<"query">("ui/followUp:chat"),
   followUpAct: makeFunctionReference<"mutation">("ui/followUp:act"),
   accessAvailable: makeFunctionReference<"query">("ui/access:available"),
