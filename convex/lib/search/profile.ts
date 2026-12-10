@@ -42,7 +42,7 @@ Return exactly this JSON:
  "roles": [role id of the CURRENT or latest job; add a second id only when that one job is genuinely two roles, e.g. "HR & Admin Executive"],
  "level": rank of the current or latest job,
  "title": "current or latest job title as written",
- "residence": {"place": "city or town where the person LIVES NOW, as written (not a permanent or home-country address when a current location is given)", "country": "code"} or null,
+ "residence": {"place": "city or town where the person LIVES NOW, as written (not a permanent or home-country address when a current location is given; never copy a city from an employer or school — if no home/current city is stated, set place to null and keep only country)", "country": "code"} or null,
  "nationality": "code" or null,
  "gender": "male" | "female" | null   (ONLY from an explicit Gender/Sex line; never from the name or a title such as Mr/Mrs),
  "dob": "YYYY-MM-DD" or null   (ONLY from an explicit date of birth),

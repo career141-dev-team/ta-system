@@ -236,6 +236,8 @@ ok("Database CVs & shared list filters: read candidate chip facts first and fall
     { ...chip1, places: ["Sri Lanka"], hasSubCountryPlace: false },
   ]]);
   assert.equal(keep(withF({ where: ["Colombo"] }), "Sri Lanka", countryOnlyFacts)({ ...basePerson, city: "Nugegoda, Sri Lanka" }), true);
+  // ...but a street named Colombo Road in another district is not Colombo (9 Dec 2026).
+  assert.equal(keep(withF({ where: ["Colombo"] }), "Sri Lanka", countryOnlyFacts)({ ...basePerson, city: "No 5, Colombo Road, Kurunegala" }), false);
 
   // Gender from chip beats record.
   assert.equal(keep(withF({ gender: "Female" }), "Sri Lanka", facts)(basePerson), true);
@@ -289,6 +291,52 @@ ok("Database CVs & shared list filters: read candidate chip facts first and fall
   const chipLabels = chipsOf(migrated, () => {}).map((c) => c.label);
   assert.ok(chipLabels.includes("Level: Manager") && chipLabels.includes("Age: 36 – 45") && chipLabels.includes("Qualifications: MBA") && chipLabels.includes("Languages: Sinhala"));
   assert.deepEqual(valuesOf("companyTypes", basePerson, chip1), ["Conglomerate", "Big 4 audit firm"]);
+});
+
+ok("Location and Nationality: one value per level, nationality decides Local / Expat (9 Dec 2026)", () => {
+  const person = { id: "c1", name: "A", title: "Accountant", company: "Firm", city: "Kelaniya, Colombo", years: 3, notice: 1, noticeDays: 30, gender: "", tags: [], score: 70 } as unknown as Person;
+  const chip = (where: ChipFacts["where"], nationality: string | null, places: string[] = []): ChipFacts =>
+    ({ gender: null, places, hasSubCountryPlace: true, where, level: null, age: null, years: null, noticeDays: null, nationality, languages: [], skills: [], quals: [], companyTypes: [], workedIn: [] });
+  const one = (c: ChipFacts) => new Map([["c1", c]]);
+  const f = (patch: Partial<Filters>, lists: Partial<Filters["lists"]> = {}): Filters => ({ ...ANY, ...patch, lists: { ...ANY.lists, ...lists } });
+  const gampaha = chip({ country: "Sri Lanka", district: "Gampaha", town: "Kelaniya" }, "Sri Lanka", ["Kelaniya", "Gampaha", "Colombo"]);
+  const nugegoda = chip({ country: "Sri Lanka", district: "Colombo", town: "Nugegoda" }, "India");
+  // A Colombo pick is the district field, exactly: a Gampaha person whose old place words said Colombo stays out.
+  assert.equal(keep(f({ where: ["Colombo"] }), "Sri Lanka", one(gampaha))(person), false);
+  assert.equal(keep(f({ where: ["Gampaha"] }), "Sri Lanka", one(gampaha))(person), true);
+  assert.equal(keep(f({ where: ["Colombo"] }), "Sri Lanka", one(nugegoda))(person), true);
+  assert.equal(keep(f({ where: ["Nugegoda"] }), "Sri Lanka", one(nugegoda))(person), true);
+  assert.equal(keep(f({ where: ["Sri Lanka"] }), "Sri Lanka", one(nugegoda))(person), true);
+  assert.equal(keep(f({ where: ["India"] }), "Sri Lanka", one(nugegoda))(person), false);
+  // An Indian living in Colombo is an expat for a Sri Lanka job; a Sri Lankan in Dubai is local.
+  assert.equal(keep(f({}, { nationality: ["Expat"] }), "Sri Lanka", one(nugegoda))(person), true);
+  assert.equal(keep(f({}, { nationality: ["Local"] }), "Sri Lanka", one(nugegoda))(person), false);
+  const dubaiLankan = chip({ country: "United Arab Emirates", district: "Dubai", town: "Dubai" }, "Sri Lanka");
+  assert.equal(keep(f({}, { nationality: ["Local"] }), "Sri Lanka", one(dubaiLankan))(person), true);
+  // No nationality on file: where they live stands in.
+  const unknown = chip({ country: "Sri Lanka", district: "Colombo", town: null }, null);
+  assert.equal(keep(f({}, { nationality: ["Local"] }), "Sri Lanka", one(unknown))(person), true);
+  // A named nationality needs that nationality; the tags are nationalities only, never where they live.
+  assert.equal(keep(f({}, { nationality: ["Indian"] }), "Sri Lanka", one(nugegoda))(person), true);
+  assert.equal(keep(f({}, { nationality: ["Indian"] }), "Sri Lanka", one(unknown))(person), false);
+  assert.deepEqual(valuesOf("nationality", person, nugegoda), ["Indian"]);
+  assert.deepEqual(valuesOf("nationality", { ...person, country: "Sri Lanka" } as Person, unknown), []);
+  // Saved filters keep several nationality picks and migrate legacy country picks out of `where` into `countries`.
+  assert.deepEqual(readFilters(JSON.stringify({ lists: { nationality: ["Expat", "Indian"] } })).lists.nationality, ["Expat", "Indian"]);
+  const split = readFilters(JSON.stringify({ where: ["Sri Lanka", "Colombo"] }));
+  assert.deepEqual(split.countries, ["Sri Lanka"]);
+  assert.deepEqual(split.where, ["Colombo"]);
+  assert.equal(countOf(split), 2);
+  assert.ok(chipsOf(split, () => {}).some((c) => c.label === "Country: Sri Lanka"));
+  // Country AND District/City: Country = Sri Lanka keeps country-only c-LK; adding Colombo excludes Kalutara and c-LK.
+  const countryOnlyLk = chip({ country: "Sri Lanka", district: null, town: null }, "Sri Lanka");
+  const barePerson = { ...person, city: "Sri Lanka", country: "Sri Lanka" } as Person;
+  assert.equal(keep(f({ countries: ["Sri Lanka"] }), "Sri Lanka", one(countryOnlyLk))(barePerson), true);
+  assert.equal(keep(f({ countries: ["Sri Lanka"], where: ["Colombo"] }), "Sri Lanka", one(countryOnlyLk))(barePerson), false);
+  assert.equal(keep(f({ countries: ["Sri Lanka"], where: ["Colombo"] }), "Sri Lanka", one(gampaha))(person), false);
+  assert.equal(keep(f({ countries: ["Sri Lanka"], where: ["Colombo"] }), "Sri Lanka", one(nugegoda))(person), true);
+  assert.equal(keep(f({ countries: ["United Arab Emirates"], where: ["Dubai"] }), "Sri Lanka", one(dubaiLankan))(person), true);
+  assert.equal(keep(f({ countries: ["United Arab Emirates"], where: ["Colombo"] }), "Sri Lanka", one(nugegoda))(person), false);
 });
 
 console.log(`\n${n} passed, 0 failed`);

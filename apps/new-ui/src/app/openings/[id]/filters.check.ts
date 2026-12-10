@@ -33,6 +33,10 @@ assert.ok(placeMatches("Colombo, Sri Lanka", "Sri Lanka") && placeMatches("Colom
 assert.ok(placeMatches("Pettah", "Sri Lanka") && placeMatches("Dubai", "India", "India"));
 assert.ok(!placeMatches("Colombo", "India") && !placeMatches("Dubai", "Sri Lanka"));
 assert.ok(placeMatches("Nugegoda", "Colombo") && !placeMatches("Kandy", "Colombo"));
+// A street or a bracket is not where the person lives (9 Dec 2026): "Colombo Road, Kurunegala" is not Colombo.
+assert.ok(!placeMatches("No 5, Colombo Road, Kurunegala", "Colombo") && placeMatches("No 5, Colombo Road, Kurunegala", "Kurunegala"));
+assert.ok(!placeMatches("Kandy (willing to work in Colombo)", "Colombo") && placeMatches("Kandy (willing to work in Colombo)", "Kandy"));
+assert.ok(placeMatches("Colombo 03", "Colombo") && placeMatches("12, Galle Road, Colombo 03", "Colombo") && !placeMatches("12, Galle Road, Dehiwala", "Galle"));
 // Nationality tags from the result rows: the record's word, then its country, then the location's country.
 assert.equal(countryIn("Colombo, Sri Lanka"), "Sri Lanka");
 assert.equal(countryIn("Nugegoda"), "Sri Lanka");
@@ -49,4 +53,7 @@ assert.equal(localOf({ nationality: "Sri Lankan" }, "Sri Lanka"), true);
 assert.equal(localOf({ country: "India" }, "Sri Lanka"), false);
 assert.equal(localOf({ city: "Nugegoda" }, "Sri Lanka"), true);
 assert.equal(localOf({}, "Sri Lanka"), null);
+// Nationality decides when it is on file (9 Dec 2026): an Indian in Colombo is not local, a Sri Lankan in Dubai is.
+assert.equal(localOf({ nationality: "Indian", country: "Sri Lanka" }, "Sri Lanka"), false);
+assert.equal(localOf({ nationality: "Sri Lankan", country: "United Arab Emirates" }, "Sri Lanka"), true);
 console.log("filters check: ok");

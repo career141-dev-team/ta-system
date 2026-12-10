@@ -103,6 +103,39 @@ await ok("factsOf: recovers Sri Lankan town and district from CV Location line w
   assert.ok(mon.places.includes("Moneragala") && mon.places.includes("Monaragala"), "Moneragala spelling included");
 });
 
+await ok("factsOf: the CV's own district beats the card's when they disagree (9 Dec 2026: Kelaniya, Colombo)", () => {
+  const colomboCard = { id: "c1", place: "lk-colombo", country: "LK", jobs: [] };
+  // The short list read the last town written (Colombo); the CV says Kelaniya, which is Gampaha.
+  const kel = factsOf(colomboCard, "Location: Kelaniya, Colombo\nSkills: Excel");
+  assert.ok(kel.places.includes("Gampaha") && kel.places.includes("Kelaniya"), JSON.stringify(kel.places));
+  assert.ok(!kel.places.includes("Colombo") && !kel.places.includes("Colombo District"), JSON.stringify(kel.places));
+  // Agreeing, a street named Colombo Road, abroad and no CV text all leave the card alone.
+  assert.ok(factsOf(colomboCard, "Location: Nugegoda, Colombo").places.includes("Colombo"));
+  assert.ok(factsOf({ id: "c2", place: "lk-kadawatha", country: "LK", jobs: [] }, "Location: Colombo Road, Kadawatha").places.includes("Gampaha"));
+  const dubai = factsOf({ id: "c3", place: "ae-dubai", country: "AE", jobs: [] }, "Location: Kelaniya, Colombo");
+  assert.ok(dubai.places.includes("Dubai") && !dubai.places.includes("Gampaha"), JSON.stringify(dubai.places));
+  assert.ok(factsOf(colomboCard, null).places.includes("Colombo"));
+});
+
+await ok("factsOf: where they live, one value per level (9 Dec 2026)", () => {
+  const w = (card: any, cv?: string | null) => factsOf(card, cv).where;
+  assert.deepEqual(w({ id: "a", place: "lk-colombo", country: "LK", jobs: [] }), { country: "Sri Lanka", district: "Colombo", town: "Colombo" });
+  assert.deepEqual(w({ id: "b", place: "lk-colombo", country: "LK", jobs: [] }, "Location: Kelaniya, Colombo"), { country: "Sri Lanka", district: "Gampaha", town: "Kelaniya" });
+  const dubai = w({ id: "c", place: "ae-dubai", country: "AE", jobs: [] });
+  assert.equal(dubai.district, "Dubai");
+  assert.equal(dubai.town, "Dubai");
+  assert.ok(dubai.country && /emirates|uae/i.test(dubai.country), String(dubai.country));
+  assert.deepEqual(w({ id: "d", place: null, country: "IN", jobs: [] }), { country: "India", district: null, town: null });
+  // Smaller Sri Lankan towns outside places.ts and Colombo suburbs collapsed into lk-colombo recover where.town.
+  assert.deepEqual(w({ id: "e", place: "lk-colombo", country: "LK", jobs: [] }, "Location: Dehiwala, Colombo"), { country: "Sri Lanka", district: "Colombo", town: "Dehiwala" });
+  const wad = w({ id: "f", place: "lk-colombo", country: "LK", jobs: [] }, "Location: Wadduwa, Kalutara");
+  assert.equal(wad.country, "Sri Lanka");
+  assert.equal(wad.district, "Kalutara");
+  assert.ok(wad.town && /wadduwa/i.test(wad.town), String(wad.town));
+  // Monaragala / Moneragala normalizes to one district spelling in where.district.
+  assert.equal(w({ id: "g", place: "lk-wellawaya", country: "LK", jobs: [] }).district, "Moneragala");
+});
+
 await ok("answerFacts: refuses > 200 unique ids, deduplicates repeats, and separates facts from missing", async () => {
   const bad = await answerFacts({}, async () => new Map());
   assert.equal(bad.code, 400);
