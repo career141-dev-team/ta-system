@@ -6,6 +6,16 @@ import { preparedCvFile } from "@/lib/preparedCvFile";
 import { currentUser } from "@/lib/session";
 import { primeStore } from "@/data/prime";
 import { mayOpenCv } from "@/lib/cvAccess";
+import { hasPartnerBearerToken } from "../../../../../convex/lib/partnerReadAuth";
+
+async function hasIntegrationBearer(header: string | null): Promise<boolean> {
+  if (!header) return false;
+  const [plannerOk, opsOk] = await Promise.all([
+    hasPartnerBearerToken(header, process.env.CAPACITY_PLANNER_READ_TOKEN),
+    hasPartnerBearerToken(header, process.env.OPS_API_TOKEN),
+  ]);
+  return plannerOk || opsOk;
+}
 
 export async function GET(
   req: Request,
@@ -13,14 +23,15 @@ export async function GET(
 ) {
   const { appId } = await params;
   await primeStore({ allApplications: true });
-  const user = await currentUser();
-  if (!user) return NextResponse.json({ error: "signed_out" }, { status: 401 });
+  const integrationAuthed = await hasIntegrationBearer(req.headers.get("authorization"));
+  const user = integrationAuthed ? null : await currentUser();
+  if (!integrationAuthed && !user) return NextResponse.json({ error: "signed_out" }, { status: 401 });
   const app = repo.application(appId);
   if (!app) return NextResponse.json({ error: "not found" }, { status: 404 });
 
   // A CV is the candidate's personal data. Only somebody who can see this
-  // application on its opening gets the file — the same test as the page.
-  if (!mayOpenCv(user, app.candidateId, app.id)) {
+  // application on its opening (or an authorized server-to-server Capacity Planner / Ops token) gets the file.
+  if (!integrationAuthed && (!user || !mayOpenCv(user, app.candidateId, app.id))) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
 
