@@ -1121,7 +1121,7 @@ export default function SnippetsView() {
           })()}
         </div>
 
-        <div className="flex min-w-0 flex-col gap-6 self-stretch md:max-w-[52.375rem] md:flex-1">
+        <div className="flex min-w-0 flex-col gap-5 self-stretch md:max-w-[52.375rem] md:flex-1 md:overflow-y-auto md:pr-1">
           {(hasMoves || undoMoves.length > 0 || redoMoves.length > 0) && (
             <div className="flex flex-wrap items-center gap-2">
               <span className={CAPTION}>Moved by hand</span>
@@ -1171,13 +1171,13 @@ export default function SnippetsView() {
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <span className={CAPTION}>Text</span>
             <div className="flex h-[max(2.6875rem,34px)] items-center justify-center gap-1 rounded-full border border-border-strong bg-surface px-3 text-body font-medium text-ink-2">
-              <button type="button" aria-label="Smaller text" onClick={() => step(-0.5)} className="w-4 hover:text-ink">
+              <button type="button" aria-label="Smaller text" onClick={() => step(-0.5)} className="w-5 shrink-0 hover:text-ink">
                 -
               </button>
-              <span className="w-[2.375rem] text-center" aria-label="Text size">
+              <span className="min-w-[max(2.6rem,38px)] px-1 text-center tabular-nums" aria-label="Text size">
                 {s.body}
               </span>
-              <button type="button" aria-label="Bigger text" onClick={() => step(0.5)} className="w-4 hover:text-ink">
+              <button type="button" aria-label="Bigger text" onClick={() => step(0.5)} className="w-5 shrink-0 hover:text-ink">
                 +
               </button>
             </div>
@@ -1242,7 +1242,7 @@ export default function SnippetsView() {
           </div>
 
           {/* The empty space under the controls: ask AURA to change the card in words. */}
-          <div className="flex min-h-0 flex-1 flex-col gap-3.5 rounded-lg bg-canvas px-5 pb-4 pt-[1.125rem] max-md:h-[28rem] max-md:flex-none">
+          <div className="flex min-h-[max(20rem,240px)] flex-1 flex-col gap-3.5 rounded-lg bg-canvas px-5 pb-4 pt-[1.125rem] max-md:h-[28rem] max-md:flex-none">
             <div className="flex items-center gap-2.5">
               <Image src="/aura-mark.png" alt="" width={28} height={28} className="size-[max(1.75rem,22px)] shrink-0 rounded-full" />
               <p className="text-body font-medium text-ink">Change the snippet by chatting</p>
