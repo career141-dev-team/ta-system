@@ -11,7 +11,7 @@
  * gender_from = 'name', so a recorded gender always wins.
  */
 import fs from "node:fs";
-import { genderFromGivenName } from "../../convex/cvs/genderFromCv";
+import { genderFromGivenName } from "../../convex/lib/search/genderRules";
 
 export type G = "f" | "m" | "?";
 export type AskNames = (system: string, user: string) => Promise<string | null>;
