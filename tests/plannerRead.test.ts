@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { hasPartnerBearerToken } from "../convex/lib/partnerReadAuth.ts";
+import { hasPartnerBearerToken } from "../convex/lib/partnerReadAuth";
 
 const VALID = "c".repeat(44);
 
