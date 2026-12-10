@@ -36,7 +36,7 @@ const rec = { gender: "Female", genderSource: "cv", fileHash: "h1", hasEmail: tr
 const answer = JSON.stringify({ roles: ["accountant"], level: 1, title: "Accountant", jobs: [{ role: "accountant", level: 1, title: "Accountant", company: "Firm", companyTypes: [], start: "2020", end: "present" }] });
 const a = card({ id: "x1", text: "Accountant at Firm", date: "2026-12-08", c: rec }, answer);
 const build = fs.readFileSync("services/chip-search/build.ts", "utf8");
-ok("build.ts uses the shared card, not a copy of its own", build.includes(`import { card, contactFlags, correctPlace, merged } from "../../convex/lib/search/card";`) && !build.includes("function card("));
+ok("build.ts uses the shared card, not a copy of its own", build.includes(`import { card, contactFlags, correctGender, correctPlace, merged } from "../../convex/lib/search/card";`) && !build.includes("function card("));
 ok("the record's gender fills the card", a.gender === "female" && a.personKey === "h1" && a.hasEmail === true && a.hasPhone === false);
 ok("contact flags only say yes or no", JSON.stringify(contactFlags({ hasEmail: true, hasPhone: "x" })) === '{"hasEmail":true,"hasPhone":false}');
 
@@ -68,7 +68,7 @@ console.log("the card's place: the full Sri Lanka reader settles a district the 
   // Every kept card's place is checked each night, and "plan" only counts (9 Dec 2026).
   const b = fs.readFileSync("services/chip-search/build.ts", "utf8");
   const planExit = b.indexOf('if (mode === "plan") process.exit(0)');
-  ok("the nightly run corrects the place of kept cards, file and extraction ones", b.includes("replaced(o, withCv(id))") && b.includes("replaced(o, withCv(o.id))"));
+  ok("the nightly run corrects the place and gender of kept cards, file and extraction ones", b.includes("replaced(o, cv)") && b.includes("correctGender(o, cv)") && b.includes("genders filled on kept cards"));
   ok("'plan' counts the places it would change and writes nothing", b.indexOf("places corrected on kept cards") < planExit && b.indexOf("fs.writeFileSync(tmp") > planExit && b.indexOf("upsertCards(pg, fixedExtraction") > planExit);
 }
 

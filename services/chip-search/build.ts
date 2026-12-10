@@ -22,7 +22,7 @@ import { lines, histories, cvText, cvDate, searchText } from "./read";
 import { r2FromEnv, rawText } from "./r2";
 import { firstNameOf, genderOfName, learnNames, readKnown, writeKnown } from "./gender";
 import { PROFILE_SYSTEM, profileUser } from "../../convex/lib/search/profile";
-import { card, contactFlags, correctPlace, merged } from "../../convex/lib/search/card";
+import { card, contactFlags, correctGender, correctPlace, merged } from "../../convex/lib/search/card";
 import { PLACE_BY_ID, lineage } from "../../convex/lib/search/lists/places";
 import { storeIsPg, writerPool, ensureSchema, syncFile, upsertCards } from "./pg";
 
@@ -182,6 +182,7 @@ const replaced = (o: any, rec: { text: string; c: any }) => {
   return true;
 };
 const fixedExtraction: any[] = [];
+let gendersFilled = 0;
 // The CV's own first part when the export has it (its address line), else the record text the card was built from.
 const withCv = (id: string) => { const r = recs.get(id)!; return { c: r.c, text: hist.get(id)?.x || r.text }; };
 // Cards built from the CV at extraction (POST /cards) live only in Postgres: kept as they are, never rebuilt here.
@@ -189,8 +190,12 @@ if (pg && mode !== "plan") {
   for (const { card: o } of (await pg.query("select card from cards where source = 'extraction'")).rows) {
     if (!recs.has(o.id)) { dropped++; continue; }
     const f = contactFlags(recs.get(o.id)!.c);
-    // Postgres keeps an extraction card over a nightly one, so a corrected place is written back as extraction.
-    if (replaced(o, withCv(o.id))) fixedExtraction.push(o);
+    const cv = withCv(o.id);
+    const placeChanged = replaced(o, cv);
+    const genderChanged = correctGender(o, cv);
+    if (genderChanged) gendersFilled++;
+    // Postgres keeps an extraction card over a nightly one, so a corrected place or gender is written back as extraction.
+    if (placeChanged || genderChanged) fixedExtraction.push(o);
     keep.push(JSON.stringify(f.hasEmail === undefined ? o : Object.assign(o, f)));
     have.add(o.id);
   }
@@ -205,14 +210,18 @@ for await (const l of rl) {
   if (!recs.has(id)) { dropped++; continue; }
   // A kept card is not rebuilt, but an email or phone can be added to the record any day.
   const f = contactFlags(recs.get(id)!.c);
-  const placeChanged = replaced(o, withCv(id));
-  keep.push(!placeChanged && (f.hasEmail === undefined || (o.hasEmail === f.hasEmail && o.hasPhone === f.hasPhone)) ? l : JSON.stringify(Object.assign(o, f)));
+  const cv = withCv(id);
+  const placeChanged = replaced(o, cv);
+  const genderChanged = correctGender(o, cv);
+  if (genderChanged) gendersFilled++;
+  keep.push(!placeChanged && !genderChanged && (f.hasEmail === undefined || (o.hasEmail === f.hasEmail && o.hasPhone === f.hasPhone)) ? l : JSON.stringify(Object.assign(o, f)));
   have.add(id);
 }
 const todo = [...recs.values()].filter((r) => !have.has(r.id));
 log(`export ${recs.size}, cards kept ${keep.length}, dropped ${dropped}, to build ${todo.length} (this night at most ${MAX})`);
 const movedAll = [...moved.values()].reduce((a, b) => a + b, 0);
 log(`places corrected on kept cards: ${movedAll}${movedAll ? ` (${[...moved].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}`);
+log(`genders filled on kept cards: ${gendersFilled}`);
 if (mode === "plan") process.exit(0);
 
 const now = todo.slice(0, MAX);

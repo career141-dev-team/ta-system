@@ -38,6 +38,7 @@ import { cleanChipSettings, type ChipSettings } from "../../convex/lib/search/ch
 import { storeIsPg, writerPool, readerPool, pgQuerier, ensureSchema, readCards, upsertCards, upsertCvRows, withNameGender, fillDerivedIfEmpty } from "./pg";
 import { engineIsPg, countCards, cardsByIds, cardsWithTextByIds, poolCards, distinctCompanies, wordScan } from "./pool";
 import { answerFacts } from "./facts";
+import { genderOfName } from "./gender";
 import { agentTablesExist, upsertPerson } from "./pgtable";
 import { describeTableWith } from "./table";
 import { card as cardOf } from "../../convex/lib/search/card";
@@ -543,7 +544,8 @@ async function newCard(secret: unknown, b: any): Promise<{ code: number; body: u
   const pool = writerPool();
   await upsertCards(pool, [c], "extraction");
   const name = typeof rec.fullName === "string" && rec.fullName.trim() && rec.fullName.trim() !== "Unnamed candidate" ? rec.fullName.trim().slice(0, 120) : undefined;
-  const extra = { id, t: searchText(rec, Array.isArray(b.jobs) ? b.jobs : undefined, text), n: name, e: typeof rec.hasEmail === "boolean" ? rec.hasEmail : undefined, p: rec.hasPhone === true, k: typeof rec.rawTextKey === "string" && rec.rawTextKey ? rec.rawTextKey : undefined };
+  const g = genderOfName(name, {});
+  const extra = { id, t: searchText(rec, Array.isArray(b.jobs) ? b.jobs : undefined, text), n: name, ...(g ? { g } : {}), e: typeof rec.hasEmail === "boolean" ? rec.hasEmail : undefined, p: rec.hasPhone === true, k: typeof rec.rawTextKey === "string" && rec.rawTextKey ? rec.rawTextKey : undefined };
   await upsertCvRows(pool, [extra]);
   try { if (await agentTablesExist(pool)) await upsertPerson(pool, c, extra); } catch (e) { log("card: the agent's tables were not updated (the next rebuild has it)", String(e)); }
   if (engineNow === "memory") {
