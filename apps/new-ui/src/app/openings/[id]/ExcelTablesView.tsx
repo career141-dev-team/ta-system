@@ -1885,12 +1885,6 @@ function DetailsDialog({ x, p, edit, from, onClose }: { x: Row; p: Profile; edit
             )}
           </div>
           <div className="min-w-4 flex-1" />
-          <span className={"flex shrink-0 items-center gap-2 rounded-full bg-violet/8 py-[7px] pl-3 pr-3.5 font-medium text-violet max-md:hidden " + t13}>
-            <svg viewBox="0 0 13 13" className="size-[13px]" fill="currentColor" aria-hidden="true">
-              <path d="M6.5 1.08333L7.8 5.2L11.9167 6.5L7.8 7.8L6.5 11.9167L5.2 7.8L1.08333 6.5L5.2 5.2L6.5 1.08333Z" />
-            </svg>
-            Extracted by AURA · just now
-          </span>
           <a href={x.url} target="_blank" rel="noreferrer" className={btn + " pl-3.5 pr-[1.125rem] max-md:hidden"}>
             <LinkedInIcon className="size-[18px]" />
             LinkedIn
