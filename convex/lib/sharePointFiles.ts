@@ -115,7 +115,30 @@ export function sheetPlace(path: string) {
   return p.year ? p : null;
 }
 
+/** "MANAGER- ASSISTANT MANAGER SALES" and "Assistant Manager_ Manager Sales" are one role
+ *  (10 Dec 2026, owner: one client's same role sat on three cards): the same words, any order,
+ *  any case or punctuation. */
+export const roleKey = (s = "") => [...new Set(s.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean))].sort().join(" ");
+
+/** One name per role inside a client and year: the folder name that holds the most files
+ *  (ties: A-Z). Names it has not seen come back as they are. */
+export function roleNames(files: PlacedFile[]) {
+  const seen = new Map<string, Map<string, number>>();
+  for (const f of files) {
+    if (!f.year || !f.client || !f.position || !roleKey(f.position)) continue;
+    const k = placeKey(f.year, f.client, roleKey(f.position));
+    const names = seen.get(k) ?? new Map<string, number>();
+    names.set(f.position, (names.get(f.position) ?? 0) + 1);
+    seen.set(k, names);
+  }
+  const best = new Map<string, string>();
+  for (const [k, names] of seen) best.set(k, [...names].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]);
+  return (year: string, client?: string, position?: string) =>
+    (client && position && best.get(placeKey(year, client, roleKey(position)))) || position;
+}
+
 export function groupPositions(files: PlacedFile[], read: ReadSheet[]): PastPosition[] {
+  const name = roleNames(files);
   const out = new Map<string, PastPosition>();
   const at = (year: string, client?: string, position?: string) => {
     const k = placeKey(year, client, position);
@@ -126,7 +149,7 @@ export function groupPositions(files: PlacedFile[], read: ReadSheet[]): PastPosi
   for (const f of files) {
     // A file at the top of a year (no client folder) has no place on the page.
     if (!f.year || !f.client) continue;
-    const p = at(f.year, f.client, f.position);
+    const p = at(f.year, f.client, name(f.year, f.client, f.position));
     if (f.kind === "cv") p.cvs++;
     else if (f.kind === "sheet") p.sheets++;
     else p.other++;
@@ -134,7 +157,7 @@ export function groupPositions(files: PlacedFile[], read: ReadSheet[]): PastPosi
   for (const s of read) {
     const place = sheetPlace(s.path);
     if (!place?.client) continue;
-    const p = at(place.year, place.client, place.position);
+    const p = at(place.year, place.client, name(place.year, place.client, place.position));
     p.assignmentIds.push(s.id);
     p.people += s.peopleCount;
   }

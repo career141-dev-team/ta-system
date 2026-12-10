@@ -163,7 +163,7 @@ function Cards({ rows, loading, message, empty }: { rows: PositionCard[]; loadin
     return (
       <div role="status" aria-label="Loading" className={GRID}>
         {[0, 1, 2, 3].map((k) => (
-          <div key={k} className="flex h-[clamp(116px,15.5dvh,168px)] flex-col gap-3 rounded-lg border border-border bg-surface p-5">
+          <div key={k} className="flex h-[clamp(96px,12dvh,124px)] flex-col gap-3 rounded-lg border border-border bg-surface p-5">
             <span className="shimmer h-3 w-2/5 rounded-sm" />
             <span className="shimmer h-4 w-4/5 rounded-sm" />
             <span className="shimmer mt-auto h-3 w-1/3 rounded-sm" />
@@ -186,14 +186,14 @@ function Card({ p }: { p: PositionCard }) {
   return (
     <Link
       href={`/master-sheet/position?id=${encodeURIComponent(p.id)}`}
-      className="group relative flex h-[clamp(116px,15.5dvh,168px)] flex-col gap-[clamp(5px,0.95dvh,10px)] rounded-lg border border-border bg-surface px-[max(1.625rem,16px)] py-[clamp(12px,2dvh,22px)] transition-colors hover:border-border-strong hover:shadow-card"
+      className="group relative flex flex-col gap-[clamp(5px,0.95dvh,10px)] rounded-lg border border-border bg-surface px-[max(1.625rem,16px)] py-[clamp(12px,2dvh,22px)] transition-colors hover:border-border-strong hover:shadow-card"
     >
       <div className="flex items-center gap-2 text-small text-ink-3">
         <span className="truncate">{p.client}</span>
         <span className="ml-auto shrink-0 text-caption">{yearLabel(p.year)}</span>
       </div>
       <p className="line-clamp-2 text-h3 font-medium text-ink">{p.position}</p>
-      <div className="mt-auto flex items-center gap-3 text-small text-ink-2">
+      <div className="mt-auto flex items-center gap-3 pt-1 text-small text-ink-2">
         <span>
           <span className="tabular-nums">{p.cvs}</span> CV{p.cvs === 1 ? "" : "s"}
         </span>

@@ -79,4 +79,19 @@ assert.deepEqual([a.cvs, a.sheets, a.people, a.assignmentIds], [2, 1, 40, ["s1"]
 assert.equal(pos.find((p) => p.position === "")!.cvs, 1);
 assert.equal(sheetPlace("/Elsewhere/2025/X/Y"), null);
 assert.deepEqual(["OLD DATA", "2023", "2026"].sort((x, y) => yearRank(x) - yearRank(y)), ["2026", "2023", "OLD DATA"]);
+
+// Same role, different folder spellings (10 Dec): one position under the busiest name.
+const same = groupPositions(
+  [
+    { key: "k1", kind: "cv", year: "2025", client: "ACME", position: "ASSISTANT MANAGER - MANAGER SALES" },
+    { key: "k2", kind: "cv", year: "2025", client: "ACME", position: "MANAGER- ASSISTANT MANAGER SALES" },
+    { key: "k3", kind: "cv", year: "2025", client: "ACME", position: "MANAGER- ASSISTANT MANAGER SALES" },
+    { key: "k4", kind: "cv", year: "2025", client: "ACME", position: "SALES MANAGER" },
+    { key: "k5", kind: "cv", year: "2024", client: "ACME", position: "Assistant manager_ manager sales" },
+  ],
+  [{ id: "s9", path: "/CVUploads/ORIGINAL/2025/ACME/Assistant Manager_ Manager Sales", peopleCount: 7 }],
+);
+const merged = same.find((p) => p.year === "2025" && p.position === "MANAGER- ASSISTANT MANAGER SALES")!;
+assert.deepEqual([merged.cvs, merged.assignmentIds, merged.people], [3, ["s9"], 7], "three spellings, one card, its sheet");
+assert.equal(same.length, 3, "SALES MANAGER and the 2024 folder stay apart");
 console.log("positions ok");
