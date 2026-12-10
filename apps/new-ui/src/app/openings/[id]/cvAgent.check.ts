@@ -38,6 +38,14 @@ assert.match(r.reply, /Figma/);
 
 r = runAgent("remove the green box", b, start, cv);
 assert.equal(r.box, null);
+// A card with no CV: details typed plainly, no verb, fill the box; a question does not.
+const blank = runAgent("add the green box", null, start, "").box!;
+const plain = runAgent("expected salary 550k and notice period 1 month", blank, start, "");
+assert.deepEqual([plain.box!.content.expectedSalary, plain.box!.content.notice], ["550k", "1 month"]);
+const ask = runAgent("what is the notice period?", plain.box, start, "");
+assert.equal(ask.asked, true);
+assert.equal(ask.box!.content.notice, "1 month");
+
 console.log("cv agent: ok");
 
 // A saved position comes back where it was left.

@@ -126,6 +126,7 @@ const fromArrival = (a: Arrival, n: number): Card => ({
   yearsN: a.years ?? 0,
   noticeDays: a.notice ?? 0,
   cv: a.cv,
+  noCv: !a.cv,
 });
 
 /** Placeholder: the person's other open jobs (the same sample ones as Today), and
@@ -371,7 +372,6 @@ export default function PipelineBoard() {
   const [cvFrom, setCvFrom] = useState<HTMLElement | null>(null);
   const [cvN, setCvN] = useState(0);
   const openCv = useCallback((p: Card) => {
-    if (p.noCv) return setToast((t) => ({ bold: p.name, rest: "has no CV on record yet.", warn: true, n: (t?.n ?? 0) + 1 }));
     setCvFrom(onScreen('[data-card-id="' + p.id + '"]'));
     setCvFor(p);
     setCvOpen(true);
@@ -1056,7 +1056,8 @@ export default function PipelineBoard() {
           name={cvFor.name}
           title={cvFor.title}
           // Sample: the two demo CVs in public/cvs; the real board reads each candidate's own.
-          src={cvFileOf(cvFor)}
+          src={cvFor.noCv ? undefined : cvFileOf(cvFor)}
+          noCv={cvFor.noCv}
           appId={live ? cvFor.id : undefined}
           openingId={jobId ?? undefined}
           // What the desk holds for the green box; a detail still missing is left out.

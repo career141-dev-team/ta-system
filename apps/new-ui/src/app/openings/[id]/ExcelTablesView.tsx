@@ -1687,7 +1687,9 @@ function PersonCard({
           </>
         )}
         {can && !noteBelow && <NoteButton x={x} edit={edit} say={say} />}
-        {x.profile && <DetailsButton x={x} p={x.profile} edit={edit} />}
+        {/* Every L row (10 Dec 2026, owner): not only extracted ones. A row with nothing read
+            pulls its LinkedIn profile on the first click, and the pull is held. */}
+        <DetailsButton x={x} edit={edit} />
         {mine && (
           <>
             {x.hasCv ? (
@@ -1733,7 +1735,20 @@ async function fetchProfile(link: string, auth: Record<string, string> = {}): Pr
     throw new Error("Extract needs the server: a local copy with APIFY_TOKEN set, or the dev link once the key is in Cloudflare.");
   });
   if (!res.ok) throw new Error(data.error ?? "Extract failed");
+  holdProfile(link, data as Profile);
   return data as Profile;
+}
+
+/** A pulled profile is held in this browser by its link, so See details never pays twice
+ *  (10 Dec 2026, owner). ponytail: browser only; move to the row's saved capture when the
+ *  backend stores extracts. */
+const HELD = "ta-ui:li-profile:";
+const linkKey = (url: string) => HELD + url.replace(/^https?:\/\/(www\.)?/, "").split("?")[0].replace(/\/$/, "").toLowerCase();
+function holdProfile(url: string, p: Profile) {
+  try { localStorage.setItem(linkKey(url), JSON.stringify(p)); } catch { /* full or private: on screen only */ }
+}
+function heldProfile(url: string): Profile | undefined {
+  try { const v = localStorage.getItem(linkKey(url)); return v ? (JSON.parse(v) as Profile) : undefined; } catch { return undefined; }
 }
 
 /** A long About cut at a sentence end near 500 characters: the gist, not the essay. */
@@ -1744,9 +1759,12 @@ function brief(t: string, max = 500) {
   return (stop > max / 2 ? cut.slice(0, stop + 1) : cut.replace(/\s+\S*$/, "") + "…").trim();
 }
 
-function DetailsButton({ x, p, edit }: { x: Row; p: Profile; edit: (patch: Partial<Row>) => void }) {
+function DetailsButton({ x, edit }: { x: Row; edit: (patch: Partial<Row>) => void }) {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState<{ x: number; y: number }>();
+  // Read at the click (not on render: the browser store is not there on the server).
+  const [p, setP] = useState<Profile>();
+  const [pull, setPull] = useState(false);
   return (
     <>
       <button
@@ -1754,18 +1772,21 @@ function DetailsButton({ x, p, edit }: { x: Row; p: Profile; edit: (patch: Parti
         onClick={(e) => {
           const b = e.currentTarget.getBoundingClientRect();
           setFrom({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
+          const held = x.profile ?? heldProfile(x.url);
+          setP(held ?? { name: x.name, headline: "", place: x.location ?? "", title: x.title, company: x.company, about: "", skills: [], experience: [], education: [] });
+          setPull(!held);
           setOpen(true);
         }}
         className={OUTLINE}
       >
         See details
       </button>
-      {open && <DetailsDialog x={x} p={p} edit={edit} from={from} onClose={() => setOpen(false)} />}
+      {open && p && <DetailsDialog x={x} p={p} pull={pull} edit={edit} from={from} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function DetailsDialog({ x, p, edit, from, onClose }: { x: Row; p: Profile; edit: (patch: Partial<Row>) => void; from?: { x: number; y: number }; onClose: () => void }) {
+function DetailsDialog({ x, p, pull, edit, from, onClose }: { x: Row; p: Profile; pull?: boolean; edit: (patch: Partial<Row>) => void; from?: { x: number; y: number }; onClose: () => void }) {
   const signed = useSignedHeaders();
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1791,7 +1812,6 @@ function DetailsDialog({ x, p, edit, from, onClose }: { x: Row; p: Profile; edit
   const [prof, setProf] = useState(p);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [editing, setEditing] = useState(false);
   const [email, setEmail] = useState(x.email ?? "");
   const [phone, setPhone] = useState(x.phone ?? "");
   const role = [prof.title, prof.company].filter(Boolean).join(" at ") || prof.headline;
@@ -1825,31 +1845,40 @@ function DetailsDialog({ x, p, edit, from, onClose }: { x: Row; p: Profile; edit
     }
     setBusy(false);
   };
-  const save = () => {
-    edit({ email: email.trim() || undefined, phone: phone.trim() || undefined, ...(phone.trim() && !x.phone ? { via: "other" as Via } : {}) });
-    onClose();
+  // Nothing read for this person yet: pull it once as the card opens (held after).
+  const pulled = useRef(false);
+  useEffect(() => {
+    if (!pull || pulled.current) return;
+    pulled.current = true;
+    void reread();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Click a value and type: it saves by itself when the box is left or Enter is pressed
+  // (10 Dec 2026, owner: no Edit / Save buttons). Unchanged = nothing sent.
+  const [saved, setSaved] = useState("");
+  const commit = (name: "Email" | "Phone", val: string, was?: string) => {
+    const v = val.trim();
+    if (v === (was ?? "")) return;
+    edit(name === "Email" ? { email: v || undefined } : { phone: v || undefined, ...(v && !x.phone ? { via: "other" as Via } : {}) });
+    setSaved(name + " saved");
   };
-  const field = (name: string, val: string, set: (v: string) => void, saved?: string) => (
+  const field = (name: "Email" | "Phone", val: string, set: (v: string) => void, was?: string) => (
     <div data-pop className={tileBox}>
       <p className={label}>{name.toUpperCase()}</p>
-      {editing ? (
-        <input
-          value={val}
-          onChange={(e) => set(e.target.value)}
-          aria-label={name}
-          maxLength={120}
-          className={"w-full rounded-xs border border-brand bg-surface px-2 py-0.5 text-ink outline-none focus:ring-2 focus:ring-brand/20 " + t14}
-        />
-      ) : saved ? (
-        <p className={"truncate font-medium text-ink " + t14}>{saved}</p>
-      ) : (
-        <p className="flex items-center gap-2">
-          <span className={"text-ink-3 " + t14}>Not on profile</span>
-          <button type="button" onClick={() => setEditing(true)} className={"font-medium text-brand hover:text-brand-strong " + t13}>
-            Add
-          </button>
-        </p>
-      )}
+      <input
+        value={val}
+        onChange={(e) => set(e.target.value)}
+        onBlur={(e) => commit(name, e.currentTarget.value, was)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") { e.stopPropagation(); set(was ?? ""); }
+        }}
+        placeholder="Not on profile · click to add"
+        aria-label={name}
+        maxLength={120}
+        inputMode={name === "Phone" ? "tel" : "email"}
+        className={"-mx-1 w-[calc(100%+0.5rem)] truncate rounded-xs border border-transparent bg-transparent px-1 font-medium text-ink outline-none placeholder:font-normal placeholder:text-ink-3 hover:bg-surface focus:bg-surface " + t14}
+      />
     </div>
   );
   const tile = (name: string, v?: string) => (
@@ -1885,12 +1914,6 @@ function DetailsDialog({ x, p, edit, from, onClose }: { x: Row; p: Profile; edit
             )}
           </div>
           <div className="min-w-4 flex-1" />
-          <span className={"flex shrink-0 items-center gap-2 rounded-full bg-violet/8 py-[7px] pl-3 pr-3.5 font-medium text-violet max-md:hidden " + t13}>
-            <svg viewBox="0 0 13 13" className="size-[13px]" fill="currentColor" aria-hidden="true">
-              <path d="M6.5 1.08333L7.8 5.2L11.9167 6.5L7.8 7.8L6.5 11.9167L5.2 7.8L1.08333 6.5L5.2 5.2L6.5 1.08333Z" />
-            </svg>
-            Extracted by AURA · just now
-          </span>
           <a href={x.url} target="_blank" rel="noreferrer" className={btn + " pl-3.5 pr-[1.125rem] max-md:hidden"}>
             <LinkedInIcon className="size-[18px]" />
             LinkedIn
@@ -1992,7 +2015,7 @@ function DetailsDialog({ x, p, edit, from, onClose }: { x: Row; p: Profile; edit
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-t border-border px-7 py-4">
           <p className={"flex min-w-0 flex-1 items-center gap-2 " + t13 + (err ? " text-danger" : " text-ink-2")}>
-            {err || (
+            {(saved ? <span className="text-success">{saved}</span> : null) || err || (
               <>
                 <svg viewBox="0 0 14 14" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.16667" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5.83333 7.58333C6.08385 7.91824 6.40346 8.19536 6.77049 8.39588C7.13752 8.59641 7.54338 8.71565 7.96055 8.74553C8.37771 8.7754 8.79643 8.71521 9.18828 8.56904C9.58014 8.42286 9.93598 8.19412 10.2317 7.89833L11.9817 6.14833C12.513 5.59824 12.8069 4.86149 12.8003 4.09675C12.7937 3.33201 12.4869 2.60047 11.9461 2.0597C11.4054 1.51892 10.6738 1.21218 9.90909 1.20553C9.14435 1.19889 8.40759 1.49287 7.8575 2.02417L6.85417 3.02167" className="text-ink-3" />
@@ -2010,19 +2033,6 @@ function DetailsDialog({ x, p, edit, from, onClose }: { x: Row; p: Profile; edit
               <path d="M5.33333 10.6667H2V14" />
             </svg>
             {busy ? "Reading…" : "Extract again"}
-          </button>
-          <button type="button" aria-pressed={editing} onClick={() => setEditing((v) => !v)} className={btn + " pl-[1.125rem] pr-5 aria-pressed:bg-surface-2"}>
-            <svg viewBox="0 0 16 16" className="size-4 text-ink-2" fill="none" stroke="currentColor" strokeWidth="1.33333" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M11.3333 2C11.5031 1.79936 11.7131 1.63604 11.95 1.52045C12.1869 1.40487 12.4454 1.33956 12.7091 1.32868C12.9728 1.3178 13.2359 1.36159 13.4816 1.45726C13.7273 1.55293 13.9502 1.69838 14.1362 1.88435C14.3222 2.07031 14.4671 2.29271 14.5617 2.53736C14.6563 2.78201 14.6986 3.04356 14.6857 3.30532C14.6729 3.56708 14.6053 3.82332 14.4873 4.05771C14.3692 4.2921 14.2033 4.49949 14 4.66667L5 13.6667L1.33333 14.6667L2.33333 11L11.3333 2Z" />
-              <path d="M10 3.33333L12.6667 6" />
-            </svg>
-            Edit details
-          </button>
-          <button type="button" onClick={save} className={"flex h-[2.7rem] shrink-0 items-center justify-center gap-2 rounded-full bg-brand pl-[1.125rem] pr-5 font-medium text-white hover:bg-brand-strong " + t14}>
-            <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="white" strokeWidth="1.33333" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M13.3333 4L6 11.3333L2.66667 8" />
-            </svg>
-            Save details
           </button>
         </div>
       </div>
