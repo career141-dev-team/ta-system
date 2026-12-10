@@ -11,7 +11,7 @@ export const MAX_CHARS = 2000;
 /** People sent back per answer; the chat shows four and "see all". */
 export const ROWS = 60;
 
-export type SearchBody = { q: string; mode: "natural" | "boolean"; full: boolean; currentIds?: string[]; guide?: string; chatId?: string };
+export type SearchBody = { q: string; mode: "natural" | "boolean"; full: boolean; currentIds?: string[]; guide?: string; chatId?: string; within?: string[] };
 /** A project's guidelines (28 Nov 2026): what every search in that project keeps in mind. */
 export const MAX_GUIDE = 2000;
 
@@ -31,6 +31,11 @@ export function readSearchBody(body: unknown): { ok: true; body: SearchBody } | 
   const guide = typeof b.guide === "string" ? b.guide.trim().slice(0, MAX_GUIDE) : "";
   if (guide) parsed.guide = guide;
   if (typeof b.chatId === "string" && b.chatId.trim()) parsed.chatId = b.chatId.trim().slice(0, 80);
+  // Narrow a list already found (9 Dec 2026): everyone the search found, so the answer stays inside it.
+  if (Array.isArray(b.within)) {
+    const within = b.within.map((x) => (typeof x === "string" ? x.trim().slice(0, 80) : "")).filter(Boolean).slice(0, 5000);
+    if (within.length) parsed.within = within;
+  }
   return { ok: true, body: parsed };
 }
 

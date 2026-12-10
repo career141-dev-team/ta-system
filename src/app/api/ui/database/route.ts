@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
   }
   const read = readSearchBody(body);
   if (!read.ok) return answer(req, read, 400);
-  const { q, mode, full, currentIds, guide, chatId } = read.body;
+  const { q, mode, full, currentIds, guide, chatId, within } = read.body;
   // 23 Nov: the tables (vocabulary, openings) only. This route reads applications for one thing, the
   // availability rule (free / in a pipeline / placed before) in searchDatabase, and its rows carry no
   // pipeline markers, so the ~10k applications are loaded below only when the search asks for that rule.
@@ -122,6 +122,42 @@ export async function POST(req: NextRequest) {
   // At least 20 shown whatever number is asked (owner 30 Nov 2026); a bigger number wins.
   const cap = askedLimit ? Math.max(askedLimit, 20) : ROWS;
   const turns = guide ? [`Project guidelines (keep them for every search here): ${guide}`, ...q.split("\n")] : q.split("\n");
+
+  // "Ask AURA to narrow this list" on See all (owner 9 Dec 2026: "inside the list only, not all the 1059 and
+  // 1500 people, and not a new chat"). AURA reads the whole chat plus the new words as one search, and only
+  // people already in the list are kept, in AURA's order. No chat id: the chat's own last search is untouched.
+  if (within?.length) {
+    const keep = new Set(within);
+    const ans = await chipAgent({ turns, wantGender: want, limit: askedLimit, v2: user.role === "admin" });
+    let picked: { id: string; fit: number; reason: string; unsure?: boolean }[] | null = ans
+      ? ans.candidates.filter((c) => keep.has(c.id)).map((c) => ({ id: c.id, fit: c.fit, reason: c.reason, unsure: c.tier === "unconfirmed" }))
+      : null;
+    if (!picked) {
+      const chip = await chipSearch(turns);
+      picked = chip ? chip.hits.filter((h) => keep.has(h.id)).map((h) => ({ id: h.id, fit: chipScore(h.score), reason: h.aiWhy || h.why.join(" · ") })) : null;
+    }
+    if (!picked) return answer(req, { ok: false, message: "AURA could not narrow the list just now. Try again." }, 502);
+    const head = picked.slice(0, ROWS + 30);
+    if (head.length) await primeStore({ candidateIds: head.map((x) => x.id) });
+    const rows = oneEach(
+      head.flatMap((x) => {
+        const c = repo.candidate(x.id);
+        return c && reachable(c) ? [{ ...personOf(c, x.fit, x.reason), ...(x.unsure ? { unsure: true } : {}) }] : [];
+      }),
+    ).slice(0, ROWS);
+    const onPage = new Set(rows.map((r) => r.id));
+    const rest = moreOf(picked.slice(ROWS).filter((x) => !onPage.has(x.id)).map((x) => ({ id: x.id, fit: x.fit, reason: x.reason, ...(x.unsure ? { tier: "unconfirmed" } : {}) })));
+    return answer(req, {
+      ok: true,
+      total: rows.length + rest.length,
+      rows: await withCvs(rows),
+      ...(rest.length ? { more: rest } : {}),
+      read: ans?.read || null,
+      chips: [],
+      refining: false,
+      problem: rows.length ? null : "Nobody in this list matches that.",
+    });
+  }
 
   // 27 Nov 2026: try the tool-calling agent over the 94,830-card chip search engine first.
   // It handles arbitrary constraints ("Healthcare or Hospitality only", "show top 10",
