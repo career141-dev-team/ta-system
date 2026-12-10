@@ -11,6 +11,7 @@
  * gender_from = 'name', so a recorded gender always wins.
  */
 import fs from "node:fs";
+import { genderFromGivenName } from "../../convex/cvs/genderFromCv";
 
 export type G = "f" | "m" | "?";
 export type AskNames = (system: string, user: string) => Promise<string | null>;
@@ -22,7 +23,7 @@ export function firstNameOf(full: string | null | undefined): string {
 }
 
 export const GENDER_SYSTEM =
-  'For each numbered first name (mostly Sri Lankan Sinhala and Tamil, also Muslim and Indian names), say if it is a woman\'s name (f), a man\'s name (m), or not clear (?). Answer only a JSON object from each number to f, m or ?, for example {"1":"f","2":"m","3":"?"}, nothing else.';
+  'For each numbered first name (Sri Lankan Sinhala, Tamil, and Muslim, as well as Indian, Bangladeshi, Pakistani, Arabic/Middle Eastern, Western, African, and Southeast Asian names), say if it is a woman\'s name (f), a man\'s name (m), or not clear (?). Answer only a JSON object from each number to f, m or ?, for example {"1":"f","2":"m","3":"?"}, nothing else.';
 
 const BATCH = 200;
 
@@ -69,8 +70,10 @@ export function writeKnown(file: string, known: Record<string, G>) {
   fs.renameSync(file + ".new", file);
 }
 
-/** The gender a full name gives: "f", "m" or undefined when the name is not clear or never asked. */
+/** The gender a full name gives: instant curated given-name check first, then cached `known` map. */
 export function genderOfName(full: string | null | undefined, known: Record<string, G>): "f" | "m" | undefined {
+  const det = genderFromGivenName(full);
+  if (det) return det === "Female" ? "f" : "m";
   const g = known[firstNameOf(full)];
   return g === "f" || g === "m" ? g : undefined;
 }

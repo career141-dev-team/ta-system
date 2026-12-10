@@ -38,6 +38,11 @@ console.log("asked once, kept");
   ok("a full name gives its first name's gender", genderOfName("Wasana Gayathree", known) === "f" && genderOfName("Unknown Person", known) === undefined);
   known.chamath = "?";
   ok("an unclear name gives no gender", genderOfName("Chamath Perera", known) === undefined);
+  ok("curated Muslim/international given names work without cache (surname-safe)",
+    genderOfName("Mohamed Ashfaq", {}) === "m" &&
+    genderOfName("Fathima Mohamed", {}) === "f" &&
+    genderOfName("Md. Tanvir Hossain", {}) === "m" &&
+    genderOfName("Tharanga Perera", {}) === undefined);
 }
 
 console.log("the table");

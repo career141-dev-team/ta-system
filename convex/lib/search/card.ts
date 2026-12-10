@@ -9,6 +9,7 @@
 import { finishProfile, jsonOf } from "./profile";
 import { placeIdFor } from "./candidatePlace";
 import { PLACE_BY_ID } from "./lists/places";
+import { genderFromBio, genderFromSchool } from "../../cvs/genderFromCv";
 
 export const merged = (c: any) => !!(c.mergedInto || c.mergedIntoId || c.mergedIntoCandidateId || c.status === "merged" || c.isDuplicate);
 // shortcut: no such field exists on candidates (8 Dec 2026), so this is always null; wire it when a TA can verify years.
@@ -34,6 +35,23 @@ export function correctPlace(p: any, r: { text: string; c: any }): boolean {
   return true;
 }
 
+/**
+ * Deterministic school / executive-bio gender when a card has none of its own (or only a name guess):
+ * 10 Dec 2026. Never overwrites explicit CV, NIC, or candidate-record gender. True when gender changed.
+ */
+export function correctGender(p: any, r: { text: string; c: any }): boolean {
+  if (p.gender && p.genderFrom !== "name") return false;
+  const fromSchool = genderFromSchool(r.text, r.c?.education);
+  const hit = fromSchool ? { g: fromSchool.toLowerCase(), src: "school" } : null;
+  const fromBio = !hit ? genderFromBio(r.text) : null;
+  const chosen = hit ?? (fromBio ? { g: fromBio.toLowerCase(), src: "bio" } : null);
+  if (!chosen || (p.gender === chosen.g && p.genderSource === chosen.src)) return false;
+  p.gender = chosen.g;
+  p.genderSource = chosen.src;
+  delete p.genderFrom;
+  return true;
+}
+
 /** The model's answer into a card, with the same checks the first build ran (run.ts + fix4). */
 export function card(r: { id: string; text: string; date: string; c: any }, answer: string | null): any {
   const p: any = finishProfile({ id: r.id, cvText: r.text, cvDate: r.date, taYears: taYears(r.c), mergedInto: merged(r.c) ? "merged" : null, cvFileMissing: false }, jsonOf(answer));
@@ -41,6 +59,7 @@ export function card(r: { id: string; text: string; date: string; c: any }, answ
   if (!p.dob && typeof r.c.dateOfBirth === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.c.dateOfBirth)) { p.dob = r.c.dateOfBirth; p.dobSource = `record:${r.c.dateOfBirthSource ?? "unknown"}`; }
   p.answered = answer != null;
   correctPlace(p, r);
+  correctGender(p, r);
   const t = p.title || "";
   if ((IT.test(t) && BOSS.test(t) && !/project|product|program|sales|account|business|audit|risk|security officer|recruit|talent|hr|human|training|teacher|lecturer/i.test(t)) || /\b(cio|chief information officer|head of it)\b/i.test(t)) { p.roles = ["it_manager"]; p.family = "IT & Software"; }
   const age = p.dob ? (Date.now() - Date.parse(p.dob)) / (365.25 * 864e5) : null;

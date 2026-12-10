@@ -136,6 +136,16 @@ await ok("factsOf: where they live, one value per level (9 Dec 2026)", () => {
   assert.equal(w({ id: "g", place: "lk-wellawaya", country: "LK", jobs: [] }).district, "Moneragala");
 });
 
+await ok("factsOf: deterministic school & bio gender fill missing gender and outrank name guesses (10 Dec 2026)", () => {
+  assert.equal(factsOf({ id: "g1", gender: null, jobs: [] }, "Education and qualifications:\n- G.C.E. A/L | Visakha Vidyalaya").gender, "female");
+  assert.equal(factsOf({ id: "g2", gender: null, jobs: [] }, "Executive Summary:\nDavid is a CEO. He has led 3 companies and his focus is growth.\nExperience:\nCEO").gender, "male");
+  // School outranks a wrong name guess, but never overrides an explicit card gender.
+  assert.equal(factsOf({ id: "g3", gender: "male", genderFrom: "name", jobs: [] }, "Education:\nDevi Balika Vidyalaya").gender, "female");
+  assert.equal(factsOf({ id: "g4", gender: "male", genderSource: "nic", jobs: [] }, "Education:\nDevi Balika Vidyalaya").gender, "male");
+  // Experience mention of a school does not classify a teacher.
+  assert.equal(factsOf({ id: "g5", gender: null, jobs: [] }, "Experience:\n- Teacher | Visakha Vidyalaya").gender, null);
+});
+
 await ok("answerFacts: refuses > 200 unique ids, deduplicates repeats, and separates facts from missing", async () => {
   const bad = await answerFacts({}, async () => new Map());
   assert.equal(bad.code, 400);

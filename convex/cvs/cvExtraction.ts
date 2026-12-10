@@ -1526,10 +1526,14 @@ async function runCvExtractionLocked(
         description: jh.description,
       }));
 
-      // The model's gender is one signal of three; resolveGender decides, and
-      // only its "Male"/"Female" reaches the record.
+      // Multi-tier gender resolution: stated -> NIC -> Education school -> bio pronouns -> LLM -> given name.
       const { referees, gender: llmGender, ...safeExtractedWithoutReferees } = safeExtracted;
-      const genderRead = resolveGender({ rawText: cappedRawText, llmGender });
+      const genderRead = resolveGender({
+        rawText: cappedRawText,
+        llmGender,
+        education: safeExtracted.education,
+        fullName: safeExtracted.fullName,
+      });
 
       let locationStructured: any = undefined;
       if (safeExtracted.location && typeof safeExtracted.location === "string" && safeExtracted.location.trim()) {

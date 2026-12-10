@@ -8,6 +8,7 @@
 import { COMPANY_TYPES, EMPLOYERS } from "../../convex/lib/search/lists/companies";
 import { COUNTRY_BY_CODE, PLACE_BY_ID, lineage } from "../../convex/lib/search/lists/places";
 import { QUAL_BY_ID } from "../../convex/lib/search/lists/qualifications";
+import { genderFromBio, genderFromSchool } from "../../convex/cvs/genderFromCv";
 import { now } from "../../convex/lib/search/today";
 import { placeFromText, placeIdOfCv } from "./table";
 
@@ -97,8 +98,13 @@ export function qualTag(id: string, status: unknown): string | null {
 /** Derived filter facts for one candidate's chip card. Never emits PII or raw DOB. */
 export function factsOf(card: any, cvText?: string | null, atMs = now().getTime()): ChipFacts {
   const gRaw = typeof card?.gender === "string" ? card.gender.toLowerCase() : "";
-  const gender: ChipFacts["gender"] =
+  let gender: ChipFacts["gender"] =
     gRaw === "female" || gRaw === "f" ? "female" : gRaw === "male" || gRaw === "m" ? "male" : null;
+  // Deterministic single-sex school / executive-bio pronouns fill missing gender and outrank name guesses (10 Dec 2026).
+  if ((!gender || card?.genderFrom === "name") && typeof cvText === "string" && cvText) {
+    const inferred = genderFromSchool(cvText) ?? genderFromBio(cvText);
+    if (inferred) gender = inferred === "Female" ? "female" : "male";
+  }
 
   const rawPlaces: string[] = [];
   let hasSubCountryPlace = false;
