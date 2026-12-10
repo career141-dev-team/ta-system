@@ -8,7 +8,7 @@
 import { COMPANY_TYPES, EMPLOYERS } from "../../convex/lib/search/lists/companies";
 import { COUNTRY_BY_CODE, PLACE_BY_ID, lineage } from "../../convex/lib/search/lists/places";
 import { QUAL_BY_ID } from "../../convex/lib/search/lists/qualifications";
-import { genderFromBio, genderFromSchool } from "../../convex/cvs/genderFromCv";
+import { genderFromBio, genderFromSchool } from "../../convex/lib/search/genderRules";
 import { now } from "../../convex/lib/search/today";
 import { placeFromText, placeIdOfCv } from "./table";
 

@@ -76,5 +76,11 @@ const nc = server.slice(server.indexOf("async function newCard"));
 ok("/cards checks the secret before anything else", nc.indexOf("CARD_SECRET.length < 16 || secret !== CARD_SECRET") > 0 && nc.indexOf("CARD_SECRET.length < 16") < nc.indexOf("await"));
 ok("/cards builds with Haiku only", /ask\(PROFILE_SYSTEM, profileUser\(text, date\), \{ claudeOnly: true \}\)/.test(nc));
 
+// chip-search tarball only packages services/chip-search + convex/lib/search (deploy-production.yml).
+for (const f of ["services/chip-search/facts.ts", "services/chip-search/gender.ts", "convex/lib/search/card.ts"]) {
+  const src = fs.readFileSync(f, "utf8");
+  ok(`${f} stays inside chip-search tarball (no convex/cvs import)`, !/convex\/cvs\/|\.\.\/cvs\//.test(src));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

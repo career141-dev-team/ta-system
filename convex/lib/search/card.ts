@@ -9,7 +9,7 @@
 import { finishProfile, jsonOf } from "./profile";
 import { placeIdFor } from "./candidatePlace";
 import { PLACE_BY_ID } from "./lists/places";
-import { genderFromBio, genderFromSchool } from "../../cvs/genderFromCv";
+import { genderFromBio, genderFromSchool } from "./genderRules";
 
 export const merged = (c: any) => !!(c.mergedInto || c.mergedIntoId || c.mergedIntoCandidateId || c.status === "merged" || c.isDuplicate);
 // shortcut: no such field exists on candidates (8 Dec 2026), so this is always null; wire it when a TA can verify years.
