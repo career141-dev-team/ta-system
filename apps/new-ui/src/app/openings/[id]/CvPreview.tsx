@@ -55,6 +55,7 @@ export default function CvPreview({
   name,
   title,
   src,
+  noCv,
   start = NO_DETAILS,
   from,
   appId,
@@ -72,12 +73,15 @@ export default function CvPreview({
   title: string;
   /** The candidate's own CV file; without one the sample layout below is shown. */
   src?: string;
+  /** No CV on file yet (e.g. added from an L sheet): an empty page, the green box and
+   *  AURA open, so the TA gives the details by chat (owner, 10 Dec 2026). */
+  noCv?: boolean;
   /** What the desk holds for the green box (the TA System's CAREER141 box). */
   start?: BoxContent;
   onClose: () => void;
 }) {
   // The green box AURA puts on page 1 when asked; dragged by hand too.
-  const [box, setBox] = useState<Box | null>(null);
+  const [box, setBox] = useState<Box | null>(() => (noCv ? runAgent("add the green box", null, start, "").box : null));
   // Signed in (D6): where the box sits is saved on the application, as the old
   // Prepared CV tab saves it (savePreparedCvBox through /api/ui/prepared-cv-box),
   // so the Prepared CV and the End of day email stamp it there. The page's size in
@@ -203,7 +207,7 @@ export default function CvPreview({
   };
   // AURA's round button sits outside the CV's frame (owner, 16 Nov 2026); pressed, its
   // chat opens across the bottom of the CV, as wide as the CV.
-  const [auraOpen, setAuraOpen] = useState(false);
+  const [auraOpen, setAuraOpen] = useState(!!noCv);
   const own = useRef<HTMLDivElement>(null);
   const root = ref ?? own;
   // The full-view switch is gone with the corner buttons (owner, 18 Nov 2026); the
@@ -461,11 +465,23 @@ export default function CvPreview({
         {/* The CV scrolls inside the dark frame; the scrollbar sits in the frame's right gutter.
             AURA shares the CV's box, so its chat opens exactly as wide as the CV. */}
         <div className="relative flex min-h-0 flex-1 flex-col">
-        {src ? (
+        {noCv ? (
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-t-[2.6rem] bg-ink max-md:rounded-t-md">
+            {/* The same page shape as a CV, with nothing on it yet but the green box. */}
+            <div className="relative mx-auto aspect-[595/842] w-full bg-paper">
+              <div className="absolute inset-x-0 top-[40%] flex flex-col items-center gap-2 px-6 text-center">
+                <span className="flex size-[max(4rem,44px)] items-center justify-center rounded-md bg-surface-2 text-[max(2rem,22px)]" aria-hidden="true">📄</span>
+                <p className="text-h3 font-medium text-ink">No CV yet</p>
+                <p className="max-w-md text-small text-ink-2">Type the details below - they go into the green box.</p>
+              </div>
+              {box && <GreenBox box={box} setBox={setBox} />}
+            </div>
+          </div>
+        ) : src ? (
           <div className="min-h-0 flex-1 overflow-hidden rounded-t-[2.6rem] bg-ink max-md:rounded-t-md">
             {/* Drawn from the click (owner, 17 Nov 2026: no empty dark box first), so it
                 is ready as the frame lands. */}
-            <CvPages key={src} src={src} fit="width" room={auraOpen} calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
+            <CvPages key={src} src={src} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
           </div>
         ) : (
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:#fff_transparent]">
@@ -532,7 +548,14 @@ export default function CvPreview({
           </article>
         </div>
         )}
-        <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={src} start={held ?? start} box={box} setBox={setBox} sampleText={sampleText(name, title)} ai={live && !!appId} note={saveNote} reading={live && !!appId && !held} />
+        {/* The green box's details, typed (owner, 10 Dec 2026: on every CV, with or
+            without a file; the chat is a shortcut, not the only way). */}
+        <DetailFields
+          content={box?.content ?? held ?? start}
+          set={(content) => setBox(box ? { ...box, content } : runAgent("add the green box", null, content, "").box)}
+          room={auraOpen}
+        />
+        <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={src} start={held ?? start} box={box} setBox={setBox} sampleText={noCv ? "" : sampleText(name, title)} ai={live && !!appId} note={saveNote} reading={live && !!appId && !held} />
         </div>
       </section>
       {live && appId && box && !auraOpen && (
@@ -676,6 +699,110 @@ const sampleText = (name: string, title: string) =>
 
 /** The CAREER141 box on page 1, sized with the page (its type is in % of the page
  *  width, as the TA System lays it out in points on a 595-point page). Drag it. */
+// The green box's details as fields, the name on the field's outline. ponytail: age and
+// added fields show on the box only - the record save (/api/ui/cv-box) has no place for
+// them yet; add them there when the backend keeps them.
+const FIXED: [keyof Omit<BoxContent, "notes" | "extra">, string][] = [
+  ["designation", "Current designation"],
+  ["company", "Current company"],
+  ["currentSalary", "Current salary"],
+  ["expectedSalary", "Expected salary"],
+  ["notice", "Notice period"],
+  ["age", "Age"],
+];
+// The New opening sheet's field (NewOpening.tsx Field): a soft filled box, its name on
+// top inside it, a light brand ring while typing - no outline.
+const FIELD_BOX = "group flex min-w-0 flex-col gap-0.5 rounded-md bg-canvas px-[max(1rem,10px)] py-[max(0.6rem,7px)] focus-within:ring-2 focus-within:ring-brand/30";
+const FIELD_INPUT = "w-full bg-transparent text-small font-medium text-ink outline-none placeholder:font-normal placeholder:text-ink-3";
+function Field({ label, value, set, onRemove }: { label: string; value: string; set: (v: string) => void; onRemove?: () => void }) {
+  return (
+    <label className={FIELD_BOX}>
+      <span className="flex items-center gap-1.5 text-caption text-ink-3">
+        {label}
+        {onRemove && (
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={"Take " + label + " off"}
+            title="Take this field off"
+            className="ml-auto rounded-full p-0.5 text-ink-3 opacity-0 transition-opacity hover:bg-surface-2 hover:text-ink focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 max-md:opacity-100"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" className="size-3" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        )}
+      </span>
+      <input value={value} onChange={(e) => set(e.target.value)} placeholder="Not given" className={FIELD_INPUT} />
+    </label>
+  );
+}
+function DetailFields({ content, set, room }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean }) {
+  const [naming, setNaming] = useState<string | null>(null);
+  const [shut, setShut] = useState(false);
+  const extra = content.extra ?? [];
+  const add = () => {
+    const name = naming?.trim();
+    if (name && !FIXED.some(([, l]) => l.toLowerCase() === name.toLowerCase()) && !extra.some((e) => e.name.toLowerCase() === name.toLowerCase()))
+      set({ ...content, extra: [...extra, { name, value: "" }] });
+    setNaming(null);
+  };
+  return (
+    <div className={"shrink-0 bg-surface px-[max(1.5rem,12px)] pt-[max(0.9rem,8px)] " + (room ? "pb-[max(5.5rem,64px)]" : "pb-[max(1.1rem,10px)]")}>
+      <div className="flex items-center justify-between">
+        <p className="text-small font-medium text-ink">Green box details</p>
+        <button type="button" onClick={() => setShut((v) => !v)} aria-expanded={!shut} className="rounded-full bg-surface-2 px-3 py-1 text-caption font-medium text-ink-2 hover:bg-surface-3 hover:text-ink">
+          {shut ? "Show" : "Hide"}
+        </button>
+      </div>
+      {!shut && (
+        <div className="mt-2 grid max-h-[min(30vh,240px)] grid-cols-3 gap-2 overflow-y-auto max-md:grid-cols-2">
+          {FIXED.map(([k, label]) => (
+            <Field key={k} label={label} value={content[k] ?? ""} set={(v) => set({ ...content, [k]: v || undefined })} />
+          ))}
+          {extra.map((e, i) => (
+            <Field
+              key={e.name}
+              label={e.name}
+              value={e.value}
+              set={(v) => set({ ...content, extra: extra.map((x, j) => (j === i ? { ...x, value: v } : x)) })}
+              onRemove={() => set({ ...content, extra: extra.filter((_, j) => j !== i) })}
+            />
+          ))}
+          {naming === null ? (
+            <button
+              type="button"
+              onClick={() => setNaming("")}
+              className="flex items-center justify-self-start rounded-full px-3 py-1 text-small font-medium text-brand hover:bg-brand-tint hover:text-brand-strong"
+            >
+              + Add a field
+            </button>
+          ) : (
+            <label className={FIELD_BOX}>
+              <span className="text-caption text-ink-3">Field name</span>
+              <input
+                autoFocus
+                value={naming}
+                onChange={(e) => setNaming(e.target.value)}
+                onBlur={add}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") add();
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setNaming(null);
+                  }
+                }}
+                placeholder="e.g. Visa status, then Enter"
+                className={FIELD_INPUT}
+              />
+            </label>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function GreenBox({ box, setBox }: { box: Box; setBox: (b: Box) => void }) {
   const drag = (e: React.PointerEvent<HTMLDivElement>) => {
     const page = e.currentTarget.parentElement!.getBoundingClientRect();

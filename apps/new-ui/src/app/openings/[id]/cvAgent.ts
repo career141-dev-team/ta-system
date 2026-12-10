@@ -15,6 +15,9 @@ export type BoxContent = {
   currentSalary?: string;
   expectedSalary?: string;
   notice?: string;
+  age?: string;
+  /** Fields the TA adds by name on a card with no CV ("Visa status"...). */
+  extra?: { name: string; value: string }[];
   notes: string[];
 };
 /** Where the box sits on page 1, in % of the page: left, top, width. */
@@ -46,6 +49,8 @@ export function boxLines(c: BoxContent): string[] {
   if (c.currentSalary) l.push(`CURRENT SALARY - ${c.currentSalary}`);
   if (c.expectedSalary) l.push(`EXPECTED SALARY - ${c.expectedSalary}`);
   if (c.notice) l.push(`NOTICE PERIOD - ${c.notice}`);
+  if (c.age) l.push(`AGE - ${c.age}`);
+  for (const e of c.extra ?? []) if (e.value) l.push(`${e.name.toUpperCase()} - ${e.value}`);
   if (c.notes.length) l.push("NOTE:-", ...c.notes.map((n) => `- ${n}`));
   return l;
 }
@@ -57,6 +62,7 @@ const FIELDS: [keyof Omit<BoxContent, "notes">, RegExp][] = [
   ["notice", /notice(?:\s+period)?/],
   ["designation", /designation|title|position|role/],
   ["company", /company|employer|works?\s+at/],
+  ["age", /\bage\b/],
 ];
 const LABEL: Record<string, string> = {
   currentSalary: "current salary",
@@ -64,6 +70,7 @@ const LABEL: Record<string, string> = {
   notice: "notice period",
   designation: "designation",
   company: "company",
+  age: "age",
 };
 
 function readDetails(text: string): Partial<BoxContent> {
@@ -160,8 +167,11 @@ export function runAgent(input: string, box: Box | null, start: BoxContent, cvTe
     if (/\b(clear|remove|delete)\b.*\bnotes?\b/.test(q)) {
       return { box: { ...box, content: { ...box.content, notes: [] } }, reply: "Took the notes out of the box." };
     }
-    // A detail named: change it, or add it.
-    if (/\b(set|change|update|make|put|add|write|replace|edit)\b/.test(q) || /\bnote\b/.test(q)) {
+    // A detail named: change it, or add it. Plain details with no verb count too
+    // ("expected salary 550k, notice 1 month" - 10 Dec 2026, a card with no CV is
+    // filled this way); a question ("what is the notice period?") is never read as one.
+    const asking = /\?\s*$|^(what|how|who|which|when|where|why|does|do|is|are|can|tell)\b/.test(q);
+    if (/\b(set|change|update|make|put|add|write|replace|edit)\b/.test(q) || /\bnote\b/.test(q) || !asking) {
       const said = readDetails(say.replace(/^.*?\b(set|change|update|make|put|add|write|replace|edit)\b\s*(?:the\s+)?/i, ""));
       const keys = Object.keys(said).filter((k) => k !== "notes");
       if (keys.length || said.notes?.length) {
