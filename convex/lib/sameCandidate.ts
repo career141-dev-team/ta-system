@@ -13,7 +13,9 @@ import type { Doc, Id } from "../_generated/dataModel";
  * people, so an agency's phone on a scoop CV, a referee's email or a company
  * switchboard joined strangers. Proof now, strongest first:
  *   1. the same CV file;
- *   2. the same LinkedIn profile;
+ *   2. the same LinkedIn profile, AND names that agree (10 Dec 2026: a CV
+ *      carrying an agency's or recruiter's link took the place of the person
+ *      already scooped);
  *   3. an email or phone that exactly one person holds, AND names that agree
  *      (convex/lib/samePerson namesAgree). A CV with no name is never merged
  *      on a contact detail alone.
@@ -35,7 +37,7 @@ export async function findSameCandidate(
   const slug = profileSlug(incoming.linkedinUrl);
   if (slug) {
     for (const url of linkedinVariants(slug)) {
-      const [same] = await byIndex("by_linkedinUrl", "linkedinUrl", url);
+      const same = (await byIndex("by_linkedinUrl", "linkedinUrl", url)).find((c) => namesAgree(incoming.fullName, c.fullName));
       if (same) return same;
     }
   }

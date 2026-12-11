@@ -34,11 +34,13 @@ const find = async (incoming: Record<string, string | undefined>) => (await find
 
 console.log("\nproof: merged");
 eq("the same CV file", await find({ fileHash: "abc", fullName: "Someone Else" }), "c_hash");
-eq("the same LinkedIn profile, written differently", await find({ linkedinUrl: "lk.linkedin.com/in/nimal-p/" }), "c_nimal");
+eq("the same LinkedIn profile, written differently", await find({ fullName: "Nimal Perera", linkedinUrl: "lk.linkedin.com/in/nimal-p/" }), "c_nimal");
 eq("the same phone and the same name", await find({ fullName: "Mr. Nimal Perera", phone: "+94 77 123 4567" }), "c_nimal");
 eq("the same email, in capitals, and initials that fit", await find({ fullName: "N. Perera", email: "Nimal@Gmail.com" }), "c_nimal");
 
 console.log("\nno proof: a new person");
+eq("the same LinkedIn link on someone else's CV", await find({ fullName: "Sunil Bandara", linkedinUrl: "linkedin.com/in/nimal-p" }), null);
+eq("the same LinkedIn link, no name on the CV", await find({ linkedinUrl: "linkedin.com/in/nimal-p" }), null);
 eq("the same phone, a different name", await find({ fullName: "Sunil Bandara", phone: "0771234567" }), null);
 eq("the same email, no name on the CV", await find({ email: "nimal@gmail.com" }), null);
 eq("a number two people hold (an agency's) is nobody's proof", await find({ fullName: "Kasun Silva", phone: "011 234 5678" }), null);
