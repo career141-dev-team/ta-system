@@ -47,7 +47,11 @@ async function forOpening(ctx: MutationCtx, openingId: string) {
     .withIndex("by_jobId_userId", (q) => q.eq("jobId", jobId).eq("userId", user._id))
     .filter((q) => q.eq(q.field("isActive"), true))
     .first();
-  const assignment = row ? ({ userId: user._id as string, role: row.assignmentRole } as never) : null;
+  // A TA listed on the opening with no jobAssignments row is on it too, as the old app
+  // and assertJobAccess read it (QA 9 Dec: such TAs were refused "Delete" on a scoop).
+  const listed = ((job as { assignedTaIds?: string[] }).assignedTaIds ?? []).indexOf(user._id as string);
+  const role = row?.assignmentRole ?? (listed === 0 ? "primary_recruiter" : listed > 0 ? "supporting_recruiter" : null);
+  const assignment = role ? ({ userId: user._id as string, role } as never) : null;
   return { ok: true as const, user, mapped: mapUser(user as never), job, jobId, assignment };
 }
 
@@ -171,7 +175,12 @@ export const removeFromOpening = mutation({
     if (!appId || !app) return refused("That record no longer exists — it may have been removed.");
     const o = await forOpening(ctx, app.jobId as string);
     if (!o.ok) return o;
-    const verdict = can(o.mapped, "opening.manage", { openingId: o.jobId as string, assignment: o.assignment });
+    // A scoop is taken off with opening.act, as the old Scoops tab did (removeScoop): any TA
+    // on the opening, unless another recruiter has claimed it. Anything else needs opening.manage.
+    const scoop = !!(app.scoopReceivedAt || app.scoopFromUserId) && app.currentStage !== "unresponsive";
+    const verdict = scoop
+      ? can(o.mapped, "opening.act", { openingId: o.jobId as string, assignment: o.assignment, ownerTaId: (app.ownerTaId ?? null) as string | null })
+      : can(o.mapped, "opening.manage", { openingId: o.jobId as string, assignment: o.assignment });
     if (!verdict.ok) return refused(verdict.message);
     try {
       if (app.currentStage === "unresponsive") {
