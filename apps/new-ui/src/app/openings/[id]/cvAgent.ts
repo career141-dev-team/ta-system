@@ -154,6 +154,8 @@ function readDetails(text: string): Partial<BoxContent> {
 
 /** `asked`: no command was read, so the reply is only a guess off the CV's text -
  *  signed in, AURA (Haiku) answers instead (D11 item 4). */
+const ORDINAL: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5 };
+
 export type AgentResult = { box: Box | null; reply: string; asked?: true };
 
 export function runAgent(input: string, box: Box | null, start: BoxContent, cvText: string): AgentResult {
@@ -163,8 +165,8 @@ export function runAgent(input: string, box: Box | null, start: BoxContent, cvTe
   const nudge = /\bbit|little|slightly\b/.test(q) ? 3 : 0;
 
   // Take it off.
-  if (isBox && /\b(remove|delete|take (?:it )?off|clear|hide)\b/.test(q) && !/note/.test(q)) {
-    return box ? { box: null, reply: "Took the green box off the CV." } : { box: null, reply: "There is no green box on this CV yet." };
+  if ((isBox || /^(remove|delete|clear|hide)\s+(it|this)$/.test(q)) && /\b(remove|delete|take (?:it )?off|clear|hide|get rid of)\b/.test(q) && !/note/.test(q)) {
+    return box ? { box: null, reply: "Took the green box off the CV. Say “undo” to bring it back." } : { box: null, reply: "There is no green box on this CV yet." };
   }
 
   // Put it on, with what the desk holds plus anything said.
@@ -219,8 +221,21 @@ export function runAgent(input: string, box: Box | null, start: BoxContent, cvTe
       return { box: clampXY({ ...box, w }), reply: w === box.w ? "It is already as narrow as it goes (180 points)." : "Made the green box narrower." };
     }
     // Notes.
-    if (/\b(clear|remove|delete)\b.*\bnotes?\b/.test(q)) {
-      return { box: { ...box, content: { ...box.content, notes: [] } }, reply: "Took the notes out of the box." };
+    if (/\b(clear|remove|delete|take out|drop)\b.*\bnotes?\b/.test(q)) {
+      // One note when the words name it (QA 11 Dec 2026: "remove the notes" took them
+      // all when one was meant): the last / first / second note, note 2, or its words.
+      const notes = box.content.notes;
+      const nth = q.match(/\b(last|first|second|third|fourth|fifth|\d+)(?:st|nd|rd|th)?\s+notes?\b|\bnotes?\s+(?:no\.?\s*)?(\d+)\b/);
+      const words = ORDINAL[nth?.[1] ?? ""] ?? (nth?.[2] ? Number(nth[2]) : nth?.[1] && /^\d+$/.test(nth[1]) ? Number(nth[1]) : undefined);
+      const at = nth?.[1] === "last" ? notes.length - 1 : words !== undefined ? words - 1 : -1;
+      const named = q.match(/\bnotes?\s*(?:that says|saying|about|:|-)?\s*["“]?([^"”]{3,})["”]?$/)?.[1]?.trim();
+      const byText = at < 0 && named && !/^(all|the|them|everything)$/.test(named) ? notes.findIndex((n) => n.toLowerCase().includes(named)) : -1;
+      const one = at >= 0 && at < notes.length ? at : byText;
+      if (one >= 0)
+        return { box: { ...box, content: { ...box.content, notes: notes.filter((_, i) => i !== one) } }, reply: `Took the note “${notes[one]}” out. Say “undo” to bring it back.` };
+      if (!/\b(all|every|the notes|notes)\b/.test(q) && notes.length > 1)
+        return { box, reply: `Which note? Say “remove the last note”, “remove note 2”, or “remove all notes”.` };
+      return { box: { ...box, content: { ...box.content, notes: [] } }, reply: "Took the notes out of the box. Say “undo” to bring them back." };
     }
     // A detail named: change it, or add it. Plain details with no verb count too
     // ("expected salary 550k, notice 1 month" - 10 Dec 2026, a card with no CV is
