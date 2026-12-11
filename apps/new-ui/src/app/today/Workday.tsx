@@ -13,7 +13,7 @@ import ListenPulse from "../ListenPulse";
 import { door, useDoorAction, useDoorMutation, useDoorQuery, type AuraReply, type DayPayload, type DoorDeskPosition, type DoorDone } from "@/lib/backend";
 import ChecksList from "./ChecksList";
 import RailPanels from "./RailPanels";
-import { checksFor, KNOWN, progress, type Check, type CheckKey } from "./checks";
+import { baseOf, checksFor, progress, type Check, type CheckKey } from "./checks";
 import PillMenu, { type MenuOption } from "../openings/[id]/PillMenu";
 import { aboutTheDay, planDay, type DayPosition, type Plan } from "./plan";
 import AuraThinking from "../AuraThinking";
@@ -86,7 +86,7 @@ type Thing = {
 type DoorThing = { kind: "ready" | "strategy" | "jd"; id: string; jobId: string; applicationId?: string; title: string; sub: string; at: number };
 const fromDoorThing = (t: DoorThing): Thing =>
   t.kind === "ready"
-    ? { id: t.id, done: false, icon: "check", title: t.title, doneTitle: t.title.replace(" is ready for Director Review", " moved to Director Review"), sub: t.sub, action: "Move to Director Review" }
+    ? { id: t.id, done: false, icon: "check", title: t.title, doneTitle: t.title.replace(" is ready for Director Review", " moved to Director Review"), sub: t.sub, action: "Move to Director Review", noUndo: true }
     : t.kind === "strategy"
       ? { id: t.id, done: false, icon: "target", title: t.title, doneTitle: "Strategies accepted", sub: t.sub, action: "Accept", noUndo: true }
       : { id: t.id, done: false, icon: "doc", title: t.title, sub: t.sub, action: "Review JD", href: `/openings/demo?job=${t.jobId}&view=jd` };
@@ -198,6 +198,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const removePos = useDoorMutation(door.removePosition);
   const saveType = useDoorMutation(door.setWorkType);
   const excuse = useDoorMutation(door.excuseCheck);
+  const saveCheck = useDoorMutation(door.saveCheck);
   // AURA (E5 group 1, 19 Nov): the TA's real desk, and Claude Haiku answering from it.
   const deskRead = useDoorQuery(door.desk, desk ? {} : "skip") as { ok: true; positions: DoorDeskPosition[] } | { ok: false; message: string } | undefined;
   const real = new Map((deskRead?.ok ? deskRead.positions : []).map((d) => [d.id, d]));
@@ -244,9 +245,10 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const checksOf = (id: string): Check[] => {
     if (desk) {
       const job = liveDay?.jobs.find((j) => j.jobId === id);
-      return (job?.checks ?? []).flatMap((c) => {
-        const base = KNOWN.get(c.key.split(":")[0]);
-        return base ? [{ ...base, label: c.label || base.label, todo: c.progress || base.todo, done: c.status === "complete", excuse: c.exception?.reason, full: c.key }] : [];
+      // Every check the backend sends shows; the mail check and unknown ones were dropped (QA 9 Dec).
+      return (job?.checks ?? []).map((c) => {
+        const base = baseOf(c.key);
+        return { ...base, label: c.label || base.label, todo: c.progress || base.todo, done: c.status === "complete", excuse: c.exception?.reason, full: c.key };
       });
     }
     // ponytail: the demo opening is the SAP one, so its EOD finishing the day is SAP's.
@@ -357,23 +359,17 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
     const thing = kept ?? (src ? fromDoorThing(src) : undefined);
     if (!thing) return;
     const appId = id.replace(/^ready:/, "");
-    // Done -> Undo: only a move goes back (to TA Follow-Up).
-    const run = kept
-      ? moveCard({ applicationId: appId, stage: "ta_follow_up" })
-      : src?.kind === "ready"
+    // No Undo for a move: the stage rules never let Director Review go back to TA Follow-Up
+    // (pipelineStateMachine), so the Undo was always refused (QA 9 Dec, 11 Dec 2026).
+    if (kept) return;
+    const run =
+      src?.kind === "ready"
         ? moveCard({ applicationId: appId, stage: "director_review" })
         : src?.kind === "strategy"
           ? accept({ openingId: src.jobId })
           : null;
     if (!run) return;
-    answered(run, () =>
-      setDoneLive((d) => {
-        const next = { ...d };
-        if (kept) delete next[id];
-        else next[id] = { ...thing, done: true };
-        return next;
-      }),
-    );
+    answered(run, () => setDoneLive((d) => ({ ...d, [id]: { ...thing, done: true } })));
   };
 
   // About the day (or the first thing said, or a change to the plan): AURA plans it
@@ -575,6 +571,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
             position={today.find((p) => p.id === active)?.title}
             job={desk ? active : undefined}
             lead={liveDay ? "your TA Lead" : PERSON.Lead.name.split(" ")[0]}
+            onReviewedJd={desk ? () => answered(saveCheck({ jobId: active, kind: "jd" })) : undefined}
             onExcuse={(key, reason) =>
               desk && liveDay
                 ? answered(excuse({ workdayId: liveDay.id, jobId: active, key: checksOf(active).find((c) => c.key === key)?.full ?? key, reason: reason ?? "", withdraw: !reason }))

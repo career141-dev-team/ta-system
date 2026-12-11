@@ -121,6 +121,10 @@ eq("scoop: docx fine", scoopFileRefusal("a.docx", 100, ""), null);
 
 // ── PR 1b: rules moved out of the old app ──────────────────────────────────
 const manage = read("convex/ui/manage.ts");
+// Today's numbers (11 Dec 2026, QA 9 Dec): new CVs = post applicants without scoops, "yesterday" = last worked day.
+const myDay = read("convex/ui/myDay.ts");
+eq("myDay: new CVs only post applicants, no scoops", /cvsToday: cvs\.filter\(\(a\) => a\.jobPostId && !a\.scoopReceivedAt/.test(myDay), true);
+eq("myDay: yesterday is the last worked day", /lt\("date", date\)/.test(myDay), true);
 // LinkedIn Job (11 Dec 2026, QA 9 Dec): All posts reads the whole pool, new CVs with no post too,
 // under the old TA scope; the subject test uses the mail reader's own rule and posts.
 const pool = read("convex/ui/opening.ts").split("export const postApplicants")[1].split("export const")[0];

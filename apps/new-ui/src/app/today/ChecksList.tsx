@@ -17,6 +17,7 @@ export default function ChecksList({
   job,
   lead,
   onExcuse,
+  onReviewedJd,
 }: {
   checks: Check[];
   /** The position these checks belong to (picked in the rail above). */
@@ -25,6 +26,8 @@ export default function ChecksList({
   job?: string;
   lead: string;
   onExcuse: (key: CheckKey, reason: string | undefined) => void;
+  /** Signed in: tick "Job description reviewed" (the old drawer's "I reviewed the job description"). */
+  onReviewedJd?: () => void;
 }) {
   const [writing, setWriting] = useState<CheckKey | null>(null);
   const [words, setWords] = useState("");
@@ -111,6 +114,11 @@ export default function ChecksList({
                     <Link href={checkHref(c, job)} className="font-medium text-brand hover:underline" title={`Open ${c.view}`}>
                       Open {c.view}
                     </Link>
+                    {c.key === "jd_review" && onReviewedJd && (
+                      <button type="button" onClick={onReviewedJd} className="font-medium text-ink hover:underline">
+                        I reviewed the JD
+                      </button>
+                    )}
                     {EXCUSABLE.includes(c.key) && (
                       <button type="button" onClick={() => (setWriting(c.key), setWords(""))} className="text-ink-3 hover:text-ink">
                         Couldn&rsquo;t do it
