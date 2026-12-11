@@ -494,9 +494,11 @@ export default function ExcelTablesView() {
       // The old table's own add: one link (read from LinkedIn when asked), or pasted
       // Excel rows; it picks the sheet, skips people already there and says so.
       const lines = text.split(/\r?\n/).filter((l) => l.trim());
+      // Rows the server will add = rows with a LinkedIn link; a header line or blank cells do not count (QA 9 Dec).
+      const linked = lines.filter((l) => /linkedin\.com\//i.test(l)).length;
       const level = typeof sheet === "number" ? String(sheet) : "";
-      if (lines.length > PASTE_MAX) {
-        say(`That is ${lines.length} rows. Paste up to ${PASTE_MAX} at a time.`, undefined, true);
+      if (linked > PASTE_MAX) {
+        say(`That is ${linked} rows. Paste up to ${PASTE_MAX} at a time.`, undefined, true);
         return false;
       }
       const one = lines.length === 1 && !text.includes("\t");
@@ -506,7 +508,7 @@ export default function ExcelTablesView() {
       }
       // The old add also looks for their CV and takes ~9 s live (20 Nov): say it
       // is working at once, so the cleared box does not read as "nothing happened".
-      say(one ? (p ? "Reading the profile and adding it…" : "Adding the profile…") : `Adding ${lines.length} rows…`);
+      say(one ? (p ? "Reading the profile and adding it…" : "Adding the profile…") : `Adding ${linked} rows…`);
       const where = addLoc ? { workLocationId: addLoc } : {};
       void send(
         one

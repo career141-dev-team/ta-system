@@ -13,10 +13,10 @@
  * Who is asking: the person's Clerk session token (Bearer), read by Clerk exactly
  * like the old page's cookie. Only new.career141.com may call it from a browser.
  */
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import {
-  chooseCv, correctClientAndRerun, findCv, dismissSuggestion, editResearchField, keepSuggestion, pickBenchmark,
+  chooseCv, correctClientAndRerun, findCv, dismissSuggestion, editResearchField, keepSuggestion, learnFromPicks, pickBenchmark,
   runBenchmark, runResearch, runSuggestions, sendChatMessage,
 } from "@/app/actions";
 import { primeStore } from "@/data/prime";
@@ -24,6 +24,7 @@ import { repo } from "@/data/store";
 import { EMPTY_RESEARCH } from "@/data/types";
 import { isConvex } from "@/data/mode";
 import { adultHit } from "@/lib/adultFilter";
+import { matchUnchecked } from "@/lib/cvMatch";
 import { can } from "@/lib/auth";
 import { convexQuery } from "@/lib/convexServer";
 import { SENIORITY_LABEL, benchmarkByDefault, seniorityOf } from "@/lib/incumbents";
@@ -63,6 +64,11 @@ export async function GET(req: NextRequest) {
   // The old Headhunting pages need a sourcing seat on the opening (sourcingGate).
   const seat = can(user, "opening.sourcing", { openingId, assignment: repo.assignmentFor(openingId, user.id) ?? null });
   if (!seat.ok) return answer(req, { ok: false, message: seat.message }, 403);
+  // The old opening page started these on every view; the new UI never loads it (QA 9 Dec, 11 Dec 2026):
+  // the learning Suggestions round once enough CVs are picked, and the CV match for pasted rows.
+  // Both are cheap when nothing is due and run after the answer.
+  await learnFromPicks(openingId).catch(() => undefined);
+  after(() => matchUnchecked(openingId, user.id).catch((e) => console.warn(`[cvMatch ${openingId}]`, (e as Error).message)));
 
   const client = repo.client(o.clientId);
   const report = repo.research(openingId);

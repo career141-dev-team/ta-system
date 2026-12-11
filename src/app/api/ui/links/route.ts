@@ -12,7 +12,8 @@
  * Who is asking: the person's Clerk session token (Bearer), read by Clerk exactly
  * like the old page's cookie. Only new.career141.com may call it from a browser.
  */
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { matchUnchecked } from "@/lib/cvMatch";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import {
   addLeadNote, addLink, addLinkLevel, addLinksBulk, addLinksToPipeline, addLinkTaNote, addLinkToPipeline, assignSelectedWorkLocations,
@@ -77,6 +78,8 @@ export async function GET(req: NextRequest) {
   await primeStore({ openingId });
   const opening = repo.opening(openingId);
   if (!opening) return answer(req, { ok: false, message: "That opening is no longer here." }, 404);
+  // Pasted rows get their CV match after the answer, as the old Excel page did on load (QA 9 Dec, 11 Dec 2026).
+  after(() => matchUnchecked(openingId, user.id).catch((e) => console.warn(`[cvMatch ${openingId}]`, (e as Error).message)));
   // Who sees which rows is the old table's own rule (scopeLinks, below); the old page checks nothing more.
 
   // The same answers as the old table (components/LinkVaultTable.tsx).
