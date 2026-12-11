@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { DUR, EASE, gsap, useGSAP } from "@/lib/gsap";
+import { useLive } from "@/lib/backend";
 import { POOL } from "../database/aura";
 import { STATUS, TARGET, inList, type Opening } from "./data";
 
@@ -34,6 +35,7 @@ export default function Spotlight({
   onCreate: (text: string) => void;
 }) {
   const router = useRouter();
+  const live = useLive();
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -50,7 +52,8 @@ export default function Spotlight({
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const has = (text: string) => words.every((w) => text.toLowerCase().includes(w));
   const found = words.length ? openings.filter((o) => has(`${o.title} ${o.client}`)) : openings.slice(0, 4);
-  const people = words.length ? POOL.filter((p) => has(`${p.name} ${p.title} ${p.company}`)) : [];
+  // Signed in there is no sample pool: people are found by "Ask AURA" (the Database chat), QA 9 Dec.
+  const people = words.length && !live ? POOL.filter((p) => has(`${p.name} ${p.title} ${p.company}`)) : [];
   const items: Item[] = [
     ...found.slice(0, 4).map((o): Item => {
       const l = inList(o, "unassigned") ? "unassigned" : o.status;
@@ -61,8 +64,8 @@ export default function Spotlight({
         sub: `${o.client} · ${STATUS[l].label}${o.status === "active" && o.team.length ? ` · day ${o.days} of ${TARGET[o.priority]}` : ""}`,
         tag: "Opening",
         icon: "brief",
-        // ponytail: the one opening built so far.
-        go: () => router.push("/openings/demo"),
+        // Signed in, the real opening (it opened the sample one, QA 9 Dec).
+        go: () => router.push(live ? `/openings/demo?job=${o.id}` : "/openings/demo"),
       };
     }),
     ...people.slice(0, 3).map(

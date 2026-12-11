@@ -4,7 +4,7 @@ import { ViewSkeleton } from "@/app/Skeleton";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { door, jobFromAddress, useDoorMutation, useDoorQuery, useLive, type Answer, type DoorDone } from "@/lib/backend";
+import { cvHeaders, door, jobFromAddress, OLD_SERVER, useDoorMutation, useDoorQuery, useLive, type Answer, type DoorDone } from "@/lib/backend";
 import { useSwap } from "@/lib/gsap";
 import { useMe, type Role } from "@/lib/role";
 import { useWorkdayGate } from "@/lib/workday";
@@ -272,6 +272,18 @@ export default function StrategiesView() {
   const submitItem = async (item: StrategyItem) => {
     const doneOn = item.doneOn ?? todayIso();
     if (job) {
+      // The pictures go up first (old /api/strategy-proof rules), so the submit marks them sent.
+      for (const p of item.proofs) {
+        if (!p.file) continue;
+        const url = `${OLD_SERVER}/api/ui/strategy-proof`;
+        const form = new FormData();
+        form.append("rowId", item.id);
+        form.append("file", p.file);
+        const up = await fetch(url, { method: "POST", headers: await cvHeaders(url), body: form }).catch(() => null);
+        const got = (await up?.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
+        if (!got?.ok) return notify("Picture not saved", ` — ${got?.message ?? "Could not reach the TA System. Try again."}`, true);
+        delete p.file;
+      }
       const res = (await submitAllDoor({
         openingId: job,
         rows: [{ rowId: item.id, used: true, date: doneOn, note: item.note }],
