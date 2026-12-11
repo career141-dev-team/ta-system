@@ -22,6 +22,7 @@ import { mapUser } from "../../src/data/convex/map";
 import { can } from "../../src/lib/auth";
 import { isGone } from "../../src/lib/bin";
 import { profileSlug } from "../lib/samePerson";
+import { questionLabels } from "../lib/followUpScope";
 import { colomboDayFromValue, colomboDayStart } from "../../src/lib/calendar";
 import { isTicked, strategyAcceptanceStatus } from "../../src/lib/strategyPlanner";
 import { NotSignedIn, uiUser } from "./me";
@@ -66,7 +67,10 @@ export const setQuestions = mutation({
     const existing = ((o.job as { followUpQuestions?: { id: string; label: string }[] }).followUpQuestions ?? []);
     const next = normalizeQuestions(existing, args.questions, () => `q${Math.random().toString(36).slice(2, 8)}`);
     if (!next.ok) return next;
-    await ctx.db.patch(o.jobId, { followUpQuestions: next.questions, updatedAt: Date.now() } as never);
+    // The WhatsApp/email sender, voice call and reply reader read customFollowUpQuestions, as
+    // the old save mirrors it (ta/model/tables.ts). Without it new AURA's questions were never
+    // asked (11 Dec 2026).
+    await ctx.db.patch(o.jobId, { followUpQuestions: next.questions, customFollowUpQuestions: questionLabels(next.questions), updatedAt: Date.now() } as never);
     return { ok: true, message: "Follow-up questions saved." };
   },
 });

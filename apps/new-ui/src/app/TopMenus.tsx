@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { DUR, EASE, gsap } from "@/lib/gsap";
 import { getTheme, setTheme } from "@/lib/theme";
-import { useDoorSignOut } from "@/lib/backend";
+import { OLD_SERVER, useDoorSignOut } from "@/lib/backend";
 import { canViewAs, personOf, ROLES, setRole, useIsAdmin, useRole, useSignedInPerson, worksADay } from "@/lib/role";
 import { markRead, useAlerts, type Alert, type Icon } from "./alerts/data";
 import { openTellUs } from "./feedback/TellButton";
@@ -238,7 +238,7 @@ const MENU_ICON: Record<string, ReactNode> = {
 };
 
 /** One line of the person's menu: icon, words, and who it is for (as drawn). */
-function MenuRow({ icon, label, hint, href, onClick }: { icon: string; label: string; hint?: string; href?: string; onClick?: () => void }) {
+function MenuRow({ icon, label, hint, href, onClick, away }: { icon: string; label: string; hint?: string; href?: string; onClick?: () => void; away?: boolean }) {
   const inner = (
     <>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-[max(1.25rem,16px)] shrink-0 text-ink-2" aria-hidden="true">
@@ -252,7 +252,7 @@ function MenuRow({ icon, label, hint, href, onClick }: { icon: string; label: st
   return (
     <li data-row role="none">
       {href ? (
-        <Link href={href} role="menuitem" onClick={onClick} className={cls}>
+        <Link href={href} role="menuitem" onClick={onClick} className={cls} {...(away ? { target: "_blank", rel: "noopener" } : {})}>
           {inner}
         </Link>
       ) : (
@@ -327,6 +327,10 @@ export function Person() {
             <MenuRow icon="board" label={worksADay(role) ? "My feedback" : "Feedback board"} hint={worksADay(role) ? "where it is" : "everyone's"} href="/feedback" onClick={close} />
             <MenuRow icon="bin" label="Bin" hint="7 days" href="/bin" onClick={close} />
             {isAdmin && <MenuRow icon="people" label="People & roles" hint="admin" href="/people" onClick={close} />}
+            {/* Not in new AURA yet: they open old AURA, kept on when its other pages are off (src/lib/oldUi.ts, 11 Dec 2026). */}
+            {role !== "TA" && role !== "TA Support" && <MenuRow icon="board" label="Shortlist decisions" hint="old AURA" href={`${OLD_SERVER}/shortlist-decisions`} onClick={close} away />}
+            {isAdmin && <MenuRow icon="tables" label="Settings" hint="old AURA" href={`${OLD_SERVER}/settings`} onClick={close} away />}
+            {isAdmin && <MenuRow icon="people" label="Desk settings" hint="old AURA" href={`${OLD_SERVER}/people`} onClick={close} away />}
             <li role="separator" className="mx-2.5 my-1.5 h-px bg-border" />
             {/* Until sign-in: see the app as each role (homes, rights). Signed in, the
                 account decides who is looking, so it steps aside (18 Nov). */}

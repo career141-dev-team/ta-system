@@ -121,6 +121,7 @@ eq("scoop: docx fine", scoopFileRefusal("a.docx", 100, ""), null);
 
 // ── PR 1b: rules moved out of the old app ──────────────────────────────────
 const manage = read("convex/ui/manage.ts");
+eq("setQuestions also writes customFollowUpQuestions (the sender reads it)", /customFollowUpQuestions: questionLabels\(next\.questions\)/.test(manage), true);
 // Headhunting from the new UI (11 Dec 2026, QA 9 Dec): learning rounds + CV match start from its reads.
 const hhRoute = read("src/app/api/ui/hh/route.ts");
 eq("ui/hh GET starts learnFromPicks", /await learnFromPicks\(openingId\)/.test(hhRoute), true);
