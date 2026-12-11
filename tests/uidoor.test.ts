@@ -123,6 +123,14 @@ eq("scoop: docx fine", scoopFileRefusal("a.docx", 100, ""), null);
 const manage = read("convex/ui/manage.ts");
 eq("questions: only the opening's recruiters or a lead (opening.manage)", manage.includes('"opening.manage"'), true);
 eq("strategies: the old app's strategy.work rule", (manage.match(/"strategy\.work"/g) ?? []).length, 2);
+// QA 9 Dec (11 Dec 2026): a scoop is taken off with opening.act like the old Scoops tab, and a TA
+// listed on the opening with no jobAssignments row is on it (assertJobAccess reads it so too).
+const removeBody = manage.split("export const removeFromOpening")[1].split("export const addLinkedin")[0];
+eq("scoop delete: opening.act with the collision lock", /scoop[\s\S]*"opening\.act"[\s\S]*ownerTaId/.test(removeBody), true);
+eq("forOpening: assignedTaIds counts as a seat", /assignedTaIds/.test(manage.split("async function forOpening")[1].split("export const")[0]), true);
+eq("scoops answer real senders (isScoopSender)", /senders[\s\S]*isScoopSender/.test(read("convex/ui/opening.ts").split("export const scoops")[1].split("export const postApplicants")[0]), true);
+const cvUp = read("src/app/api/ui/cv-upload/route.ts");
+eq("CV upload for the new UI runs the old route with CORS", cvUp.includes('from "@/app/api/cv/upload/route"') && cvUp.includes("uiCors"), true);
 let n = 0;
 const nid = () => `q${++n}`;
 eq("questions: wording kept keeps the id, blanks dropped",

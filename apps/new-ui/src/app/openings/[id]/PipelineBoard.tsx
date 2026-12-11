@@ -24,6 +24,7 @@ import { useFilters } from "@/lib/filters";
 import { GENDERS, NOTICES, educationChoices, factsMatch, inBand, locationChoices } from "./filters";
 import { NoResults } from "@/app/FilterBits";
 import { LIVE, door, jobFromAddress, STAGE_KEYS, useDoorMutation, useDoorQuery, useLive, type DoorBoard, type DoorCard, type DoorDone, type DoorOpenings, cvUrl, candidateCall, candidateOffers } from "@/lib/backend";
+import { uploadHeadhunted } from "./excelLive";
 import ConfidentialBadge from "./ConfidentialBadge";
 import { useLiftMenu } from "./liftMenu";
 
@@ -1130,7 +1131,11 @@ export default function PipelineBoard() {
           onClose={() => setAdding(false)}
           onAdd={(file) => {
             setAdding(false);
-            tell(file, " uploaded. Their profile will appear in TA Follow-up once it is read.");
+            // Signed in it really goes to the CV reader, as the old Pipeline's upload did (it said
+            // "uploaded" and sent nothing until 11 Dec 2026). The route's rules decide and answer.
+            if (live && jobId)
+              return void uploadHeadhunted(jobId, file, "").then((r) => (r.ok ? tell(file.name, ` uploaded. ${r.message} They appear in TA Follow-up once read.`) : refuse(r.message)));
+            tell(file.name, " uploaded. Their profile will appear in TA Follow-up once it is read.");
           }}
         />
       )}

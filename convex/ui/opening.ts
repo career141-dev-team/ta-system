@@ -23,6 +23,7 @@ import { mayReadOpening, NotSignedIn, uiUser } from "./me";
 import { liveFacts } from "../lib/candidateFacts";
 import { COUNTRY_BY_CODE } from "../lib/search/lists/places";
 import { inWords, recentJobs, scoopFileRefusal, uploadFault } from "./rules";
+import { isScoopSender } from "../lib/scoopMail";
 
 const refused = (message: string) => ({ ok: false as const, message });
 type Refused = { ok: false; message: string };
@@ -190,7 +191,13 @@ export const scoops = query({
       }),
     );
     const who = await names(ctx, people.flatMap((p) => [p.ownerId, p.sentBy].filter((x): x is string => !!x)));
-    return { ok: true as const, me: o.user._id as string, people, names: who };
+    // Who may have sent a scoop: the people the upload accepts as its sender (isScoopSender),
+    // so the new UI's "Sent by" lists real people, not a sample (11 Dec 2026).
+    const senders = (await ctx.db.query("users").withIndex("by_active", (q) => q.eq("isActive", true)).take(300))
+      .filter(isScoopSender)
+      .map((u) => ({ id: u._id as string, name: u.fullName }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { ok: true as const, me: o.user._id as string, people, names: who, senders };
   },
 });
 

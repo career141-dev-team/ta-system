@@ -142,6 +142,8 @@ type Upload = {
   id: string; file: string; url?: string; bad?: boolean; state: "reading" | "done" | "failed"; sentBy?: string;
   // Signed in: what the CV reader itself reports (ui/opening:scoopStatus) - never a timer.
   live?: boolean; label?: string; progress?: number; note?: string; fault?: "you" | "us"; name?: string | null; attention?: boolean;
+  // Signed in: the file itself when it never reached the server, so Try again can send it again.
+  src?: File;
 };
 type DoorStatus = Answer<{ uploads: { id: string; state: "reading" | "done" | "held" | "failed" | "missing"; label?: string; progress?: number; note?: string | null; fault?: "you" | "us"; name?: string | null }[] }>;
 
@@ -152,6 +154,8 @@ type DoorStatus = Answer<{ uploads: { id: string; state: "reading" | "done" | "h
 type DoorScoops = Answer<{
   me: string;
   names: Record<string, string>;
+  /** Who may have sent a scoop (Directors, TA Leads, Ops) - the backend's own rule. */
+  senders?: { id: string; name: string }[];
   people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null; claimLocked?: boolean; stage?: string; replied?: boolean }[];
 }>;
 const first = (n?: string) => n?.split(" ")[0];
@@ -179,7 +183,7 @@ export default function ScoopsView() {
   const live = useLive();
   const job = live ? jobFromAddress() : null;
   const [list, setList] = useState(live ? [] : SCOOPS);
-  const real = useDoorQuery(door.scoops, job ? { openingId: job } : "skip") as DoorScoops | undefined;
+  const real = useDoorQuery(door.scoops, job ? { openingId: job, limit: 200 } : "skip") as DoorScoops | undefined;
   const [seenReal, setSeenReal] = useState<DoorScoops | undefined>(undefined);
   if (real !== seenReal) {
     setSeenReal(real);
@@ -238,7 +242,7 @@ export default function ScoopsView() {
         const res = await fetch(storageUrl(u.url), { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
         if (!res.ok) throw new Error("The file did not upload. Try again.");
         const { storageId } = (await res.json()) as { storageId: string };
-        const q = (await queueScoop({ openingId: job!, storageId, fileName: f.name })) as (DoorDone & { cvUploadId?: string }) | undefined;
+        const q = (await queueScoop({ openingId: job!, storageId, fileName: f.name, ...(sentBy ? { fromUserId: sentBy } : {}) })) as (DoorDone & { cvUploadId?: string }) | undefined;
         if (!q?.ok || !q.cvUploadId) throw new Error(q && !q.ok ? q.message : "The CV could not be queued.");
         sent++;
         rows.push({ id: q.cvUploadId, file: f.name, state: "reading", live: true, label: "Sent - waiting for a CV reader", progress: 4, sentBy: sentBy || undefined });
@@ -248,8 +252,9 @@ export default function ScoopsView() {
         const net = /failed to fetch|network|did not upload|load failed/i.test(why);
         rows.push({
           id: "x" + ++seq.current, file: f.name, state: "failed", live: true,
-          note: net ? "The file did not reach our server - check your connection and upload it again. If it keeps happening it is on our side." : why,
+          note: net ? "The file did not reach our server - check your connection and press Try again. If it keeps happening it is on our side." : why,
           fault: net ? "us" : "you",
+          src: f,
         });
       }
     }
@@ -534,14 +539,18 @@ export default function ScoopsView() {
   const addFiles = (files: FileList | File[]) => {
     if (!CAN_ACT) return;
     if (gate) return say(gate + " Start it on Today, then upload scoops.", undefined, true);
-    if (live) return void sendScoops(Array.from(files).filter((f) => CV_FILE.test(f.name) && f.size <= MAX_BYTES).slice(0, MAX_FILES));
     const all = Array.from(files);
     const fits = all.filter((f) => CV_FILE.test(f.name) && f.size <= MAX_BYTES);
     const ok = fits.slice(0, MAX_FILES);
-    const left = all.length - fits.length;
-    if (fits.length > MAX_FILES) say(`Up to ${MAX_FILES} CVs at a time. The first ${MAX_FILES} were taken.`, undefined, true);
-    else if (left > 0) say((left === 1 ? " file" : " files") + " left out - only PDF or Word CVs, up to 10 MB", String(left), true);
+    // Every file left out is named, signed in too: they used to vanish with no word (QA 9 Dec).
+    const outs = all.filter((f) => !fits.includes(f));
+    const outNote = outs.length
+      ? `${outs.length === 1 ? outs[0].name : `${outs.length} files`} left out - only PDF or Word CVs, up to 10 MB each.`
+      : "";
+    const overNote = fits.length > MAX_FILES ? `Up to ${MAX_FILES} CVs at a time: the first ${MAX_FILES} were taken, upload the other ${fits.length - MAX_FILES} next.` : "";
+    if (outNote || overNote) say([outNote, overNote].filter(Boolean).join(" "), undefined, true);
     if (!ok.length) return;
+    if (live) return void sendScoops(ok);
     const added = ok.map<Upload>((f) => ({
       id: "up" + ++seq.current,
       file: f.name,
@@ -557,7 +566,14 @@ export default function ScoopsView() {
   };
 
   const retry = (u: Upload) => {
-    if (u.live && !u.id.startsWith("x")) {
+    // A live file that never reached the server is sent again; it never runs the sample timer.
+    if (u.live && u.id.startsWith("x")) {
+      setUploads((all) => all.filter((x) => x.id !== u.id));
+      if (u.src) void sendScoops([u.src]);
+      else say(`Upload ${u.file} again.`, undefined, true);
+      return;
+    }
+    if (u.live) {
       setUploads((all) => all.map((x) => (x.id === u.id ? { ...x, state: "reading", label: "Waiting for a CV reader", progress: 4, note: undefined } : x)));
       void retryScoop({ cvUploadId: u.id }).then((r) => {
         const d = r as DoorDone | undefined;
@@ -793,7 +809,7 @@ export default function ScoopsView() {
               </div>
               <div className="ml-auto flex flex-wrap items-center gap-[max(1.5rem,10px)]">
                 <PillMenu
-                  options={SENDERS}
+                  options={live ? [{ value: "", label: "Not said" }, ...(real?.ok ? real.senders ?? [] : []).map((p) => ({ value: p.id, label: p.name }))] : SENDERS}
                   initial=""
                   onChange={setSentBy}
                   prefix="Sent by"
