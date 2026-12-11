@@ -28,7 +28,8 @@ assert.equal(oldUiRedirect("/openings/abc123/candidate/app9", "off"), `${N}/open
 assert.equal(oldUiRedirect("/database/referral", "off"), `${N}/database`);
 assert.equal(oldUiRedirect("/support-tables", "off"), `${N}/excel-tables`);
 assert.equal(oldUiRedirect("/strategy/manage", "off"), `${N}/strategy/manage`);
-assert.equal(oldUiRedirect("/sign-in", "off"), `${N}/today`);
+// Kept: invites (/signup) and tracker pairing have no new-AURA page yet.
+for (const p of ["/signup", "/sign-up/verify", "/sign-in", "/signin", "/ta-track/connect"]) assert.equal(oldUiRedirect(p, "off"), null, p);
 assert.equal(oldUiRedirect("/reports", "off"), `${N}/today`);
 
 console.log("  ok  oldui");

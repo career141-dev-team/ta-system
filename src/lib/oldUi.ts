@@ -15,8 +15,13 @@ export const NEW_UI = "https://new.career141.com";
 export function oldUiRedirect(pathname: string, setting = process.env.C141_OLD_UI): string | null {
   if ((setting ?? "").trim().toLowerCase() !== "off") return null;
   if (pathname === "/api" || pathname.startsWith("/api/") || pathname.startsWith("/trpc")) return null;
+  // Pages new AURA has no copy of yet and people still need: invite links land on /signup
+  // (src/lib/invites.ts), and a tracker browser is paired on /ta-track/connect.
+  if (KEEP.some((k) => pathname === k || pathname.startsWith(k + "/"))) return null;
   return NEW_UI + newPathFor(pathname);
 }
+
+const KEEP = ["/signup", "/sign-up", "/sign-in", "/signin", "/ta-track/connect"];
 
 // Old opening tabs that have the same view in new AURA (?view=, OpeningView).
 const OPENING_VIEWS: Record<string, string> = {
