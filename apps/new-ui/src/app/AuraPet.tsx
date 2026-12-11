@@ -232,7 +232,7 @@ export default function AuraPet() {
                   className={
                     "absolute bottom-full right-0 isolate w-max text-caption leading-snug text-ink " +
                     (said.mood === "remind"
-                      ? "mb-[max(1.9rem,28px)] max-w-[max(17rem,236px)] px-[max(2.4rem,32px)] pb-[max(1.6rem,20px)] pt-[max(1.7rem,22px)]"
+                      ? "mb-[max(1.1rem,16px)] max-w-[max(12rem,170px)] px-[max(1.3rem,18px)] pb-[max(0.8rem,11px)] pt-[max(0.9rem,12px)]"
                       : "mb-2.5 max-w-[max(14rem,200px)] rounded-lg rounded-br-xs border border-border bg-surface px-3 py-2 shadow-float")
                   }
                 >
@@ -244,13 +244,10 @@ export default function AuraPet() {
                         <path
                           d="M40 86C14 88 2 66 18 52 4 36 22 14 44 23 54 2 92 0 106 19 122 2 158 6 162 29 188 26 200 52 184 66 196 86 170 98 150 88 134 100 104 100 94 89 78 100 52 100 40 86Z"
                           fill="var(--color-brand-soft)"
-                          stroke="var(--color-border-strong)"
-                          strokeWidth="1"
-                          vectorEffect="non-scaling-stroke"
                         />
                       </svg>
-                      <span aria-hidden="true" className="absolute -bottom-[max(0.7rem,10px)] size-[max(0.9rem,12px)] rounded-full border border-border-strong bg-brand-soft" style={{ right: W / 2 - 2 }} />
-                      <span aria-hidden="true" className="absolute -bottom-[max(1.5rem,21px)] size-[max(0.5rem,7px)] rounded-full border border-border-strong bg-brand-soft" style={{ right: W / 2 - 7 }} />
+                      <span aria-hidden="true" className="absolute -bottom-[max(0.45rem,6px)] size-[max(0.5rem,7px)] rounded-full bg-brand-soft" style={{ right: W / 2 - 2 }} />
+                      <span aria-hidden="true" className="absolute -bottom-[max(0.9rem,13px)] size-[max(0.3rem,4px)] rounded-full bg-brand-soft" style={{ right: W / 2 - 5 }} />
                     </>
                   ) : (
                     // A speech bubble (owner 9 Dec 2026): the tail points down at the pet.
@@ -258,9 +255,9 @@ export default function AuraPet() {
                   )}
                   <p className="flex items-start gap-2">
                     <span className={"mt-[0.4em] size-1.5 shrink-0 rounded-full " + DOT[said.mood]} aria-hidden="true" />
-                    <span className={said.actions?.length ? "line-clamp-5" : "line-clamp-3"}>{said.text}</span>
+                    <span className={said.mood === "remind" && !hover ? "line-clamp-2" : said.actions?.length ? "line-clamp-5" : "line-clamp-3"}>{said.text}</span>
                   </p>
-                  {!!said.actions?.length && (
+                  {!!said.actions?.length && (said.mood !== "remind" || hover) && (
                     <span className="mt-1.5 flex flex-wrap gap-1 pl-3.5">
                       {said.actions.map((a) => (
                         <button
