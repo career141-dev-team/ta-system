@@ -15,7 +15,7 @@
 // the day is finished. Leads, Director and Ops have no workday, so theirs is always on.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { DUR, EASE, gsap } from "@/lib/gsap";
+import { DUR, EASE, gsap, motionOK } from "@/lib/gsap";
 import { PETS, useMyPet, type PetAction, type PetMood } from "@/lib/pet";
 import { useAlerts } from "./alerts/data";
 import { door, useDoorQuery } from "@/lib/backend";
@@ -48,6 +48,7 @@ const MOOD: Record<PetMood, { state: State; ms: number }> = {
   done: { state: "jumping", ms: 4500 },
   failed: { state: "failed", ms: 6000 },
   waiting: { state: "waiting", ms: 7000 },
+  remind: { state: "waving", ms: 9000 },
 };
 
 /** One frame of a sheet as a picture; the height follows the sheet's own row count. */
@@ -60,7 +61,7 @@ const frameStyle = (id: string, w: number, h: number, col = 0, row = 0) => ({
 });
 
 const PILL = "rounded-full bg-surface px-3 py-1 text-caption font-medium text-ink-2 shadow-float transition-colors hover:text-ink";
-const DOT: Record<PetMood, string> = { working: "bg-info", done: "bg-success", failed: "bg-danger", waiting: "bg-warn" };
+const DOT: Record<PetMood, string> = { working: "bg-info", done: "bg-success", failed: "bg-danger", waiting: "bg-warn", remind: "bg-brand" };
 
 /** Kept inside the window, so a smaller window never loses the pet. */
 /** clientWidth, not innerWidth: innerWidth counts the scroll bar, which hid part of the pet. */
@@ -95,6 +96,7 @@ export default function AuraPet() {
   const planRead = useDoorQuery(door.planToday, signed && tied && !away ? {} : "skip") as { ok: true; plan: GreetPlan | null } | { ok: false } | undefined;
   const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
   const drag = useRef<{ x: number; y: number; r: number; b: number; moved: boolean } | null>(null);
+  const body = useRef<HTMLButtonElement>(null);
 
   // the frames of the state it is in
   useEffect(() => {
@@ -116,6 +118,9 @@ export default function AuraPet() {
       const { mood, text, actions } = (e as CustomEvent<{ mood: PetMood; text: string; actions?: PetAction[] }>).detail;
       setState(MOOD[mood].state);
       setSaid({ mood, text, actions });
+      // A plan reminder: a little shake to catch the eye (11 Dec 2026, owner), then still.
+      if (mood === "remind" && body.current && motionOK())
+        gsap.fromTo(body.current, { rotation: -7 }, { rotation: 7, duration: 0.07, repeat: 7, yoyo: true, ease: "sine.inOut", transformOrigin: "50% 90%", onComplete: () => void gsap.set(body.current, { rotation: 0 }) });
       clearTimeout(quiet.current);
       // Words with buttons wait two minutes for the person; plain words go by themselves.
       quiet.current = setTimeout(() => {
@@ -200,9 +205,29 @@ export default function AuraPet() {
               <Ask onClose={() => setAsking(false)} />
             ) : (
               said && (
-                <div role="status" className="absolute bottom-full right-0 mb-2.5 w-max max-w-[max(14rem,200px)] rounded-lg rounded-br-xs border border-border bg-surface px-3 py-2 text-caption leading-snug text-ink shadow-float">
-                  {/* A speech bubble (owner 9 Dec 2026): the tail points down at the pet. */}
-                  <span aria-hidden="true" className="absolute -bottom-[5px] size-2.5 rotate-45 border-b border-r border-border bg-surface" style={{ right: W / 2 - 5 }} />
+                <div
+                  role="status"
+                  className={
+                    "absolute bottom-full right-0 isolate w-max text-caption leading-snug text-ink " +
+                    (said.mood === "remind"
+                      ? "mb-[max(1.75rem,26px)] max-w-[max(16rem,220px)] rounded-xl bg-brand-soft px-4 py-2.5"
+                      : "mb-2.5 max-w-[max(14rem,200px)] rounded-lg rounded-br-xs border border-border bg-surface px-3 py-2 shadow-float")
+                  }
+                >
+                  {said.mood === "remind" ? (
+                    // A thought cloud (11 Dec 2026, owner: "looks like a cloud"): two puffs trail down to the pet.
+                    // Same fill, no borders, so the bumps and the body read as one cloud.
+                    <>
+                      <span aria-hidden="true" className="absolute -top-[max(0.75rem,9px)] left-[10%] -z-10 size-[max(1.75rem,24px)] rounded-full bg-brand-soft" />
+                      <span aria-hidden="true" className="absolute -top-[max(1.1rem,14px)] left-[36%] -z-10 size-[max(2.25rem,32px)] rounded-full bg-brand-soft" />
+                      <span aria-hidden="true" className="absolute -top-[max(0.6rem,8px)] left-[66%] -z-10 size-[max(1.5rem,22px)] rounded-full bg-brand-soft" />
+                      <span aria-hidden="true" className="absolute -bottom-[max(0.9rem,12px)] size-[max(0.9rem,12px)] rounded-full bg-brand-soft" style={{ right: W / 2 - 2 }} />
+                      <span aria-hidden="true" className="absolute -bottom-[max(1.6rem,22px)] size-[max(0.5rem,7px)] rounded-full bg-brand-soft" style={{ right: W / 2 - 7 }} />
+                    </>
+                  ) : (
+                    // A speech bubble (owner 9 Dec 2026): the tail points down at the pet.
+                    <span aria-hidden="true" className="absolute -bottom-[5px] size-2.5 rotate-45 border-b border-r border-border bg-surface" style={{ right: W / 2 - 5 }} />
+                  )}
                   <p className="flex items-start gap-2">
                     <span className={"mt-[0.4em] size-1.5 shrink-0 rounded-full " + DOT[said.mood]} aria-hidden="true" />
                     <span className={said.actions?.length ? "line-clamp-5" : "line-clamp-3"}>{said.text}</span>
@@ -229,6 +254,7 @@ export default function AuraPet() {
               )
             )}
             <button
+              ref={body}
               type="button"
               aria-label={`${pet.name}, your AURA companion. Press to ask AURA, drag to move.`}
               onPointerDown={down}

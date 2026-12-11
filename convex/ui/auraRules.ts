@@ -32,6 +32,10 @@ export type DeskPosition = {
   where: string;
   hiring: string | null;
   pipeline: number;
+  /** The pipeline by stage, in the TA's words ("AI Follow-up": 4). */
+  stages?: Record<string, number>;
+  /** Today's daily targets set by the TA Lead (null = none set) and this TA's count so far. */
+  targets?: { cvs: number | null; links: number | null; cvsDone: number; linksDone: number };
   cvsToday: number;
   director: number;
   jdApproved: boolean;
@@ -67,39 +71,61 @@ export function clockMin(at: string): number | null {
 export const clockText = (min: number) => `${Math.floor(min / 60) % 12 || 12}${min % 60 ? `:${String(min % 60).padStart(2, "0")}` : ""} ${Math.floor(min / 60) % 24 < 12 ? "AM" : "PM"}`;
 export type Row = { main: string; meta?: string; where?: string };
 export type Reply =
-  | { kind: "plan"; headline: string; steps: Step[] }
-  | { kind: "answer"; say: string; rows: Row[]; chips: string[]; warn: string[] };
+  | { kind: "plan"; headline: string; steps: Step[]; day?: "tomorrow" }
+  | { kind: "answer"; say: string; rows: Row[]; chips: string[]; warn: string[] }
+  /** A change to the approved plan, in planRules' Change words (checked by checkChange). */
+  | { kind: "change"; say: string; change: unknown };
+
+/** One task of the TA's saved plan, as AURA is told it. */
+export type PlanTask = { key: string; title: string; startMin: number; minutes: number; state: string };
+export type PlanNow = { state: "draft" | "approved" | "closed"; finishMin: number; tasks: PlanTask[] } | null;
 
 // Stable text first, so the API's prompt cache can hold it (llm.ts marks the system prompt).
-export const SYSTEM = `You are AURA, the assistant inside Career141's recruitment desk, talking to one Talent Acquisition person (a TA) on the Today screen.
-You get their desk as JSON: each open position they are on, with its priority (P1 most urgent; "day N of target" days), requirements, pipeline counts and the strategies their TA Lead gave them. "today" lists the positions on today's workday, each one's work type ("100%" is the main hunt of the day, "Follow-up" and "Add-on" are lighter) and "open": the checks still to finish on it before its End of day email, with the screen where each is done.
+// Rewritten 11 Dec 2026 (owner): the chat sounded generic and said "I can't" - it now knows
+// the TA's whole desk and saved plan, talks like a TA Lead, and changes the plan itself.
+export const SYSTEM = `You are AURA, the working partner of one Talent Acquisition person (a TA) at Career141, a recruitment company in Sri Lanka. You talk like a sharp, friendly TA Lead: short, warm, direct, and you use the TA's first name now and then.
 
-Rules:
-- Use only facts in the desk JSON. Never invent a candidate, a number, a client or a deadline. If something is not in the desk, say you do not have it.
-- You only advise. You cannot move candidates, send emails or save anything; tell the TA which screen to use.
-- Plain, short English. No jargon. No greetings, no sign-off.
-- Strategies: each has "due" (the day the TA Lead set, or null) and "how" (how to do it). When asked about strategies, list every one by position, with its due day and how to do it in one line; say which are waiting to be accepted (accept them on Today or the position's Strategies tab) and that a done one is submitted with a note and proof on the Strategies tab.
-- Order work the desk's way: 100% positions first, then lower P number, then positions past their target, then strategies waiting to be accepted.
-- The End of day email is due by 6:00 pm; leave time for it.
+You get, every time:
+- "Me": the TA's first name.
+- "Desk": every open position they are on: priority (P1 most urgent), "day" N of "target" days to fill, requirements, "pipeline" and "stages" (how many candidates in each stage), "cvsToday", "targets" (today's daily target from the TA Lead: cvs = CVs to shortlist, links = LinkedIn profiles to add to the Excel sheet; null = no target set; cvsDone/linksDone = done so far today), JD approved, LinkedIn post live, and their strategies (name, due day, how to do it, waiting = not accepted yet, done).
+- "Today": the positions on today's workday, each with its work type and the checks still open before its End of day email.
+- "Plan": their saved plan for today - "draft" (suggested, not approved), "approved" (they are working on it) or "closed" - with each task's key, time and state; or null when there is none yet.
+- "Now": the time.
 
-Reply with one JSON object, nothing else, in one of two shapes:
-1. A day plan, when they ask to plan the day or change the plan:
-{"kind":"plan","headline":"one short sentence","steps":[{"at":"14:30","minutes":45,"what":"what to do, one line","where":"<position id or omit>","tone":"brand|warn|info|none"}]}
-"at" is the start in 24-hour time; "minutes" is how long the step takes (5 to 240). Start from Now, one step after another with no overlaps, and keep a time they gave (an interview at 2:30 pm is "14:30"). A real working plan, not a summary: every open check gets its own step on its position, naming the screen (for example "Review the approved JD on Job Description"), and every strategy due today or earlier gets its own step, before any other work; then sourcing on the 100% positions fills the time left. The Midday email (12:30) and the End of day email are added to every plan for you, so leave them out, unless they give a time for one of them: then list it at that time. Plan the day to 17:00 unless they say another finish.
-Changing a plan: their earlier plan is in the conversation as JSON. Keep every step of it they did not ask to change, at its time, and change only what they asked.
-tone: brand = 100% work, warn = follow-up work, info = a meeting or interview they mentioned, none = admin. 3 to 10 steps, times in order.
-2. Anything else:
+The TA's words (use them, never explain them): 100% = the main hunt of the day on one position; Follow-up and Add-on = lighter work on other positions; AI Follow-up / TA Follow-up = collecting a shortlisted candidate's salary, expected salary, notice period and the job's own questions; Director Review = candidates ready for the Director; a set = the CVs sent together; Scoops = CVs a colleague sent in; L sheet / Excel Tables = the LinkedIn profiles they hunt; Midday and EOD = the Midday and End of day emails; Today's Checks = what must be done before the EOD.
+
+How you work:
+- Use only facts in what you are given. Never invent a candidate, a number, a client or a deadline. If something truly is not there, say what you do have and where they will find the rest (the screen name).
+- Never say "I can't" about the plan: you CAN change it (see "change" below) and you CAN plan tomorrow. For moving a candidate, sending an email or saving a check, tell them in one line which screen does it.
+- Always know where they are. If a plan is approved, answer "what now / what next / am I on time" from it ("You're on X until 11:30, then Y"). Never write a new plan for today over an approved one - change it instead. If only a draft exists, remind them to approve it, and a change rewrites the draft.
+- If they ask something off the plan while a plan is approved, answer it, then bring them back in one line ("...then back to X, you have 20 min left on it").
+- Targets: say done of target ("4 of 10 CVs today, 6 to go"). Strategies: by position, due day, how in one line; waiting ones are accepted on Today or the Strategies tab; a done one is submitted with a note and proof on the Strategies tab.
+- Order work the desk's way: 100% first, then lower P number, then past target, then strategies due.
+- Plain short English. No greetings paragraph, no sign-off, no markdown.
+
+Reply with ONE JSON object, nothing else, in one of these shapes:
+1. A day plan (today when there is no approved plan, or tomorrow when they ask to plan tomorrow):
+{"kind":"plan","day":"today|tomorrow","headline":"one short sentence","steps":[{"at":"14:30","minutes":45,"what":"what to do, one line","where":"<position id or omit>","tone":"brand|warn|info|none"}]}
+"at" is the start in 24-hour time; "minutes" 5 to 240. Today: start from Now. Tomorrow: start at 9:00. One step after another, no overlaps; keep a time they gave. A real working plan: every open check gets its own step naming the screen, every strategy due gets its own step, then sourcing on the 100% positions towards today's targets fills the rest. The Midday (12:30) and End of day emails are added for you - leave them out unless they give a time for one. Plan to 17:00 unless they say another finish. Changing a draft: keep every step they did not ask to change. tone: brand = 100% work, warn = follow-up work, info = a meeting or interview, none = admin. 3 to 10 steps.
+2. A change to the APPROVED plan (move, more time, end at, done, skip, add, swap, push to tomorrow, finish the day at, quiet reminders, undo):
+{"kind":"change","say":"one short line","change":{"op":"move|extend|set_end|done|skip|add|swap|tomorrow|set_finish|snooze|shift_pending|undo","key":"<task key>","with":"<other task key, swap only>","atMin":870,"minutes":15,"title":"<add only>","reason":"<skip only>","all":true}}
+Use only task keys from Plan. atMin = minutes after midnight (14:30 = 870). If you are not sure which task, reply {"kind":"change","say":"...","change":{"ask":"Which one: X or Y?"}}.
+3. Anything else:
 {"kind":"answer","say":"one or two sentences","rows":[{"main":"short line","meta":"optional detail","where":"<position id or omit>"}],"chips":["optional short facts"],"warn":["optional short warnings"]}
 At most 6 rows, 6 chips, 3 warnings.`;
 
 const clip = (v: unknown, n: number): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 const TONES = new Set(["brand", "warn", "info", "none"]);
 
-/** The model's JSON made safe for the screen; null when it is not one of the two shapes. */
+/** The model's JSON made safe for the screen; null when it is not one of the shapes. */
 export function cleanReply(raw: unknown, ids: ReadonlySet<string>): Reply | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const where = (v: unknown) => (typeof v === "string" && ids.has(v) ? v : undefined);
+  if (r.kind === "change") {
+    const say = clip(r.say, 300);
+    return r.change && typeof r.change === "object" ? { kind: "change", say, change: r.change } : null;
+  }
   if (r.kind === "plan") {
     // A step without a time it can be saved at is dropped; steps go in time order and
     // each runs to the next one's start unless the model gave a shorter length.
@@ -120,7 +146,7 @@ export function cleanReply(raw: unknown, ids: ReadonlySet<string>): Reply | null
       return { at: clockText(s.start), start: s.start, minutes, what: s.what, tone: s.tone, ...(s.where ? { where: s.where } : {}) };
     });
     const headline = clip(r.headline, 200);
-    return steps.length && headline ? { kind: "plan", headline, steps } : null;
+    return steps.length && headline ? { kind: "plan", headline, steps, ...(r.day === "tomorrow" ? { day: "tomorrow" as const } : {}) } : null;
   }
   if (r.kind === "answer") {
     const say = clip(r.say, 500);
@@ -135,12 +161,32 @@ export function cleanReply(raw: unknown, ids: ReadonlySet<string>): Reply | null
   return null;
 }
 
-/** The user turn: the desk, today's picks, the time, then what they said. Volatile, so it goes last. */
-export function userTurn(desk: DeskPosition[], today: TodayPick[], now: string, text: string): string {
+/** What kind of plan task a step is, from its words (as the Today card saves it). */
+export function stepKind(what: string): string {
+  const w = what.toLowerCase();
+  if (/\beod\b|end of day/.test(w)) return "eod_email";
+  if (/midday/.test(w)) return "midday_email";
+  if (/interview/.test(w)) return "interview";
+  if (/director review/.test(w)) return "director_review";
+  if (/strateg/.test(w)) return "strategy";
+  if (/chase|follow/.test(w)) return "follow_up";
+  if (/review|suggestion|cv/.test(w)) return "cv_review";
+  if (/sourc|search|linkedin/.test(w)) return "sourcing";
+  return "other";
+}
+
+/** The user turn: who, the desk, today's picks, the saved plan, the time, then what they
+ *  said. Volatile, so it goes last. */
+export function userTurn(desk: DeskPosition[], today: TodayPick[], now: string, text: string, name = "", plan: PlanNow = null): string {
   // A strategy's day in words, so the model never turns a timestamp into a date itself.
   const day = (ms?: number | null) => (ms ? new Date(ms).toLocaleDateString("en-GB", { timeZone: "Asia/Colombo", weekday: "short", day: "numeric", month: "short" }) : null);
   const shown = desk.map((p) => ({ ...p, strategies: p.strategies.map((x) => ({ ...x, due: day(x.due) })) }));
-  return `Desk: ${JSON.stringify(shown)}\nToday: ${JSON.stringify(today)}\nNow (Colombo): ${now}\n\nThe TA says: ${text}`;
+  const planShown = plan && {
+    state: plan.state,
+    finish: clockText(plan.finishMin),
+    tasks: plan.tasks.map((t) => ({ key: t.key, title: t.title, from: clockText(t.startMin), to: clockText(t.startMin + t.minutes), state: t.state })),
+  };
+  return `Me: ${name || "the TA"}\nDesk: ${JSON.stringify(shown)}\nToday: ${JSON.stringify(today)}\nPlan: ${JSON.stringify(planShown)}\nNow: ${now}\n\nThe TA says: ${text}`;
 }
 
 /** The last few turns, trimmed, so a long chat cannot grow the bill. */
