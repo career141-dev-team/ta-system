@@ -16,12 +16,15 @@ export function oldUiRedirect(pathname: string, setting = process.env.C141_OLD_U
   if ((setting ?? "").trim().toLowerCase() !== "off") return null;
   if (pathname === "/api" || pathname.startsWith("/api/") || pathname.startsWith("/trpc")) return null;
   // Pages new AURA has no copy of yet and people still need: invite links land on /signup
-  // (src/lib/invites.ts), and a tracker browser is paired on /ta-track/connect.
+  // (src/lib/invites.ts), and a tracker browser is paired on /ta-track/connect. Also, until
+  // new AURA has them (owner, 11 Dec 2026): Shortlist decisions, Settings (mailboxes, WhatsApp
+  // numbers), the desk settings on People, and TA Track (it reads the WFH tracker); new AURA
+  // links to them.
   if (KEEP.some((k) => pathname === k || pathname.startsWith(k + "/"))) return null;
   return NEW_UI + newPathFor(pathname);
 }
 
-const KEEP = ["/signup", "/sign-up", "/sign-in", "/signin", "/ta-track/connect"];
+const KEEP = ["/signup", "/sign-up", "/sign-in", "/signin", "/ta-track", "/shortlist-decisions", "/settings", "/people"];
 
 // Old opening tabs that have the same view in new AURA (?view=, OpeningView).
 const OPENING_VIEWS: Record<string, string> = {

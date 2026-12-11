@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import Image from "next/image";
 import { DUR, EASE, MOTION, gsap, useSwap } from "@/lib/gsap";
 import { personOf, useRole, useSignedInPerson } from "@/lib/role";
-import { door, queryOnce, useLive } from "@/lib/backend";
+import { OLD_SERVER, door, queryOnce, useLive } from "@/lib/backend";
 import Count from "../Count";
 import FeedbackNumbers from "./FeedbackNumbers";
 import { CardsSkeleton } from "../Skeleton";
@@ -68,6 +68,24 @@ export default function TaTrackView() {
         <h1 className="px-1 text-h1 font-light text-ink">TA Track</h1>
         <div className="mt-[max(1rem,10px)] min-h-0 flex-1 overflow-y-auto px-1 pb-2">
           <FeedbackNumbers key={role} title="My feedback numbers" />
+        </div>
+      </div>
+    );
+  // Signed in, a lead's numbers live in the WFH tracker, which only old AURA reads
+  // (/api/track/*); this board read an empty table (11 Dec 2026, check item 26). Until it is
+  // redrawn here, old TA Track stays on when the old screens are off (src/lib/oldUi.ts KEEP).
+  if (live)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col px-[max(1rem,10px)] pb-[max(1rem,10px)] pt-[max(2.25rem,22px)] max-md:pt-6">
+        <h1 className="px-1 text-h1 font-light text-ink">TA Track</h1>
+        <div className="mt-[max(1rem,10px)] min-h-0 flex-1 overflow-y-auto px-1 pb-2">
+          <div className="mb-[max(1rem,10px)] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md bg-surface-2 px-[max(1rem,10px)] py-[max(0.8rem,8px)] text-small text-ink-2">
+            Website time, idle time and the team&apos;s day come from the WFH tracker.
+            <a href={`${OLD_SERVER}/ta-track`} target="_blank" rel="noopener" className="rounded-full bg-brand px-4 py-1.5 font-medium text-white hover:bg-brand-strong">
+              Open TA Track
+            </a>
+          </div>
+          <FeedbackNumbers key={role} title="Feedback numbers" />
         </div>
       </div>
     );
