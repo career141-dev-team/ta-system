@@ -21,6 +21,8 @@ export const FORM_ACTIONS = {
   shortlistMany: ["candidateId", "openingId"],
   approveJd: ["openingId", "jdMarkdown"],
   rereadJd: ["openingId"],
+  // Edit a candidate's name, email or phone (old updateCandidateContact, 11 Dec 2026).
+  contact: ["openingId", "candidateId", "field", "value"],
   // A mailbox applicant that matched no post (11 Dec 2026): the old /intake "Place",
   // into New CVs on the post. target = "openingId" or "openingId:postId".
   placeUnmatched: ["candidateId", "openingId", "target"],

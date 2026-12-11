@@ -1,6 +1,6 @@
 import OpeningCards, { TargetsHint } from "./OpeningCards";
 import LiveName from "./LiveName";
-import { StagePill, StatusPill } from "./LivePills";
+import { EditDetails, StagePill, StatusPill } from "./LivePills";
 import { TeamPill } from "./TeamPill";
 import { PlacedChip } from "./PlacedChip";
 import RowLink from "./RowLink";
@@ -118,6 +118,7 @@ export default async function OpeningPage({ params }: PageProps<"/openings/[id]"
         <Divider />
         <StagePill options={STAGE} sample={OPENING.stage} pillClass={PILL} />
         <TeamPill pillClass={PILL} />
+        <EditDetails pillClass={PILL} />
         <PlacedChip pillClass={PILL} />
       </div>
 

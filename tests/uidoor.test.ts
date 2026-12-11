@@ -126,6 +126,9 @@ const hhRoute = read("src/app/api/ui/hh/route.ts");
 eq("ui/hh GET starts learnFromPicks", /await learnFromPicks\(openingId\)/.test(hhRoute), true);
 eq("ui/hh GET matches pasted rows", /matchUnchecked\(openingId/.test(hhRoute), true);
 eq("ui/links GET matches pasted rows", /matchUnchecked\(openingId/.test(read("src/app/api/ui/links/route.ts")), true);
+// Candidate and opening edits from the new UI go through old AURA's own actions (11 Dec 2026).
+eq("ui/candidate: contact runs updateCandidateContact", /contact: updateCandidateContact/.test(read("src/app/api/ui/candidate/route.ts")), true);
+eq("ui/openings: status + details run the old actions", /status: setOpeningStatus, details: updateOpening/.test(read("src/app/api/ui/openings/route.ts")), true);
 // Today's numbers (11 Dec 2026, QA 9 Dec): new CVs = post applicants without scoops, "yesterday" = last worked day.
 const myDay = read("convex/ui/myDay.ts");
 eq("myDay: new CVs only post applicants, no scoops", /cvsToday: cvs\.filter\(\(a\) => a\.jobPostId && !a\.scoopReceivedAt/.test(myDay), true);

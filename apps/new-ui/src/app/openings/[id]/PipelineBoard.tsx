@@ -15,6 +15,7 @@ import MoveForm from "./MoveForm";
 import AddCandidate from "./AddCandidate";
 import Toast from "./Toast";
 import TickBar, { TICK_PILL } from "./TickBar";
+import CandidatePanel from "./CandidatePanel";
 import FollowUpChat from "./FollowUpChat";
 import { STAGES, checkMove, movesFrom, type Needs } from "./pipelineRules";
 import WorkdayBlocked from "./WorkdayBlocked";
@@ -492,6 +493,13 @@ export default function PipelineBoard() {
   // nothing; Resume = hand it back (the next reminder within a day). The same buttons
   // the follow-up chat has (ui/followUp:act).
   const followUp = useDoorMutation(door.followUpAct);
+  const removeIt = useDoorMutation(door.removeFromOpening);
+  const [detailsOf, setDetailsOf] = useState<Card | null>(null);
+  const removeCard = async (card: Card) => {
+    closeMenu();
+    const r = (await (removeIt({ applicationId: card.id }) as Promise<{ ok: boolean; message: string }>).catch(() => ({ ok: false, message: "Could not reach the TA System. Try again." })));
+    setToast((t) => ({ bold: card.name, rest: ` - ${r.message}`, warn: !r.ok, n: (t?.n ?? 0) + 1 }));
+  };
   const setStopped = async (card: Card, stage: string, on: boolean) => {
     closeMenu();
     if (!live) {
@@ -1104,10 +1112,15 @@ export default function PipelineBoard() {
           onAddToJob={addToJob}
           onFollowUp={live && /Follow-Up$/.test(menu.stage) ? () => { setChatWith({ id: menu.card.id, name: menu.card.name }); closeMenu(); } : undefined}
           followUp={/Follow-Up$/.test(menu.stage) ? { stopped: !!menu.card.stopped, onToggle: () => void setStopped(menu.card, menu.stage, !menu.card.stopped) } : undefined}
+          onRemove={live && menu.card.owned ? () => void removeCard(menu.card) : undefined}
+          onDetails={live && jobId && menu.card.candidateId ? () => { setDetailsOf(menu.card); closeMenu(); } : undefined}
           onClose={closeMenu}
         />
       )}
 
+      {detailsOf && jobId && detailsOf.candidateId && (
+        <CandidatePanel openingId={jobId} appId={detailsOf.id} candidateId={detailsOf.candidateId} name={detailsOf.name} email={detailsOf.email} phone={detailsOf.phone} onClose={() => setDetailsOf(null)} />
+      )}
       {chatWith && <FollowUpChat appId={chatWith.id} name={chatWith.name} onClose={() => setChatWith(null)} />}
 
       {askShown && ask && (

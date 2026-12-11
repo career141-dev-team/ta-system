@@ -13,5 +13,8 @@ export const OPENING_ACTIONS = {
   restore: ["kind", "id"],
   purge: ["kind", "id"],
   website: ["openingId", "listed"],
+  // The opening page's Status pill and Edit details (11 Dec 2026): old setOpeningStatus / updateOpening.
+  status: ["openingId", "status"],
+  details: ["openingId", "title", "salaryMin", "salaryMax", "salaryCurrency", "packageNotes", "locations", "targetNationalities", "headcount", "priorityTier"],
 } as const;
 export type OpeningAction = keyof typeof OPENING_ACTIONS;
