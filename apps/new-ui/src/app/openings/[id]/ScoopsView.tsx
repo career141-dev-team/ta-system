@@ -48,6 +48,9 @@ type Scoop = {
   /** Notice period in days; 0 = can start now; NaN = not on file (never read as 0). */
   notice: number;
   gender?: string;
+  age?: number;
+  level?: number;
+  languages?: string[];
   /** Degree, school and certificates as one text, so "NDT" finds a certificate too. */
   education?: string;
   /** The degree and certificates on file, for the Education pick list. */
@@ -115,7 +118,7 @@ const WHO: MenuOption[] = [
 const toPerson = (s: Scoop): Person => ({
   id: s.id, candidateId: s.candidateId, name: s.name, title: s.title, company: s.company, city: s.location, cv: s.cv, years: s.years,
   notice: Math.round(s.notice / 30), noticeDays: s.notice,
-  gender: s.gender, education: s.education, quals: s.quals ?? (s.education ? [s.education] : []),
+  gender: s.gender, age: s.age, level: s.level, languages: s.languages, education: s.education, quals: s.quals ?? (s.education ? [s.education] : []),
   industries: s.industries, school: s.school, nationality: s.nationality, country: s.country,
   tags: s.skills ?? [], score: s.score ?? 0, career: s.career,
 });
@@ -157,7 +160,7 @@ type DoorScoops = Answer<{
   names: Record<string, string>;
   /** Who may have sent a scoop (Directors, TA Leads, Ops) - the backend's own rule. */
   senders?: { id: string; name: string }[];
-  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; qualification: string | null; education: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null; claimLocked?: boolean; stage?: string; replied?: boolean }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; ownerId: string | null; addedAt: number; sentBy: string | null; gender: string | null; age?: number | null; level?: number | null; languages?: string[]; qualification: string | null; education: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[]; score: number | null; linkedinUrl: string | null; phone: string | null; email: string | null; claimLocked?: boolean; stage?: string; replied?: boolean }[];
 }>;
 const first = (n?: string) => n?.split(" ")[0];
 const dayWords = (t: number) => {
@@ -211,7 +214,7 @@ export default function ScoopsView() {
           id: p.id, candidateId: p.candidateId, cv: cvUrl({ app: p.id }), name: p.name, title: p.title ?? "", company: p.company ?? "", location: p.location ?? "",
           years: p.years ?? 0, notice: p.noticeDays ?? Number.NaN, sentDay: dayWords(p.addedAt),
           sentBy: p.sentBy ? first(real.names[p.sentBy]) : undefined,
-          gender: p.gender ?? undefined, education: educationText(p) || undefined,
+          gender: p.gender ?? undefined, age: p.age ?? undefined, level: p.level ?? undefined, languages: p.languages, education: educationText(p) || undefined,
           quals: [p.qualification, ...(p.certifications ?? [])].filter((v): v is string => !!v),
           industries: p.industries, school: p.school ?? undefined, nationality: p.nationality ?? undefined, country: p.country ?? undefined,
           career: p.jobs?.length ? p.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,

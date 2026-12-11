@@ -86,11 +86,16 @@ export function useChipFacts(openingId: string | null | undefined, ids: string[]
     for (let i = 0; i < unseen.length; i += 200) chunks.push(unseen.slice(i, i + 200));
     void Promise.all(chunks.map((chunk) => chipFacts<ChipFacts>(openingId, chunk))).then((parts) => {
       if (trackerRef.current.scope !== scope) return;
-      const gotAny = parts.some((p) => p !== null);
-      for (const id of unseen) {
-        t.inFlight.delete(id);
-        if (gotAny) t.done.add(id);
-      }
+      // Mark ids done per successful chunk only (11 Dec 2026), so a failed chunk can retry later.
+      let gotAny = false;
+      chunks.forEach((chunk, i) => {
+        const ok = parts[i] !== null;
+        if (ok) gotAny = true;
+        for (const id of chunk) {
+          t.inFlight.delete(id);
+          if (ok) t.done.add(id);
+        }
+      });
       if (!gotAny) return;
       setHeld((prev) => {
         const base = prev.scope === scope ? prev.map : new Map<string, ChipFacts>();

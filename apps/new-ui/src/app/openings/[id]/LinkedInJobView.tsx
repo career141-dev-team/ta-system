@@ -60,6 +60,8 @@ type Applicant = {
   fit: number;
   years: number;
   age?: number | null;
+  level?: number | null;
+  languages?: string[];
   gender?: string | null;
   industry?: string | null;
   qualification?: string | null;
@@ -131,6 +133,9 @@ const toPerson = (a: Applicant): Person => ({
   notice: a.noticeOnFile === false ? Number.NaN : Math.round(a.notice / 30),
   noticeDays: a.noticeOnFile === false ? Number.NaN : a.notice,
   gender: a.gender ?? undefined,
+  age: a.age ?? undefined,
+  level: a.level ?? undefined,
+  languages: a.languages,
   education: educationText(a) || undefined,
   quals: [a.qualification, ...(a.certifications ?? [])].filter((v): v is string => !!v),
   industries: a.industries ?? (a.industry ? [a.industry] : []),
@@ -208,7 +213,7 @@ type DoorPosts = Answer<{
 type DoorApps = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; postId?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; level?: number | null; languages?: string[]; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; postId?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
 type DoorPerson = Extract<DoorApps, { ok: true }>["people"][number];
 // A post's applicant by its stage: still to look at, shortlisted (any stage after), or turned down.
@@ -358,7 +363,7 @@ export default function LinkedInJobView() {
           // fit 0 = not scored yet; the row and filters treat it so.
           linkedin: x.linkedinUrl ?? undefined,
           fit: Math.round(x.score ?? 0), years: x.years ?? 0, notice: x.noticeDays ?? 0, yearsOnFile: x.years != null, noticeOnFile: x.noticeDays != null,
-          age: x.age, gender: x.gender, qualification: x.qualification, education: x.education, certifications: x.certifications,
+          age: x.age, level: x.level, languages: x.languages, gender: x.gender, qualification: x.qualification, education: x.education, certifications: x.certifications,
           industries: x.industries, school: x.school ?? undefined, nationality: x.nationality ?? undefined, country: x.country ?? undefined,
           career: x.jobs?.length ? x.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
           lockedBy: x.ownerId && x.ownerId !== d.me ? firstName(d.names[x.ownerId]) ?? "another TA" : undefined,

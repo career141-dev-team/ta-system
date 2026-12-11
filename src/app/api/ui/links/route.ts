@@ -69,6 +69,8 @@ export async function GET(req: NextRequest) {
     const sp = new URLSearchParams(req.nextUrl.searchParams);
     sp.delete("export");
     sp.delete("opening");
+    // 11 Dec 2026: "Every location" omits location; forward "all" so export includes every location without changing legacy callers.
+    if (!sp.get("location")) sp.set("location", "all");
     const res = await exportLinks(new Request(`https://x/api/openings/${encodeURIComponent(openingId)}/links/export?${sp}`, { headers: req.headers }), { params: Promise.resolve({ id: openingId }) });
     const headers = new Headers(res.headers);
     for (const [k, v] of Object.entries(cors(req))) headers.set(k, v);
@@ -87,7 +89,10 @@ export async function GET(req: NextRequest) {
   const nameOf = new Map(users.map((u) => [u.id, u.name]));
   const nameOfId = (id: string) => nameOf.get(id) ?? "";
   const deskWide = new Set(users.filter(isDeskWide).map((u) => u.id));
-  const location = workLocationView(opening, req.nextUrl.searchParams.get("location") ?? undefined);
+  const rawLoc = req.nextUrl.searchParams.get("location");
+  // 11 Dec 2026: no location asked = "Every location" (all rows, assigned and unassigned).
+  // Legacy screens still use workLocationView directly.
+  const location = rawLoc ? workLocationView(opening, rawLoc) : null;
   // Referee calls made for each row (2 Dec 2026), newest first, ten at most.
   const today = workdayDate(Date.now());
   type Call = { id: string; referral: string; contactNumber: string; feedback: string; result: "positive" | "negative"; date: string; today: boolean; mine: boolean; by: string };
@@ -103,7 +108,7 @@ export async function GET(req: NextRequest) {
   const linked = [...new Set(repo.linkVault(openingId).map((r) => r.candidateId).filter((x): x is string => !!x))];
   if (linked.length) await primeStore({ openingId, candidateIds: linked });
   const rows = scopeLinks(repo.linkVault(openingId), user, (id) => deskWide.has(id))
-    .filter(({ row }) => inWorkLocation(row, location))
+    .filter(({ row }) => location === null || inWorkLocation(row, location))
     .map(({ row: r }) => {
       const found = r.candidateId
         ? repo.applicationsForCandidate(r.candidateId).find((a) => a.openingId === openingId && inWorkLocation(a, r.workLocationId ?? ""))

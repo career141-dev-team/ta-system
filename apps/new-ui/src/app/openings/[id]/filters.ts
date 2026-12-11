@@ -358,7 +358,7 @@ export function factsMatch(p: Facts, f: { gender?: string; education?: string; l
     const level = EDU_LEVELS.find(([l]) => l === f.education)?.[1];
     if (t && !(level ? level.test(t.replace(/[.'’]/g, "")) : t.includes(low(f.education)))) return false;
   }
-  if (f.location && p.location && !low(p.location).includes(low(f.location))) return false;
+  if (f.location && p.location && !placeMatches(p.location, f.location)) return false;
   return true;
 }
 
@@ -511,6 +511,14 @@ export const countOf = (d: Filters) =>
 /** Lookup key on the facts map: `candidateId` for application rows (LinkedIn Job, Scoops), else `id`. */
 export const factIdOf = (p: Pick<Person, "id" | "candidateId">) => p.candidateId || p.id;
 
+const langCase = (s: string) =>
+  s
+    .trim()
+    .replace(/\s+/g, " ")
+    .split(" ")
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ""))
+    .join(" ");
+
 /** The values one person has for a pick-by-tag filter, reading their chip card when present. */
 export const valuesOf = (k: ListKey, p: Person, chip?: ChipFacts): string[] =>
   k === "company" ? (p.company ? [p.company] : [])
@@ -519,11 +527,11 @@ export const valuesOf = (k: ListKey, p: Person, chip?: ChipFacts): string[] =>
   : k === "skills" ? distinct([...(chip?.skills ?? []), ...p.tags])
   : k === "schools" ? (p.school ? [p.school] : [])
   : k === "industries" ? (p.industries ?? [])
-  : k === "qualifications" ? (chip ? chip.quals : (p.quals ?? []))
+  : k === "qualifications" ? distinct([...(chip?.quals ?? []), ...(p.quals ?? [])])
   // Nationality only - never where they live (9 Dec 2026), as the nationality word ("Sri Lankan").
   : k === "nationality" ? distinct([nationalityOf(chip?.nationality ?? p.nationality)])
   : k === "workedIn" ? (chip?.workedIn ?? [])
-  : k === "languages" ? (chip?.languages ?? [])
+  : k === "languages" ? distinct([...(chip?.languages ?? []), ...(p.languages ?? [])].map(langCase))
   : [];
 
 const EXACT_TAG_LISTS = new Set<ListKey>(["companyTypes", "qualifications", "workedIn", "languages"]);
@@ -539,7 +547,8 @@ export const keep = (
   const rawDays = p.noticeDays ?? p.notice * 30;
   const noticeDays = Number.isNaN(rawDays) ? (chip?.noticeDays ?? Number.NaN) : rawDays;
   const years = p.years > 0 ? p.years : (chip?.years ?? p.years);
-  const gender = chip?.gender ?? p.gender;
+  // 11 Dec 2026: what the TA saved on the record wins over a card guess.
+  const gender = p.gender ?? chip?.gender;
 
   const chipCountry = chip?.where?.country ?? chip?.places.find((pl) => isCountry(pl)) ?? null;
   const local = localOf(
@@ -554,12 +563,14 @@ export const keep = (
       w === "Local" ? local !== false : w === "Expat" ? local !== true : !!nat && low(nat) === low(nationalityOf(w) ?? w),
     );
 
+  const levelNum = chip?.level ?? p.level;
   const levelLabel =
-    chip?.level != null && chip.level >= 0 && chip.level < CHIP_LEVELS.length - 1
-      ? CHIP_LEVELS[chip.level]
+    levelNum != null && levelNum >= 0 && levelNum < CHIP_LEVELS.length - 1
+      ? CHIP_LEVELS[levelNum]
       : "Level not known";
   const levelOk = !f.pending.level?.length || f.pending.level.includes(levelLabel);
-  const ageOk = !f.pending.age?.length || f.pending.age.some((band) => inAgeBand(chip?.age, band));
+  const age = p.age ?? chip?.age;
+  const ageOk = !f.pending.age?.length || f.pending.age.some((band) => inAgeBand(age, band));
 
   const text: Record<Exclude<ListKey, "companyTypes" | "qualifications" | "nationality" | "workedIn" | "languages">, string> = {
     company: p.company.toLowerCase(),
@@ -574,16 +585,15 @@ export const keep = (
     const wanted = f.lists[k];
     if (k === "nationality" || !wanted?.length) return true;
     if (EXACT_TAG_LISTS.has(k)) {
-      if (k === "qualifications" && !chip) {
-        const own = (p.quals ?? []).map(low);
-        if (wanted.some((w) => own.includes(low(w)))) return true;
+      const have = valuesOf(k, p, chip).map(low);
+      if (wanted.some((w) => have.includes(low(w)))) return true;
+      if (k === "qualifications") {
         const hasEdu = Boolean(p.quals?.length || p.education);
         return hasEdu && wanted.some((w) =>
           factsMatch({ qualification: p.quals?.[0], education: p.education, certifications: p.quals?.slice(1) }, { education: w }),
         );
       }
-      const have = valuesOf(k, p, chip).map(low);
-      return wanted.some((w) => have.includes(low(w)));
+      return false;
     }
     const hay = text[k as keyof typeof text];
     return wanted.some((w) => hay.includes(low(w)));
