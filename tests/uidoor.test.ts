@@ -121,6 +121,10 @@ eq("scoop: docx fine", scoopFileRefusal("a.docx", 100, ""), null);
 
 // ── PR 1b: rules moved out of the old app ──────────────────────────────────
 const manage = read("convex/ui/manage.ts");
+// Today's numbers (11 Dec 2026, QA 9 Dec): new CVs = post applicants without scoops, "yesterday" = last worked day.
+const myDay = read("convex/ui/myDay.ts");
+eq("myDay: new CVs only post applicants, no scoops", /cvsToday: cvs\.filter\(\(a\) => a\.jobPostId && !a\.scoopReceivedAt/.test(myDay), true);
+eq("myDay: yesterday is the last worked day", /lt\("date", date\)/.test(myDay), true);
 eq("questions: only the opening's recruiters or a lead (opening.manage)", manage.includes('"opening.manage"'), true);
 eq("strategies: the old app's strategy.work rule", (manage.match(/"strategy\.work"/g) ?? []).length, 2);
 let n = 0;

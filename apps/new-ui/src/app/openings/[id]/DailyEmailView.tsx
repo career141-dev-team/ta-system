@@ -425,14 +425,15 @@ export default function DailyEmailView() {
     : localMails;
   const settleMail = useDoorMutation(door.settle);
   // The positions on today's workday carry this opening's End of day checks.
-  const liveDay = useLiveDesk() as { active?: { jobs: { jobId: string; eodChecks?: { key: string; label: string; status?: string; progress?: string; exception?: { reason: string } }[] }[] } | null } | null;
+  const liveDay = useLiveDesk() as { active?: { jobs: { jobId: string; workType?: "100%" | "Follow-up" | "Add-on"; eodChecks?: { key: string; label: string; status?: string; progress?: string; exception?: { reason: string } }[] }[] } | null } | null;
   const checks = signedIn
     ? (liveDay?.active?.jobs.find((j) => j.jobId === job)?.eodChecks ?? [])
         .filter((c) => !/^(chatgpt|daily_email|midday)/.test(c.key))
         .map((c) => ({ key: c.key, label: c.label, view: (CHECK_VIEW.find(([re]) => re.test(c.key))?.[1] ?? "pipeline") as WorkView, done: c.status === "complete" || !!c.exception, note: c.exception ? `Excused: ${c.exception.reason}` : c.progress }))
     : CHECKS;
   const [openId, setOpenId] = useState<string | null>(null);
-  const [tab, setTab] = useState<Kind>("midday");
+  // A check's "Open End of day email" lands on the End of day tab (?mail=eod), not Midday.
+  const [tab, setTab] = useState<Kind>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mail") === "eod" ? "eod" : "midday"));
   const [cands, setCands] = useState(signedIn ? [] : CANDS);
   const real = useDoorQuery(door.compose, job ? { jobId: job } : "skip") as DoorCompose | undefined;
   const [seenReal, setSeenReal] = useState<DoorCompose | undefined>(undefined);
@@ -772,7 +773,7 @@ export default function DailyEmailView() {
       // back to the candidate after it goes (D5 step 4).
       if (needLink && !linkConfirmed && !linkOk) return say("Add your ChatGPT link and confirm it first.", undefined, true);
       // The backend builds the table from the records: typed-in rows and added columns cannot go with it yet.
-      if (rows.some((r) => r.manual) || mail.cols.length) return say("Typed-in rows and added columns cannot be sent from this screen yet. Take them out, or send this one in AURA.", undefined, true);
+      if (rows.some((r) => r.manual) || mail.cols.length) return say("Typed-in rows and added columns cannot be sent: the email is built from the candidates' records. Take them out first.", undefined, true);
       const was = new Set([...(built?.to ?? []), ...(built?.cc ?? [])]);
       const now = new Set([...mail.to, ...mail.cc]);
       const field: Record<string, string> = { name: "name", age: "age", notice: "notice", notes: "notes", company: "currentCompany", designation: "currentDesignation", current: "currentRemuneration", expected: "expectedRemuneration" };
@@ -1194,6 +1195,7 @@ export default function DailyEmailView() {
                     onDropRow={dropRow}
                     onMakeCv={makeCv}
                     onRefused={(why) => say(why, undefined, true)}
+                    fixed={signedIn}
                   />
                 </>
               ) : (
@@ -1202,7 +1204,7 @@ export default function DailyEmailView() {
                     ? "Today's Director Review candidates went in a midday email."
                     : "No candidates for Director Review."}{" "}
                   This email reports the day&rsquo;s activity.
-                  {!readOnly && (
+                  {!readOnly && !signedIn && (
                     <button
                       type="button"
                       onClick={addRow}
@@ -1218,7 +1220,7 @@ export default function DailyEmailView() {
               <EffortTiles
                 effort={mail.effort}
                 targets={mail.targets}
-                workType={WORK_TYPE}
+                workType={signedIn ? liveDay?.active?.jobs.find((j) => j.jobId === job)?.workType ?? "100%" : WORK_TYPE}
                 date={mail.day}
                 assignee={mail.by}
                 readOnly={readOnly}

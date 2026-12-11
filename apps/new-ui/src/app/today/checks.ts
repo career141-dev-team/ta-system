@@ -18,7 +18,9 @@ export type CheckKey =
   | "director_cv"
   | "chatgpt"
   | "midday_email"
-  | "daily_email";
+  | "daily_email"
+  | "mail"
+  | "other";
 
 export type Check = {
   key: CheckKey;
@@ -29,6 +31,8 @@ export type Check = {
   view: string;
   /** That view's ?view= key. */
   to: WorkView;
+  /** More of the address, e.g. the End of day tab of the email view. */
+  extra?: string;
   done: boolean;
   /** "Couldn't complete this task": the reason the lead reads. */
   excuse?: string;
@@ -44,14 +48,20 @@ const ALL: Omit<Check, "done">[] = [
   { key: "director_cv", label: "Director Review candidates", todo: "No eligible candidates today - an activity-only email is allowed", view: "Pipeline", to: "pipeline" },
   { key: "chatgpt", label: "ChatGPT share link", todo: "Paste a chatgpt.com/share link", view: "Midday & EOD", to: "midday" },
   { key: "midday_email", label: "Midday email", todo: "Send the midday email", view: "Midday & EOD", to: "midday" },
-  { key: "daily_email", label: "End of day email", todo: "Send the End of day email", view: "Midday & EOD", to: "midday" },
+  { key: "daily_email", label: "End of day email", todo: "Send the End of day email", view: "End of day email", to: "midday", extra: "mail=eod" },
+  // An earlier email still sending or not confirmed: it blocks the EOD, so it shows (it was dropped).
+  { key: "mail", label: "Earlier email to settle", todo: "An earlier email may not have gone - a TA Lead settles it", view: "Midday & EOD", to: "midday" },
 ];
+/** A check the backend sends that this list has no words for: shown, never dropped (11 Dec 2026). */
+const OTHER: Omit<Check, "done"> = { key: "other", label: "Check", todo: "", view: "Pipeline", to: "pipeline" };
 
 /** Where a check's "Open …" goes: that view of the job (of the sample opening with no job). */
-export const checkHref = (c: Pick<Check, "to">, job?: string) => `/openings/demo?${job ? `job=${job}&` : ""}view=${c.to}`;
+export const checkHref = (c: Pick<Check, "to" | "extra">, job?: string) => `/openings/demo?${job ? `job=${job}&` : ""}view=${c.to}${c.extra ? `&${c.extra}` : ""}`;
 
 /** The checks a TA's drawer shows, by key (the candidate checks stay hidden, as in the old system). */
 export const KNOWN = new Map(ALL.map((c) => [c.key as string, c]));
+/** A backend check in this list's words; an unknown one gets the backend's own label. */
+export const baseOf = (key: string) => KNOWN.get(key.split(":")[0]) ?? OTHER;
 
 const RETURNING: CheckKey[] = ["director_cv", "chatgpt", "daily_email"];
 /** The old system's canExcuseCheck: only these can be excused with a reason. */
@@ -61,7 +71,8 @@ const NOT_BLOCKING: CheckKey[] = ["daily_email"];
 
 /** The checks a position needs for its work type; `done` = keys already done. */
 export function checksFor(type: WorkType, done: CheckKey[]): Check[] {
-  return ALL.filter((c) => type === "100%" || RETURNING.includes(c.key)).map((c) => ({
+  // "mail" comes only from the backend (an earlier send to settle), never on the sample.
+  return ALL.filter((c) => c.key !== "mail" && (type === "100%" || RETURNING.includes(c.key))).map((c) => ({
     ...c,
     // Always complete in the old system: zero candidates still allows an activity EOD.
     done: c.key === "director_cv" || done.includes(c.key),
