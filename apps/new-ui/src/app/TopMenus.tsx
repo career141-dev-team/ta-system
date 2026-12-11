@@ -8,7 +8,7 @@ import { getTheme, setTheme } from "@/lib/theme";
 import { useDoorSignOut } from "@/lib/backend";
 import { canViewAs, personOf, ROLES, setRole, useIsAdmin, useRole, useSignedInPerson, worksADay } from "@/lib/role";
 import { markRead, useAlerts, type Alert, type Icon } from "./alerts/data";
-import TellUs from "./feedback/TellUs";
+import { openTellUs } from "./feedback/TellButton";
 import { openPetPicker, useMyPet } from "@/lib/pet";
 
 // The bell's alerts and the person's menu (owner's design G1, 14 Nov 2026; old system
@@ -266,7 +266,6 @@ function MenuRow({ icon, label, hint, href, onClick }: { icon: string; label: st
 
 export function Person() {
   const [open, setOpen] = useState<Place | null>(null);
-  const [tell, setTell] = useState(false);
   const role = useRole();
   const { pet, hidden: petHidden } = useMyPet();
   const signedIn = useSignedInPerson();
@@ -322,7 +321,7 @@ export function Person() {
               label="Tell us something"
               onClick={() => {
                 close();
-                setTell(true);
+                openTellUs();
               }}
             />
             <MenuRow icon="board" label={worksADay(role) ? "My feedback" : "Feedback board"} hint={worksADay(role) ? "where it is" : "everyone's"} href="/feedback" onClick={close} />
@@ -375,7 +374,6 @@ export function Person() {
           </ul>
         </Pop>
       )}
-      {tell && <TellUs onClose={() => setTell(false)} />}
     </div>
   );
 }

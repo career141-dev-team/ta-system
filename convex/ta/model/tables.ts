@@ -744,6 +744,7 @@ export const TABLES: Record<string, TableModel> = {
     "adminResolution",
     "resolvedAt",
     "screenshot",
+    "moreScreenshots",
     "voiceNote",
   ]),
 };

@@ -24,6 +24,8 @@ export type Item = {
   page?: string;
   href?: string;
   screenshot?: string;
+  /** Pictures 2 and 3. */
+  more?: string[];
   voice?: string;
   status: Status;
   outcome?: Outcome;

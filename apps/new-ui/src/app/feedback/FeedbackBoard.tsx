@@ -310,12 +310,8 @@ function Card(p: {
       {open && (
         <div ref={body} className="overflow-hidden">
           <p className="mt-3 whitespace-pre-line break-words rounded-sm bg-surface-2 px-3 py-2.5 text-small text-ink">{x.text || "Only a voice note."}</p>
-          {shot && (
-            <a href={shot} target="_blank" rel="noreferrer" className="mt-2.5 block" title="Open the screenshot full size">
-              {/* eslint-disable-next-line @next/next/no-img-element -- the picture the sender attached */}
-              <img src={shot} alt="Screenshot sent with it" className="max-h-40 w-full rounded-sm border border-border object-cover" />
-            </a>
-          )}
+          {shot && <Shot url={shot} />}
+          {x.more?.map((src) => <MoreShot key={src} src={open ? src : undefined} />)}
           {voice && <audio controls preload="none" src={voice} className="mt-2.5 h-9 w-full" />}
           {x.page && (
             <p className="mt-2.5 truncate text-caption text-ink-3" title={x.page}>
@@ -403,4 +399,18 @@ function Card(p: {
       )}
     </li>
   );
+}
+
+function Shot({ url }: { url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="mt-2.5 block" title="Open the screenshot full size">
+      {/* eslint-disable-next-line @next/next/no-img-element -- the picture the sender attached */}
+      <img src={url} alt="Screenshot sent with it" className="max-h-40 w-full rounded-sm border border-border object-cover" />
+    </a>
+  );
+}
+
+function MoreShot({ src }: { src: string | undefined }) {
+  const url = useMedia(src, "screenshot");
+  return url ? <Shot url={url} /> : null;
 }

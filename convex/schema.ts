@@ -3788,6 +3788,8 @@ export default defineSchema({
     adminResolution: v.optional(v.string()),
     resolvedAt: v.optional(v.number()),
     screenshot: v.optional(v.string()),
+    /** Pictures 2 and 3 (11 Dec): `screenshot` stays the first, so the old desk reads on unchanged. */
+    moreScreenshots: v.optional(v.array(v.string())),
     /** Convex storage id of a recorded or uploaded voice note (12 Nov). */
     voiceNote: v.optional(v.string()),
   })

@@ -6545,6 +6545,7 @@ export async function submitFeedbackAction(input: {
   pageUrl?: string;
   openingId?: string;
   screenshot?: string;
+  moreScreenshots?: string[];
   voiceNote?: string;
 }): Promise<{ ok: true; id: string; status: FeedbackStatus } | { ok: false; message: string }> {
   await primeStore();
@@ -6584,6 +6585,7 @@ export async function submitFeedbackAction(input: {
     pageUrl,
     openingId: input.openingId,
     screenshot: input.screenshot,
+    moreScreenshots: input.moreScreenshots?.slice(0, 2),
     voiceNote,
     status,
     ...(isLeadOrAdmin

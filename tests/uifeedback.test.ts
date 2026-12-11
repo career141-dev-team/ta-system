@@ -43,6 +43,11 @@ ok("a card carries the old row's words and the answer given", () => {
   assert.equal(itemOf({ ...f, status: "pending_lead" }, false).answer, undefined);
   assert.equal(agoOf(0, 2 * 86_400_000), "2 days");
 });
+ok("a card says how many extra pictures it has", () => {
+  const f: FeedbackItem = { id: "f2", submittedBy: "u1", submittedByName: "A", submittedByRole: "ta", createdAt: 0, category: "bug", priority: "medium", title: "T", description: "D", status: "pending_lead", screenshot: "a" };
+  assert.equal(itemOf(f, false).moreShots, 0);
+  assert.equal(itemOf({ ...f, moreScreenshots: ["b", "c"] }, false).moreShots, 2);
+});
 ok("only the old actions; files through the old routes; sign-in first", () => {
   for (const a of ["submitFeedbackAction", "leadReviewFeedbackAction", "adminUpdateFeedbackAction", "markFeedbacksReadAction", "deleteFeedbacksAction", "uploadFeedbackScreenshotAction", "repo.feedbacks(user)"]) assert.ok(route.includes(a), a);
   const get = route.slice(route.indexOf("export async function GET"));

@@ -1719,6 +1719,7 @@ export interface FeedbackItem {
   pageUrl?: string;
   openingId?: Id;
   screenshot?: string;
+  moreScreenshots?: string[];
   voiceNote?: string;
   status: FeedbackStatus;
   leadReviewedBy?: Id;
