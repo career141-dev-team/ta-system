@@ -1,7 +1,7 @@
 "use client";
 
 import { ViewSkeleton } from "@/app/Skeleton";
-import { door, jobFromAddress, useDoorMutation, useDoorQuery, useLive, type Answer, type DoorDone, cvUrl } from "@/lib/backend";
+import { door, jobFromAddress, useDoorMutation, useDoorQuery, useLive, type Answer, type DoorDone, cvUrl, candidateCall } from "@/lib/backend";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
@@ -636,6 +636,7 @@ export default function LinkedInJobView() {
             ))}
           </ul>
           {job && <SubjectTest openingId={job} />}
+          {job && <Unmatched openingId={job} posts={allPosts.map((p) => ({ id: p.id, title: p.title }))} />}
         </aside>
 
         {/* The chosen post (or all posts). Its left border is the design's divider. */}
@@ -1225,6 +1226,53 @@ function SubjectTest({ openingId }: { openingId: string }) {
         </p>
       )}
     </form>
+  );
+}
+
+type UnmatchedRow = { candidateId: string; name: string | null; subject: string | null; receivedAt: number; hasCv: boolean; postId: string | null };
+
+/** Applicants of the last 14 days whose email matched no post but whose subject names
+ *  this job (ui/posts:unmatched; 11 Dec 2026). Add = the old /intake "Place": into New
+ *  CVs on the post, exactly as if the email had routed. */
+function Unmatched({ openingId, posts }: { openingId: string; posts: { id: string; title: string }[] }) {
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState("");
+  const got = useDoorQuery(door.postUnmatched, { openingId }) as Answer<{ rows: UnmatchedRow[] }> | undefined;
+  const rows = got?.ok ? got.rows : [];
+  if (!rows.length) return null;
+  const add = async (r: UnmatchedRow, postId: string | null) => {
+    setBusy(r.candidateId);
+    const res = await candidateCall({ do: "placeUnmatched", candidateId: r.candidateId, openingId, target: postId ? `${openingId}:${postId}` : openingId });
+    setBusy("");
+    setDone((d) => ({ ...d, [r.candidateId]: res.message }));
+  };
+  return (
+    <div className="mt-3">
+      <button type="button" onClick={() => setOpen(!open)} className="text-caption font-medium text-warn hover:underline">
+        {rows.length} {rows.length === 1 ? "applicant" : "applicants"} matched no post {open ? "▴" : "▾"}
+      </button>
+      {open && (
+        <ul className="mt-2 max-h-[14rem] space-y-2 overflow-y-auto">
+          {rows.map((r) => {
+            const post = posts.find((p) => p.id === r.postId) ?? posts[0] ?? null;
+            return (
+              <li key={r.candidateId} className="rounded-sm border border-border bg-surface px-3 py-2">
+                <p className="text-small font-medium text-ink">{r.name ?? "Name not readable"}{r.hasCv ? "" : " · no CV"}</p>
+                <p className="truncate text-caption text-ink-3" title={r.subject ?? ""}>{r.subject ?? "No subject kept"}</p>
+                {done[r.candidateId] ? (
+                  <p role="status" className="mt-1 text-caption text-ink-2">{done[r.candidateId]}</p>
+                ) : (
+                  <button type="button" disabled={busy === r.candidateId} onClick={() => add(r, post?.id ?? null)} className={GHOST + " mt-1"}>
+                    {busy === r.candidateId ? "Adding…" : `Add to ${post ? post.title : "this opening"}`}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
