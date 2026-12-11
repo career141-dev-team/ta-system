@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { DUR, gsap, useGSAP } from "@/lib/gsap";
 import { STAGES, type Verdict } from "./pipelineRules";
@@ -41,6 +41,8 @@ export default function CardMenu({
   onAddToJob,
   onFollowUp,
   followUp,
+  onRemove,
+  onDetails,
   onClose,
 }: {
   ref: RefObject<HTMLDivElement | null>;
@@ -61,8 +63,14 @@ export default function CardMenu({
   onFollowUp?: () => void;
   /** Follow-up columns: stop the follow-up for this candidate, or resume it. */
   followUp?: { stopped: boolean; onToggle: () => void };
+  /** Signed in: take them off this opening (ui/manage:removeFromOpening; old AURA's Remove). */
+  onRemove?: () => void;
+  /** Signed in: contact edits, interviews and offers (CandidatePanel). */
+  onDetails?: () => void;
   onClose: () => void;
 }) {
+  // Remove asks once more before it goes (11 Dec 2026).
+  const [sure, setSure] = useState(false);
   // Placed before the first paint, so it never flashes in the wrong corner.
   useLayoutEffect(() => {
     const el = root.current;
@@ -164,6 +172,16 @@ export default function CardMenu({
       <button type="button" role="menuitem" onClick={onAddToJob} className={ITEM + " hover:bg-surface-2"}>
         <span className="min-w-0 flex-1 text-nav text-ink">Add to another job…</span>
       </button>
+      {onDetails && (
+        <button type="button" role="menuitem" onClick={onDetails} className={ITEM + " hover:bg-surface-2"}>
+          <span className="min-w-0 flex-1 text-nav text-ink">Details, interviews, offers…</span>
+        </button>
+      )}
+      {onRemove && (
+        <button type="button" role="menuitem" onClick={() => (sure ? onRemove() : setSure(true))} className={ITEM + " hover:bg-danger-soft"}>
+          <span className="min-w-0 flex-1 text-nav text-danger">{sure ? "Press again to remove" : "Remove from this opening"}</span>
+        </button>
+      )}
     </div>,
     document.body,
   );

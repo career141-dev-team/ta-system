@@ -121,6 +121,9 @@ eq("scoop: docx fine", scoopFileRefusal("a.docx", 100, ""), null);
 
 // ── PR 1b: rules moved out of the old app ──────────────────────────────────
 const manage = read("convex/ui/manage.ts");
+// Candidate and opening edits from the new UI go through old AURA's own actions (11 Dec 2026).
+eq("ui/candidate: contact runs updateCandidateContact", /contact: updateCandidateContact/.test(read("src/app/api/ui/candidate/route.ts")), true);
+eq("ui/openings: status + details run the old actions", /status: setOpeningStatus, details: updateOpening/.test(read("src/app/api/ui/openings/route.ts")), true);
 // LinkedIn Job (11 Dec 2026, QA 9 Dec): All posts reads the whole pool, new CVs with no post too,
 // under the old TA scope; the subject test uses the mail reader's own rule and posts.
 const pool = read("convex/ui/opening.ts").split("export const postApplicants")[1].split("export const")[0];

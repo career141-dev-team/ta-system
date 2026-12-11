@@ -112,6 +112,9 @@ export default function FollowUpChat({ appId, name, onClose }: { appId: string; 
         {got?.ok && (
           <footer className="flex flex-col gap-2 border-t border-border px-5 py-3">
             {said && <p className={"text-small " + (said.ok ? "text-ink-2" : "text-warn")}>{said.text}</p>}
+            {/* Old AURA has no typing box either: once you take over you write from your own
+                WhatsApp or email, and it shows in this conversation (QA 9 Dec, 11 Dec 2026). */}
+            {mine && <p className="text-caption text-ink-3">Reply to them from your own WhatsApp or email. Your messages show here.</p>}
             <div className="flex flex-wrap gap-2">
               {!mine && <button type="button" disabled={busy} onClick={() => void press("send")} className={BTN}>Send next</button>}
               <button type="button" disabled={busy} onClick={() => void press(mine ? "handBack" : "takeOver")} className={BTN}>{mine ? "Hand back" : "Take over"}</button>

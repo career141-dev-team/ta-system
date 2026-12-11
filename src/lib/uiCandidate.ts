@@ -21,6 +21,8 @@ export const FORM_ACTIONS = {
   shortlistMany: ["candidateId", "openingId"],
   approveJd: ["openingId", "jdMarkdown"],
   rereadJd: ["openingId"],
+  // Edit a candidate's name, email or phone (old updateCandidateContact, 11 Dec 2026).
+  contact: ["openingId", "candidateId", "field", "value"],
 } as const;
 export type FormAction = keyof typeof FORM_ACTIONS;
 
