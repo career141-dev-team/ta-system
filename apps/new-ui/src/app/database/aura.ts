@@ -41,6 +41,9 @@ export type Person = {
   /** For the shared filters (26 Nov): gender, degree + school + certificates as one text,
    *  the degree and certificates for the pick list, notice in days (NaN = not on file). */
   gender?: string;
+  age?: number;
+  level?: number;
+  languages?: string[];
   education?: string;
   quals?: string[];
   /** Filter tags from the record (Database CVs, 2 Dec 2026). */

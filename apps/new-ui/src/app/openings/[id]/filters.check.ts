@@ -1,7 +1,7 @@
 // The shared filter kit (meeting 26 Nov 2026). Run from apps/new-ui:
 // node --import ../../tests/alias.mjs "src/app/openings/[id]/filters.check.ts"
 import assert from "node:assert/strict";
-import { NOTICES, countryChoices, countryIn, educationChoices, educationText, factsMatch, inBand, isCountry, locationChoices, localOf, nationalityOf, placeMatches } from "./filters.ts";
+import { ANY, NOTICES, countryChoices, countryIn, educationChoices, educationText, factsMatch, inBand, isCountry, keep, locationChoices, localOf, nationalityOf, placeMatches, type ChipFacts } from "./filters.ts";
 
 // The owner's notice list, "Can start now" first.
 assert.deepEqual(NOTICES.map((o) => o.label), ["Any notice", "Can start now", "1 week", "2 weeks", "1 month", "2 months", "3 months"]);
@@ -56,4 +56,21 @@ assert.equal(localOf({}, "Sri Lanka"), null);
 // Nationality decides when it is on file (9 Dec 2026): an Indian in Colombo is not local, a Sri Lankan in Dubai is.
 assert.equal(localOf({ nationality: "Indian", country: "Sri Lanka" }, "Sri Lanka"), false);
 assert.equal(localOf({ nationality: "Sri Lankan", country: "United Arab Emirates" }, "Sri Lanka"), true);
+
+// 11 Dec 2026: Excel Tables / Pipeline location pill uses placeMatches ("Colombo" includes "Nugegoda", excludes "Colombo Road, Kurunegala").
+assert.ok(factsMatch({ location: "Nugegoda" }, { location: "Colombo" }));
+assert.ok(!factsMatch({ location: "No 5, Colombo Road, Kurunegala" }, { location: "Colombo" }));
+
+// 11 Dec 2026: keep() gender precedence (record wins over card), plus level/age/language fallbacks without a chip card.
+const basePerson = { id: "c1", name: "Nimal", title: "Manager", company: "Acme", city: "Colombo", years: 6, notice: 1, tags: [], score: 80 };
+const cardGuess: ChipFacts = {
+  gender: "male", places: [], hasSubCountryPlace: false, level: null, age: 40, years: null, noticeDays: null,
+  nationality: null, languages: ["English"], skills: [], quals: [], companyTypes: [], workedIn: [],
+};
+const factsMap = new Map([["c1", cardGuess]]);
+assert.ok(keep({ ...ANY, gender: "Female" }, "Sri Lanka", factsMap)({ ...basePerson, gender: "Female" }));
+assert.ok(!keep({ ...ANY, gender: "Male" }, "Sri Lanka", factsMap)({ ...basePerson, gender: "Female" }));
+assert.ok(keep({ ...ANY, pending: { level: ["Manager"] } })({ ...basePerson, level: 4 }));
+assert.ok(keep({ ...ANY, pending: { age: ["25 – 35"] } }, "Sri Lanka", factsMap)({ ...basePerson, age: 30 }));
+assert.ok(keep({ ...ANY, lists: { ...ANY.lists, languages: ["Tamil"] } }, "Sri Lanka", factsMap)({ ...basePerson, languages: ["tamil"] }));
 console.log("filters check: ok");

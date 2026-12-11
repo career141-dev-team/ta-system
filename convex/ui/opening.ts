@@ -21,6 +21,7 @@ import { isGone } from "../../src/lib/bin";
 import { isDeskWideUser } from "../ta/guard";
 import { mayReadOpening, NotSignedIn, uiUser } from "./me";
 import { liveFacts } from "../lib/candidateFacts";
+import { levelFromTitle } from "../lib/search/lists/levels";
 import { COUNTRY_BY_CODE } from "../lib/search/lists/places";
 import { inWords, recentJobs, scoopFileRefusal, uploadFault } from "./rules";
 import { isScoopSender } from "../lib/scoopMail";
@@ -162,6 +163,7 @@ const card = (a: Doc<"applications">, c: Doc<"candidates"> | null) => ({
   // The applicant filters: only what the CV or the desk actually holds.
   gender: c?.gender ?? null,
   age: c?.age ?? null,
+  languages: c?.languages ?? [],
   qualification: c?.educationDegree ?? null,
   education: c?.educationInstitution ?? null,
   certifications: c?.certifications ?? [],
@@ -192,12 +194,17 @@ export const scoops = query({
         const claimLocked = !!a.ownerTaId && a.ownerTaId !== o.user._id && !isDeskWideUser(o.user);
         // The dated job history is on candidateResumes (see matches below).
         const resume = c ? await ctx.db.query("candidateResumes").withIndex("by_candidateId", (q) => q.eq("candidateId", c._id)).first() : null;
-        const jobs = recentJobs((resume?.jobHistory?.length ? resume.jobHistory : c?.jobHistory) ?? []);
+        const career = (resume?.jobHistory?.length ? resume.jobHistory : c?.jobHistory) ?? [];
+        const jobs = recentJobs(career);
         const base = card(a, c);
+        const title = base.title ?? jobs[0]?.title ?? null;
+        const facts = c ? liveFacts(c, career) : null;
         return {
           ...base,
-          title: base.title ?? jobs[0]?.title ?? null,
+          title,
           company: base.company ?? jobs[0]?.company ?? null,
+          age: facts?.age ?? base.age,
+          level: title ? levelFromTitle(title) : null,
           ...filterTags(c),
           jobs: jobs.map((j) => ({ title: j.title ?? null, company: j.company ?? null, startDate: j.startDate ?? null, endDate: j.endDate ?? null })),
           // The JD match (cvs/cvScoringActions); absent until the JD is approved.
@@ -270,12 +277,16 @@ export const postApplicants = query({
         const career = (resume?.jobHistory?.length ? resume.jobHistory : c?.jobHistory) ?? [];
         const recent = recentJobs(career);
         const base = card(a, c);
+        const title = base.title ?? recent[0]?.title ?? null;
+        const facts = c ? liveFacts(c, career) : null;
         return {
           ...base,
           ...filterTags(c),
-          title: base.title ?? recent[0]?.title ?? null,
+          title,
           company: base.company ?? recent[0]?.company ?? null,
-          years: (c ? liveFacts(c, career).totalExperienceYears : null) ?? base.years,
+          years: facts?.totalExperienceYears ?? base.years,
+          age: facts?.age ?? base.age,
+          level: title ? levelFromTitle(title) : null,
           jobs: recent.map((j) => ({ title: j.title ?? null, company: j.company ?? null, startDate: j.startDate ?? null, endDate: j.endDate ?? null })),
           stage: a.currentStage,
           score: a.aiMatchScore ?? a.taMatchScore ?? null,

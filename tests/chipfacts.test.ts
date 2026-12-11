@@ -165,7 +165,25 @@ await ok("answerFacts: refuses > 200 unique ids, deduplicates repeats, and separ
   assert.deepEqual(res.body.missing, ["c2"]);
 });
 
-await ok("chip-facts route & server wiring: auth gates, 200-id cap, cardById sync, and quiet fallback", () => {
+await ok("factsOf: whole-word company types, current-job workedIn, and cvText languages (11 Dec 2026)", () => {
+  // "mas" must not match "Hemas" as Apparel / garments.
+  const hemas = factsOf({ id: "ct1", jobs: [{ company: "Hemas Holdings PLC", current: true }] });
+  assert.ok(!hemas.companyTypes.includes("Apparel / garments"), `Hemas must not match Apparel / garments: ${hemas.companyTypes}`);
+  const mas = factsOf({ id: "ct2", jobs: [{ company: "MAS Holdings", current: true }] });
+  assert.ok(mas.companyTypes.includes("Apparel / garments"), `MAS Holdings must match Apparel / garments: ${mas.companyTypes}`);
+
+  // Home country only joins workedIn when the latest non-intern job is current.
+  const pastOnly = factsOf({ id: "w1", country: "LK", jobs: [{ company: "Emirates", country: "AE", from: "2019", to: "2022" }] });
+  assert.deepEqual(pastOnly.workedIn, ["United Arab Emirates"]);
+  const currentJob = factsOf({ id: "w2", country: "LK", jobs: [{ company: "Acme", from: "2023", current: true }] });
+  assert.ok(currentJob.workedIn.includes("Sri Lanka"));
+
+  // Known languages in cvText are picked up even when card.languages is empty.
+  const langs = factsOf({ id: "l1", languages: ["english"], jobs: [] }, "Languages: Fluent in English, Sinhala and Tamil.");
+  assert.deepEqual(langs.languages, ["English", "Sinhala", "Tamil"]);
+});
+
+await ok("chip-facts route & server wiring: auth gates, 200-id cap, cardById sync, and 503 on failure", () => {
   const route = fs.readFileSync("src/app/api/ui/chip-facts/route.ts", "utf8");
   const server = fs.readFileSync("services/chip-search/server.ts", "utf8");
   const client = fs.readFileSync("src/lib/chipSearchClient.ts", "utf8");
@@ -174,7 +192,7 @@ await ok("chip-facts route & server wiring: auth gates, 200-id cap, cardById syn
   assert.ok(post.indexOf("currentUser()") < post.indexOf("primeStore("), "checks sign-in before store access");
   assert.ok(route.includes('can(user, "opening.sourcing", { openingId, assignment, onStrategy })'), "checks sourcing seat when openingId is given");
   assert.ok(route.includes('can(user, "database.read")'), "checks database.read when openingId is omitted (Search See all)");
-  assert.ok(route.includes("facts: facts ?? {}"), "quietly falls back to empty facts when chip-search fails");
+  assert.ok(route.includes("if (facts === null)") && route.includes("503"), "returns not-ok 503 when chip-search fails so browser can retry");
   assert.ok(route.includes("uiCors("), "applies UI CORS");
 
   // Verify the capability rules the route relies on:

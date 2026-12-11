@@ -1030,6 +1030,7 @@ export default function ExcelTablesView() {
               key={x.id}
               n={i + 1}
               x={x}
+              showLocation={!loc && locations.length > 0}
               live={rowLive(x)}
               mine={mine(x)}
               blocked={!!gate}
@@ -1491,6 +1492,7 @@ function Toggle({
 function PersonCard({
   n,
   x,
+  showLocation,
   live: rl,
   mine,
   blocked,
@@ -1505,6 +1507,7 @@ function PersonCard({
 }: {
   n: number;
   x: Row;
+  showLocation?: boolean;
   live: RowLive;
   mine: boolean;
   blocked: boolean;
@@ -1556,6 +1559,11 @@ function PersonCard({
           <a href={x.url} target="_blank" rel="noreferrer" aria-label={`${x.name} on LinkedIn`} className="shrink-0 hover:opacity-80">
             <LinkedInIcon className="size-[17px]" />
           </a>
+          {showLocation && x.location && (
+            <span title={`Work location: ${x.location}`} className="max-w-[9rem] truncate rounded-full bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-2">
+              {x.location}
+            </span>
+          )}
         </div>
         <div className="flex min-w-0 items-center justify-end gap-[6px]">
           <button

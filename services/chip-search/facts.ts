@@ -8,6 +8,7 @@
 import { COMPANY_TYPES, EMPLOYERS } from "../../convex/lib/search/lists/companies";
 import { COUNTRY_BY_CODE, PLACE_BY_ID, lineage } from "../../convex/lib/search/lists/places";
 import { QUAL_BY_ID } from "../../convex/lib/search/lists/qualifications";
+import { LANGUAGES } from "../../convex/lib/search/vocab";
 import { genderFromBio, genderFromSchool } from "../../convex/lib/search/genderRules";
 import { now } from "../../convex/lib/search/today";
 import { placeFromText, placeIdOfCv } from "./table";
@@ -50,13 +51,36 @@ const TYPE_WORDS: [string, RegExp][] = [
   ["bpo", /\b(bpo|kpo|outsourcing|shared services?|global services|wns|hcl|teleperformance)\b/],
   ["retail", /\b(supermarkets?|retail|keells super|arpico|glomark|food city|spar)\b/],
 ];
-const EMP = EMPLOYERS.map((e) => ({ words: [e.name, ...e.aliases].map((a) => a.toLowerCase()), types: e.types as string[] }));
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Whole-word matchers (11 Dec 2026): "mas" must not match "Hemas".
+const EMP = EMPLOYERS.map((e) => ({
+  words: [e.name, ...e.aliases]
+    .map((a) => a.trim().toLowerCase())
+    .filter(Boolean)
+    .map((w) => new RegExp(`(?:^|[^a-z0-9])${escRe(w)}(?:[^a-z0-9]|$)`)),
+  types: e.types as string[],
+}));
+
+const LANG_PATTERNS = LANGUAGES.map((l) => ({
+  name: l,
+  re: new RegExp(`(?:^|[^a-z])${escRe(l)}(?:[^a-z]|$)`, "i"),
+}));
+
+/** Known spoken languages mentioned anywhere in the CV text (11 Dec 2026). */
+function languagesFromText(cvText?: string | null): string[] {
+  if (!cvText) return [];
+  const out: string[] = [];
+  for (const { name, re } of LANG_PATTERNS) {
+    if (re.test(cvText)) out.push(name);
+  }
+  return out;
+}
 
 function empTypes(company: string | null | undefined): string[] {
   const c = (company ?? "").toLowerCase();
   if (!c) return [];
   const out = new Set<string>();
-  for (const e of EMP) if (e.words.some((w) => c.includes(w))) e.types.forEach((t) => out.add(t));
+  for (const e of EMP) if (e.words.some((re) => re.test(c))) e.types.forEach((t) => out.add(t));
   for (const [t, re] of TYPE_WORDS) if (re.test(c)) out.add(t);
   return [...out];
 }
@@ -202,7 +226,10 @@ export function factsOf(card: any, cvText?: string | null, atMs = now().getTime(
       ? (COUNTRY_BY_CODE.get(card.nationality.toUpperCase())?.name ?? null)
       : null;
 
-  const languages = uniq((Array.isArray(card?.languages) ? card.languages : []).map((l: unknown) => titleCase(String(l ?? ""))));
+  const languages = uniq([
+    ...(Array.isArray(card?.languages) ? card.languages : []),
+    ...languagesFromText(cvText),
+  ].map((l: unknown) => titleCase(String(l ?? ""))));
   const skills = uniq((Array.isArray(card?.skills) ? card.skills : []).map((s: unknown) => String(s ?? ""))).slice(0, 15);
 
   const quals = uniq(
@@ -226,10 +253,13 @@ export function factsOf(card: any, cvText?: string | null, atMs = now().getTime(
     (typeof card?.country === "string" && card.country) ||
     (cardPlace ? PLACE_BY_ID.get(cardPlace)?.country : null) ||
     null;
+  // 11 Dec 2026: only count the home country as "worked in" when the latest non-intern job is current.
+  const latestJob = nonInternJobs[0];
+  const latestIsCurrent = Boolean(latestJob && (latestJob.current === true || !latestJob.to));
   const workedCodes = [
     ...(Array.isArray(card?.workedCountries) ? card.workedCountries : []),
     ...nonInternJobs.map((j) => (typeof j?.country === "string" ? j.country : null)),
-    ...(nonInternJobs.length && resCountry ? [resCountry] : []),
+    ...(latestIsCurrent && resCountry ? [resCountry] : []),
   ];
   const workedIn = uniq(workedCodes.map((c) => (c ? COUNTRY_BY_CODE.get(String(c).toUpperCase())?.name ?? null : null)));
 

@@ -60,5 +60,9 @@ export async function POST(req: NextRequest) {
 
   if (!ids.length) return answer(req, { ok: true, facts: {} });
   const facts = await chipFacts(ids);
-  return answer(req, { ok: true, facts: facts ?? {} });
+  if (facts === null) {
+    // 11 Dec 2026: returning ok:true, {} made useChipFacts cache failed loads as "done" forever.
+    return answer(req, { ok: false, message: "Filter details could not be loaded just now." }, 503);
+  }
+  return answer(req, { ok: true, facts });
 }

@@ -55,9 +55,12 @@ export async function GET(
   }
 
   const sp = new URL(req.url).searchParams;
+  const rawLoc = sp.get("location");
   let location: string | undefined;
-  try { location = workLocationView(opening, sp.get("location") ?? undefined); }
-  catch { return new Response("Invalid work location.", { status: 400 }); }
+  if (rawLoc !== "all") {
+    try { location = workLocationView(opening, rawLoc ?? undefined); }
+    catch { return new Response("Invalid work location.", { status: 400 }); }
+  }
   const { entries, facts, userNames, canSeeLeadNotes } = getScopedLinkVaultEntries(openingId, user, location);
   const q = sp.get("q") ?? "";
   const f = readLinkFilters(Object.fromEntries(sp.entries()));
