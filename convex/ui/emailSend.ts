@@ -18,9 +18,9 @@
 // saving the TA's cell edits back to the candidate after the send (step 4).
 
 import { v } from "convex/values";
-import { action, internalMutation, internalQuery } from "../_generated/server";
+import { action, internalMutation, internalQuery, mutation, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { mapUser } from "../../src/data/convex/map";
 import { checkResearchSubmission, eodEmailHtml, parseAddressList, scoopsOnly, type ShortlistRow } from "../../src/lib/eod-format";
 export type { CellEdit };
@@ -95,8 +95,10 @@ export const prepareMidday = internalQuery({
 /** Today's unsent Midday draft for this person, or a new one (the old page made one on arrival). */
 export const middayDraft = internalMutation({
   args: { jobId: v.id("jobs"), workLocationId: v.optional(v.string()) },
-  handler: async (ctx, a): Promise<{ id: Id<"dailyEmails">; revision: number }> => {
-    const user = await uiUser(ctx);
+  handler: async (ctx, a) => openDraft(ctx, await uiUser(ctx), a),
+});
+
+async function openDraft(ctx: MutationCtx, user: Doc<"users">, a: { jobId: Id<"jobs">; workLocationId?: string }): Promise<{ id: Id<"dailyEmails">; revision: number }> {
     const today = workdayDate(Date.now());
     const mine = await ctx.db
       .query("dailyEmails")
@@ -108,6 +110,24 @@ export const middayDraft = internalMutation({
     if (open) return { id: open._id, revision: open.revision };
     const id = (await ctx.runMutation(internal.ta.dailyEmails.createDraft, { actorId: user._id, ...a })) as Id<"dailyEmails">;
     return { id, revision: 0 };
+}
+
+/**
+ * The Midday draft the new UI's send names (10 Dec 2026). Every Midday from the new UI went to the
+ * old send with no draft id, and ta/dailyEmails:begin refuses a Midday without its own draft row:
+ * "This midday draft changed. Reload it before sending." - so none could go, and with the midday
+ * rule on, no End of day either. A failed send's draft is reused, with its new revision.
+ */
+export const openMidday = mutation({
+  args: { jobId: v.id("jobs"), workLocationId: v.optional(v.string()) },
+  handler: async (ctx, a): Promise<Refused | { ok: true; id: string; revision: number }> => {
+    try {
+      // The person is read here, as queueScoop does, and handed down - not left to a nested call.
+      const d = await openDraft(ctx, await uiUser(ctx), a);
+      return { ok: true, id: d.id, revision: d.revision };
+    } catch (error) {
+      return refused(error instanceof NotSignedIn ? error.message : inWords(error, "Could not start the midday email. Nothing was sent."));
+    }
   },
 });
 

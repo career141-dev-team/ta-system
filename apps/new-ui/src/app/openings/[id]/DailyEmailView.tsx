@@ -75,6 +75,8 @@ type Mail = {
   rows?: Cand[];
   cols: ExtraCol[];
   effort: Effort;
+  /** The L-sheet numbers the TA typed over; only these go with the send. */
+  typed?: EffortKey[];
   targets: Targets;
   refs: Ref[];
   includeRefs: boolean;
@@ -424,6 +426,7 @@ export default function DailyEmailView() {
       ]
     : localMails;
   const settleMail = useDoorMutation(door.settle);
+  const openMidday = useDoorMutation(door.openMidday);
   // The positions on today's workday carry this opening's End of day checks.
   const liveDay = useLiveDesk() as { active?: { jobs: { jobId: string; eodChecks?: { key: string; label: string; status?: string; progress?: string; exception?: { reason: string } }[] }[] } | null } | null;
   const checks = signedIn
@@ -792,7 +795,28 @@ export default function DailyEmailView() {
       {
         const cells: Record<string, string> = {};
         for (const e of edits) cells[`shortlist_${e.applicationId}_${e.field}`] = e.value;
-        void session()
+        // The L-sheet numbers the TA typed (10 Dec 2026: they were never sent, so the email kept the
+        // counted ones). Only typed ones go: the rest stay as the server counts them at send time.
+        // shortcut: today's original only - a correction or a missed day keeps its own effort; add if asked.
+        if (!mail.revisedOf && !mail.forDate) {
+          for (const k of mail.typed ?? []) cells[`effort_${k}`] = String(mail.effort[k]);
+          for (const [k, t] of Object.entries(mail.targets)) if (t != null) cells[`target_${k}`] = String(t);
+        }
+        // A correction names its original, or the old send takes it for a second original EOD and refuses it.
+        if (mail.revisedOf) Object.assign(cells, { dailyParentId: mail.revisedOf, previewConfirmed: "on" });
+        // A Midday goes as its own draft row: ta/dailyEmails:begin refuses one without it (10 Dec 2026).
+        const draft = isEod
+          ? Promise.resolve(null)
+          : (openMidday({ jobId: job! }) as Promise<{ ok: true; id: string; revision: number } | { ok: false; message: string } | undefined>).then(
+              (d) => {
+                if (!d?.ok) return d?.message ?? "Could not start the midday email. Nothing was sent.";
+                Object.assign(cells, { dailyDraftId: d.id, dailyDraftRevision: String(d.revision) });
+                return null;
+              },
+              () => "Could not start the midday email. Nothing was sent - try again.",
+            );
+        const post = () =>
+          session()
           .then((auth) =>
             fetch(`${OLD_SERVER}/api/ui/daily-email`, {
               method: "POST",
@@ -819,8 +843,8 @@ export default function DailyEmailView() {
             }),
           )
           .then((res) => res.json() as Promise<{ ok: boolean; message: string }>)
-          .catch(() => ({ ok: false, message: "The email could not reach the server. Check whether it went (Sent in the last 31 days) before trying again." }))
-          .then(done);
+          .catch(() => ({ ok: false, message: "The email could not reach the server. Check whether it went (Sent in the last 31 days) before trying again." }));
+        void draft.then((refused) => (refused ? { ok: false, message: refused } : post())).then(done);
       }
       return;
     }
@@ -1223,7 +1247,7 @@ export default function DailyEmailView() {
                 assignee={mail.by}
                 readOnly={readOnly}
                 onChange={(k: EffortKey, n) =>
-                  edit((m) => ({ effort: { ...m.effort, [k]: n } }))
+                  edit((m) => ({ effort: { ...m.effort, [k]: n }, typed: [...new Set([...(m.typed ?? []), k])] }))
                 }
                 onTarget={(k: EffortKey, n) =>
                   edit((m) => ({ targets: { ...m.targets, [k]: n } }))

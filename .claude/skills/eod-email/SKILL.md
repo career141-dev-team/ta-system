@@ -269,6 +269,7 @@ Pre-merge checklist:
 Repo hard rules that apply here: no `convex deploy/run/import/env set` against live; work on a `<person>/<topic>` branch and merge by PR; no secrets; real candidates are real (outbound via `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`; never set `OUTREACH_LIVE`); live changes only through `.github/workflows/deploy-production.yml`.
 
 ## History
+- 2026-12-10 `hdbinath/dev`: no Midday from the new UI could go. `DailyEmailView.tsx` posted the old form to `/api/ui/daily-email` without `dailyDraftId`, and `begin` refuses a Midday without its own draft row ("This midday draft changed. Reload it before sending."); with the midday rule on, every EOD then stopped at "midday first". The new UI now calls `ui/emailSend:openMidday` (shares `openDraft` with `middayDraft`: today's open or failed Midday for this person, else a new one; the person is read in the public mutation itself) just before posting, and sends its id and revision, so a retry after a failed send reuses the draft. A REVISED email now posts `dailyParentId` + `previewConfirmed` (it was taken for a second original EOD and refused), and only the L-sheet numbers the TA typed over (`Mail.typed`) post as `effort_*` / `target_*` (today's original only; they were dropped). The backend and the new UI must be released together (the new UI calls `ui/emailSend:openMidday`). Not yet: work-location openings (no location is sent from the new UI) - owner to design the picker.
 - 2026-12-03 `sanjeev200009/workday-flex`: `ta/dailyEmails:compose` also returns `middayRequired` (the `dailyEmailPolicy` rule) and `scoopsOnly` (every eligible candidate a scoop), so the new UI's EOD screen asks for exactly what the send checks: a midday first only when the policy is on; no research link for a lead, a scoop-only email, or an excused ChatGPT check. Advice only - `begin` still re-checks both.
 - 2026-12-02 `sanjeev200009/chip-match-live`: schema only - optional `deskFlag` on jobs.reverseMatchResults rows (Database matches warning). Nothing in this feature changed.
 - 2 Dec 2026 (profile-feedback-merge PR): the referee calls block is called "Profile Feedback" and comes at the end of the email, after the research line and just before the sign-off (owner: "at the end of the email, a separate table"); the attached workbook gets a "Profile Feedback" sheet with the same calls. The new UI's End of day shows today's real calls (read from `/api/ui/referees`) with Include in email and moves between groups, sent as `includeRefereeCalls` / `refereeCallResults`. Test: `tests/refereecalls.test.ts`.
@@ -309,9 +310,9 @@ Short hashes from `git log`; dates are commit dates.
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: fc6e413f
-verified-hash: 3241ffc8a07164d83454a91bd3e67e04a17ef18b
-verified-date: 2026-12-03
+verified-commit: 9ee2817c
+verified-hash: 45f9b782d088e02df11f150a86377032cacef50c
+verified-date: 2026-12-10
 sources:
   src/app/openings/[id]/eod/page.tsx
   src/app/openings/[id]/midday/page.tsx
