@@ -71,6 +71,18 @@ Brought up on 23 September; `docker exec ta-prod-app node -e "fetch('http://sear
 that compose file, because a deploy overwrites it: a service added only on the
 server disappears at the next release.
 
+## Old AURA's screens on or off
+
+New AURA (new.career141.com) uses this app's `/api` routes, so the app always
+runs. Only its pages can be switched off (`src/lib/oldUi.ts`): with
+`C141_OLD_UI=off` every old page goes to the same place in new AURA; `/api`
+(new AURA, extension, mobile app, crons, webhooks) is untouched. Nothing is
+deleted. Put the line in `/opt/ta-prod/.env.production`, then recreate the app
+(a plain restart does not re-read the file):
+
+    C141_OLD_UI=off      # old screens off; remove the line or set "on" to bring them back
+    cd /opt/ta-prod && TA_APP_IMAGE=$(docker inspect -f '{{.Config.Image}}' ta-prod-app) docker compose -p ta-prod --env-file .env.production up -d --no-deps app
+
 ## By hand
 
     cd /opt/ta-prod && docker compose -p ta-prod --env-file .env.production up -d
