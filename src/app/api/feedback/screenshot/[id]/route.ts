@@ -22,7 +22,9 @@ export async function GET(
   // CVs among them. A screenshot of the desk can show candidates as well, so
   // the list's own rule decides who sees it.
   const item = repo.feedbacks(user).find((f) => f.id === id) ?? null;
-  const screenshotKey = item?.screenshot ?? null;
+  // ?n=1 or 2 is the second or third picture.
+  const n = Math.min(2, Math.max(0, Number(req.nextUrl.searchParams.get("n")) || 0));
+  const screenshotKey = (n ? item?.moreScreenshots?.[n - 1] : item?.screenshot) ?? null;
 
   if (!screenshotKey) {
     return new NextResponse("Not found", { status: 404 });
@@ -63,7 +65,7 @@ export async function GET(
 
   try {
     // The backend checks again who may see the item (ta/feedbacks maySee).
-    const url = await convexQuery<string | null>("ta/feedbacks:screenshotUrl", { actorId: user.id, feedbackId: id });
+    const url = await convexQuery<string | null>("ta/feedbacks:screenshotUrl", { actorId: user.id, feedbackId: id, n });
     if (!url) {
       return new NextResponse("Screenshot not found in storage", { status: 404 });
     }

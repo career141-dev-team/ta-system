@@ -4,6 +4,7 @@ import ActiveNavLinks, { SearchShortcut } from "./NavLinks";
 import { Bell, Person } from "./TopMenus";
 import { OverviewButton } from "./Overview";
 import AskBar from "./AskBar";
+import TellButton from "./feedback/TellButton";
 
 
 const CIRCLE =
@@ -44,6 +45,7 @@ export default function TopNav() {
           page turn, slow pages - 14 Nov 2026). The board reads the path the same way. */}
       <ActiveNavLinks />
 
+      <TellButton />
       <AskBar circle={CIRCLE} />
       <SearchShortcut />
 

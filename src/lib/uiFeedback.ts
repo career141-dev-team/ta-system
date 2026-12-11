@@ -49,6 +49,7 @@ export function itemOf(f: FeedbackItem, read: boolean, now = Date.now()) {
     blocks: f.priority === "urgent" || f.priority === "high",
     page: f.pageUrl || undefined,
     screenshot: Boolean(f.screenshot),
+    moreShots: f.moreScreenshots?.length ?? 0,
     voice: Boolean(f.voiceNote),
     status: column,
     outcome,
