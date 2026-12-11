@@ -489,7 +489,9 @@ export type DayPayload = {
 };
 export type DoorDay = Answer<{ view: DayPayload }>;
 
-const colomboToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Colombo" });
+// The work day starts at 5 AM Colombo, not midnight - the backend's workdayDate (src/lib/workday.ts,
+// owner 11 Dec 2026: a day lasts until the End of Day email, past midnight too).
+const colomboToday = () => new Date(Date.now() - 5 * 3_600_000).toLocaleDateString("en-CA", { timeZone: "Asia/Colombo" });
 
 /** Today's real workday into src/lib/workday.ts, so every screen's gate and Today follow it. */
 function LiveWorkday() {
