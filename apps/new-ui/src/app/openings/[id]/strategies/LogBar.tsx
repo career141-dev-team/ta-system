@@ -62,7 +62,7 @@ export default function LogBar({
       else if (room <= 0) rejected.push(`${f.name} — ${MAX_PROOFS} pictures at most`);
       else {
         room--;
-        added.push({ id: `${Date.now()}-${idx}-${f.name}`, url: URL.createObjectURL(f), name: f.name });
+        added.push({ id: `${Date.now()}-${idx}-${f.name}`, url: URL.createObjectURL(f), name: f.name, file: f });
       }
     });
     setRefused(rejected);

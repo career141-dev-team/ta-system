@@ -31,6 +31,8 @@ export type Proof = {
   url?: string;
   name?: string;
   tone?: "info" | "plain";
+  /** Picked here and not stored yet: uploaded when the strategy is submitted (11 Dec 2026). */
+  file?: File;
 };
 
 export type StrategyItem = {

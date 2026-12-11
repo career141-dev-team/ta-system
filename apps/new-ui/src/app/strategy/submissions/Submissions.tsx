@@ -7,7 +7,7 @@ import Toast from "../../openings/[id]/Toast";
 import { job, minutesAgo, setRows, ta, useRows, type Row } from "../data";
 import { CheckIcon, Initials } from "../ui";
 import { usePlannerLive } from "../strategyLive";
-import { useLive } from "@/lib/backend";
+import { LIVE, useLive } from "@/lib/backend";
 import { CardsSkeleton } from "../../Skeleton";
 
 // S4, new submissions (owner's design, 14 Nov 2026): what TAs submitted, newest first,
@@ -243,7 +243,8 @@ function Detail({ x, reply, setReply, onNext, onSend }: { x: Row; reply: string 
         <button type="button" onClick={onNext} className="flex h-[max(3.125rem,38px)] items-center gap-2 rounded-full bg-ink px-[max(1.375rem,14px)] text-body font-medium text-white hover:bg-black">
           Mark as read <span aria-hidden="true">·</span> next
         </button>
-        {reply === null && (
+        {/* No reply on a submission in old AURA either: signed in the Reply was fake (QA 9 Dec), so it shows only on the sample. */}
+        {reply === null && !LIVE && (
           <button type="button" onClick={() => setReply("")} className="flex h-[max(3.125rem,38px)] items-center rounded-full border border-border-strong px-[max(1.375rem,14px)] text-body font-medium text-ink hover:bg-surface-2">
             Reply to {who.first}
           </button>

@@ -368,7 +368,11 @@ export function Person() {
               href={signOut ? undefined : "/signin"}
               onClick={() => {
                 close();
-                void signOut?.();
+                // A failed sign-out was swallowed and nothing happened (QA 9 Dec): whatever Clerk
+                // answers, a fresh load of the sign-in page shows the real state.
+                void signOut?.()
+                  .catch(() => undefined)
+                  .finally(() => window.location.replace("/signin"));
               }}
             />
           </ul>

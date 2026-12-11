@@ -23,9 +23,12 @@ ok("every button runs an old action", () => {
   for (const fn of ["runResearch", "runBenchmark", "pickBenchmark", "correctClientAndRerun", "editResearchField", "runSuggestions", "keepSuggestion", "dismissSuggestion", "chooseCv", "sendChatMessage", "findCv({ openingId: raw.openingId, suggestionId: raw.suggestionId })"]) assert.ok(route.includes(fn), fn);
   for (const k of Object.keys(HH_ACTIONS)) assert.ok(route.includes(` ${k}: `) || route.includes(` ${k},`), k);
 });
-ok("overview counts as the old page", () => {
-  const c = hhCounts([{ outcome: "no_contact" }, { outcome: "cv_received", isEyeMarked: true }, { outcome: "shortlisted" }, { outcome: "declined", isEyeMarked: true }]);
-  assert.deepEqual(c, { links: 4, approached: 3, notApproached: 1, reached: 2, eye: 2, eyeReached: 1 });
+ok("overview counts real approaches, not the pasted 'shortlisted'", () => {
+  const c = hhCounts([
+    { outcome: "no_contact" }, { outcome: "cv_received", isEyeMarked: true }, { outcome: "shortlisted" },
+    { outcome: "declined", isEyeMarked: true }, { outcome: "shortlisted", candidateId: "c1" }, { outcome: "shortlisted", conversationLog: [{}] },
+  ]);
+  assert.deepEqual(c, { links: 6, approached: 4, notApproached: 2, reached: 2, eye: 2, eyeReached: 1 });
 });
 ok("reads are the old pages': seat, scope, safe sources", () => {
   assert.ok(route.includes('can(user, "opening.sourcing"') && route.includes("scopeSuggestions(repo.suggestions(openingId), user)"));
