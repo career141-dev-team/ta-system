@@ -194,16 +194,41 @@ export const scoops = query({
   },
 });
 
-/** One LinkedIn post's applicants, newest first. */
+/**
+ * One LinkedIn post's applicants, newest first. With no postId: the "All posts" pool, as the
+ * old LinkedIn Job page read it (11 Dec 2026, QA 9 Dec "Recruiter candidates don't show up"):
+ * every post's applicants plus new CVs that reached the opening with no post (a deleted post,
+ * or routed to the job only). A TA sees the old scope (src/lib/visibility.ts): rows on their
+ * posts (or posts with no owner) that nobody else claimed, their own, and others' shortlisted.
+ */
 export const postApplicants = query({
-  args: { openingId: v.string(), postId: v.string(), limit: v.optional(v.number()), as: v.optional(v.string()) },
+  args: { openingId: v.string(), postId: v.optional(v.string()), limit: v.optional(v.number()), as: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const o = await openFor(ctx, args.openingId, args.as);
     if (!o.ok) return o;
-    const postId = ctx.db.normalizeId("jobPosts", args.postId);
-    const post = postId ? await ctx.db.get(postId) : null;
-    if (!postId || !post || post.openingId !== o.jobId) return refused("That post is not on this opening.");
-    const rows = await ctx.db.query("applications").withIndex("by_jobPostId", (q) => q.eq("jobPostId", postId)).order("desc").take(Math.min(args.limit ?? 50, 200));
+    let rows: Doc<"applications">[];
+    if (args.postId) {
+      const postId = ctx.db.normalizeId("jobPosts", args.postId);
+      const post = postId ? await ctx.db.get(postId) : null;
+      if (!postId || !post || post.openingId !== o.jobId) return refused("That post is not on this opening.");
+      rows = await ctx.db.query("applications").withIndex("by_jobPostId", (q) => q.eq("jobPostId", postId)).order("desc").take(Math.min(args.limit ?? 50, 200));
+    } else {
+      // ponytail: the newest 600 applications of the opening; an index on [jobId, jobPostId] if openings outgrow it.
+      const posts = await ctx.db.query("jobPosts").withIndex("by_opening", (q) => q.eq("openingId", o.jobId)).take(200);
+      const me = o.user._id as string;
+      const wide = isDeskWideUser(o.user);
+      const mine = new Set(posts.filter((p) => !p.assignedTaId || (p.assignedTaId as string) === me).map((p) => p._id as string));
+      rows = (await ctx.db.query("applications").withIndex("by_jobId", (q) => q.eq("jobId", o.jobId)).order("desc").take(600))
+        .filter((a) => a.jobPostId || (a.currentStage === "new_cvs" && !a.scoopReceivedAt && !a.scoopFromUserId))
+        .filter((a) => {
+          if (wide) return true;
+          const owner = a.ownerTaId as string | undefined;
+          if (owner === me) return true;
+          if (owner) return !!a.shortlistedAt;
+          return !!a.jobPostId && mine.has(a.jobPostId as string);
+        })
+        .slice(0, Math.min(args.limit ?? 200, 400));
+    }
     // score = the JD match, as on Scoops; null until the JD is approved and the CV scored.
     const people = await Promise.all(
       rows.map(async (a) => {
@@ -223,6 +248,7 @@ export const postApplicants = query({
           stage: a.currentStage,
           score: a.aiMatchScore ?? a.taMatchScore ?? null,
           linkedinUrl: c?.linkedinUrl ?? null,
+          postId: (a.jobPostId ?? null) as string | null,
         };
       }),
     );
