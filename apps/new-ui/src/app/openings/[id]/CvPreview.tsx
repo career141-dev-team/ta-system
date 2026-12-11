@@ -590,6 +590,8 @@ export default function CvPreview({
         {/* The green box's details, typed (owner, 10 Dec 2026: on every CV, with or
             without a file; the chat is a shortcut, not the only way). */}
         <DetailFields
+          key={full ? "full" : "normal"}
+          startShut={full}
           content={box?.content ?? held ?? start}
           set={(content) => setBox(box ? { ...box, content } : runAgent("add the green box", null, content, "").box)}
           room={auraOpen}
@@ -643,7 +645,7 @@ export default function CvPreview({
           aria-label="Ask AURA - tell it what to do on this CV"
           title="Ask AURA"
           className={
-            "absolute bottom-[max(2rem,16px)] z-10 flex size-[max(4.5rem,54px)] items-center justify-center overflow-hidden rounded-full bg-black shadow-float ring-2 ring-white/15 transition-transform hover:scale-105 " +
+            "absolute z-10 flex size-[max(4.5rem,54px)] " + (full ? "bottom-[max(5rem,60px)] " : "bottom-[max(2rem,16px)] ") + " items-center justify-center overflow-hidden rounded-full bg-black shadow-float ring-2 ring-white/15 transition-transform hover:scale-105 " +
             // Beside the frame on its right; over it when the frame fills the window.
             (full ? "right-[max(2.5rem,20px)]" : "left-[calc(83%+max(1.25rem,10px))] max-md:left-auto max-md:right-3")
           }
@@ -802,9 +804,10 @@ function Field({ label, value, set, onRemove }: { label: string; value: string; 
     </label>
   );
 }
-function DetailFields({ content, set, room, savedOnly }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean; savedOnly?: boolean }) {
+function DetailFields({ content, set, room, savedOnly, startShut }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean; savedOnly?: boolean; startShut?: boolean }) {
   const [naming, setNaming] = useState<string | null>(null);
-  const [shut, setShut] = useState(false);
+  // Full view starts with the details folded away, so the CV has the room (owner, 11 Dec 2026).
+  const [shut, setShut] = useState(!!startShut);
   const extra = content.extra ?? [];
   const add = () => {
     const name = naming?.trim();
@@ -816,8 +819,11 @@ function DetailFields({ content, set, room, savedOnly }: { content: BoxContent; 
     <div className={"shrink-0 bg-surface px-[max(1.5rem,12px)] pt-[max(0.9rem,8px)] " + (room ? "pb-[max(5.5rem,64px)]" : "pb-[max(1.1rem,10px)]")}>
       <div className="flex items-center justify-between">
         <p className="text-small font-medium text-ink">{savedOnly ? "Candidate details" : "Green box details"}</p>
-        <button type="button" onClick={() => setShut((v) => !v)} aria-expanded={!shut} className="rounded-full bg-surface-2 px-3 py-1 text-caption font-medium text-ink-2 hover:bg-surface-3 hover:text-ink">
-          {shut ? "Show" : "Hide"}
+        <button type="button" onClick={() => setShut((v) => !v)} aria-expanded={!shut} title={shut ? "Show the details" : "Minimise the details"} className={"flex items-center gap-1.5 rounded-full px-3 py-1 text-caption font-medium " + (shut ? "bg-brand-soft text-brand hover:bg-brand hover:text-white" : "bg-surface-2 text-ink-2 hover:bg-surface-3 hover:text-ink")}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={"size-3.5 transition-transform " + (shut ? "" : "rotate-180")} aria-hidden="true">
+            <path d="M6 15l6-6 6 6" />
+          </svg>
+          {shut ? "Show" : "Minimise"}
         </button>
       </div>
       {!shut && (
