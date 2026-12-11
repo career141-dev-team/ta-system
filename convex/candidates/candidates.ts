@@ -469,6 +469,14 @@ export const updateCandidateFields = internalMutation({
      */
     fillBlanksOnly: v.optional(v.boolean()),
     /**
+     * The TA replaced this candidate's CV and the new file's details win (owner,
+     * 11 Dec 2026: a wrong or older CV is replaced to correct the record). The
+     * person is still not merged with anyone and their status stays; what the CV
+     * reads overwrites the details and work history. Salary and notice a TA typed
+     * after a call still stay (cvDetailsPatch).
+     */
+    replacedCv: v.optional(v.boolean()),
+    /**
      * The CV came back to us at shortlists@ (2 Oct): our own Prepared CV, with
      * the CAREER141 box on it. When it is someone we already hold, it writes
      * nothing — not their details, not their CV file (a second box would be
@@ -478,7 +486,7 @@ export const updateCandidateFields = internalMutation({
     shortlistCopy: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const { candidateId, rawText, rawTextKey, jobHistory, embedding, hasEmbedding, fillBlanksOnly: keepDetails, shortlistCopy, ...candidateArgs } = args;
+    const { candidateId, rawText, rawTextKey, jobHistory, embedding, hasEmbedding, fillBlanksOnly: keepDetails, replacedCv, shortlistCopy, ...candidateArgs } = args;
 
     let pastJobTitles: string[] | undefined = undefined;
     if (jobHistory && jobHistory.length > 0) {
@@ -500,7 +508,7 @@ export const updateCandidateFields = internalMutation({
     // it to someone else by phone or email would delete this one as a ghost.
     // Nor is anyone already on an opening a ghost: merging deletes the record
     // being updated, and theirs has applications (1 Oct).
-    const isGhost = !keepDetails && !(await ctx.db
+    const isGhost = !keepDetails && !replacedCv && !(await ctx.db
       .query("applications")
       .withIndex("by_candidateId", (q: any) => q.eq("candidateId", candidateId))
       .first());
@@ -583,7 +591,7 @@ export const updateCandidateFields = internalMutation({
       // An old-library CV does not even bring its file: the held one stays.
       delete definedPatches.status;
       definedPatches = fillBlanksOnly(held, definedPatches, historyCv ? [] : CV_FILE_KEYS);
-    }
+    } else if (replacedCv) delete definedPatches.status;
     // Salary and notice of an old-library CV are older than what is held: left out.
     const details = historyCv ? { patch: {}, held: held?.cvDetailsRead } : cvDetailsPatch(held, cvRead, held?.cvDetailsRead);
     Object.assign(definedPatches, details.patch);

@@ -30,8 +30,8 @@ ok("interview and closing name the candidate and carry the phone's body", () => 
   assert.equal(readBody({ do: "interview", openingId: "o" }).ok, false);
 });
 ok("every form button runs the old action; interview and closing the shared writers", () => {
-  for (const name of ["toggleAddOn", "toggleBackup", "addCandidateToJob", "addToOpening", "approveJd", "reextractJobDetails", "addManyToOpening"]) assert.ok(route.includes(name), name);
-  assert.equal(Object.keys(FORM_ACTIONS).length, 7);
+  for (const name of ["toggleAddOn", "toggleBackup", "addCandidateToJob", "addToOpening", "approveJd", "reextractJobDetails", "addManyToOpening", "placeUnmatched"]) assert.ok(route.includes(name), name);
+  assert.equal(Object.keys(FORM_ACTIONS).length, 8);
   assert.ok(route.includes("writeCandidateInterview(") && route.includes("writeCandidateClosing("));
   assert.ok(route.includes("candidateInterviewBody") && route.includes("candidateClosingBody"));
 });

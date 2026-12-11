@@ -139,6 +139,23 @@ export function norm(s: string): string {
 
 const tokens = (s: string) => norm(s).split(" ").filter(Boolean);
 
+/** Short forms written in subjects and advert titles, read as the full word. */
+const SHORT: Record<string, string> = {
+  mgr: "manager", mngr: "manager", exec: "executive", execs: "executive", sr: "senior", snr: "senior",
+  jr: "junior", jnr: "junior", asst: "assistant", dept: "department", engr: "engineer",
+};
+
+/**
+ * A title's words with short forms spelled out, sorted: the same job written
+ * another way ("Manager - Finance", "Finance Mgr" for "Finance Manager").
+ * Nothing added and nothing missing, so "General Sales Manager" is still not
+ * "Sales Manager" (11 Dec 2026, owner: LinkedIn applicants missed when the
+ * subject's words came in another order).
+ */
+export function sameWordsKey(s: string): string {
+  return tokens(s).filter((t) => t !== "&").map((t) => SHORT[t] ?? t).sort().join(" ");
+}
+
 /** Words that make a title a different job when they follow it ("Sales Manager Assistant"). */
 const CHANGES_ROLE_AFTER = new Set(["assistant", "trainee", "intern", "internship", "apprentice", "support", "coordinator"]);
 
@@ -206,6 +223,14 @@ export function scorePost<P extends RoutablePost>(post: P, cands: string[], whol
     for (const k of post.aliasKeywords ?? []) {
       const kn = norm(k);
       if (kn && (cn === kn || ` ${cn} `.includes(` ${kn} `))) take(70, "keyword", k);
+    }
+
+    // The same words in another order, or with a short form ("Mgr"): the same
+    // title. Only whole titles of two words or more, never one word of one.
+    const ck = sameWordsKey(c);
+    if (postTokens.length >= 2 && ck) {
+      if (ck === sameWordsKey(post.title)) take(85, "exact", post.title);
+      for (const old of post.previousTitles ?? []) if (tokens(old).length >= 2 && ck === sameWordsKey(old)) take(85, "exact", old);
     }
 
     const ct = new Set(tokens(c));

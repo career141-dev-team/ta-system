@@ -72,3 +72,16 @@ assert.equal(edited.company, undefined);
 assert.equal(edited.notice, undefined);
 assert.deepEqual(edited.notes, ["one", "two", "three"]);
 console.log("notes ok");
+
+// QA 11 Dec 2026: one note, not all; delete the box.
+{
+  const b3 = runAgent("add the green box, note: alpha\nbeta\ngamma", null, start, cv).box!;
+  assert.deepEqual(runAgent("remove the last note", b3, start, cv).box!.content.notes, ["alpha", "beta"]);
+  assert.deepEqual(runAgent("remove note 1", b3, start, cv).box!.content.notes, ["beta", "gamma"]);
+  assert.deepEqual(runAgent("delete the second note", b3, start, cv).box!.content.notes, ["alpha", "gamma"]);
+  assert.deepEqual(runAgent("remove the note beta", b3, start, cv).box!.content.notes, ["alpha", "gamma"]);
+  assert.deepEqual(runAgent("remove all notes", b3, start, cv).box!.content.notes, []);
+  assert.equal(runAgent("delete the box", b3, start, cv).box, null);
+  assert.equal(runAgent("delete it", b3, start, cv).box, null);
+  console.log("remove ok");
+}

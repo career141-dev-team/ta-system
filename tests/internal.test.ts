@@ -113,6 +113,7 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/posts:moveToOpening",
   "ui/posts:list",
   "ui/posts:testSubject",
+  "ui/posts:unmatched",
   "ui/day:today",
   // AURA on Today (19 Nov, E5 group 1): the desk it reads and the one AI ask.
   "ui/desk:desk",

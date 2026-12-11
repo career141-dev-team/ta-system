@@ -132,6 +132,12 @@ eq("All posts: postId optional, post-less new CVs kept", /postId: v\.optional/.t
 eq("All posts: a TA sees the old scope (own, own posts, others' shortlisted)", /isDeskWideUser/.test(pool) && /shortlistedAt/.test(pool), true);
 const subj = read("convex/ui/posts.ts").split("export const testSubject")[1] ?? "";
 eq("subject test: livePosts + routeShared", /livePosts/.test(subj) && /routeShared/.test(subj), true);
+// LinkedIn missed applicants (11 Dec 2026): the unmatched list reads the shared rows, signed in,
+// for this opening; "all" only for desk-wide people; the place button runs the old placeUnmatched.
+const unm = read("convex/ui/posts.ts").split("export const unmatched")[1] ?? "";
+eq("unmatched: signed in, opening read, all only desk-wide", /uiUser/.test(unm) && /mayReadOpening/.test(unm) && /args\.all && deskWide/.test(unm), true);
+eq("unmatched: no-CV LinkedIn applicants are listed too", /mailIntakeMessages/.test(read("convex/ta/unmatched.ts")) && /noteUnrouted/.test(read("convex/communications/emailAgent.ts")), true);
+eq("place an unmatched applicant = the old placeUnmatched", /placeUnmatched,/.test(read("src/app/api/ui/candidate/route.ts")), true);
 eq("questions: only the opening's recruiters or a lead (opening.manage)", manage.includes('"opening.manage"'), true);
 eq("strategies: the old app's strategy.work rule", (manage.match(/"strategy\.work"/g) ?? []).length, 2);
 // QA 9 Dec (11 Dec 2026): a scoop is taken off with opening.act like the old Scoops tab, and a TA
