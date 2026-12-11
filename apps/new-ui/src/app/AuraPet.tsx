@@ -82,6 +82,12 @@ export default function AuraPet() {
   const [picking, setPicking] = useState(false);
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState<{ mood: PetMood; text: string; actions?: PetAction[] } | null>(null);
+  // The words show by themselves for a few seconds, then hide (owner 11 Dec 2026: "automatically
+  // hide... if not, it will be annoying"). A reminder stays behind the pet: pointing at the pet
+  // shows it again, pointing away hides it.
+  const [shown, setShown] = useState(false);
+  const [hover, setHover] = useState(false);
+  const away2 = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [live, setLive] = useState<{ right: number; bottom: number } | null>(null);
   const { pet, hidden, at, moveTo } = useMyPet();
   const alerts = useAlerts();
@@ -118,15 +124,19 @@ export default function AuraPet() {
       const { mood, text, actions } = (e as CustomEvent<{ mood: PetMood; text: string; actions?: PetAction[] }>).detail;
       setState(MOOD[mood].state);
       setSaid({ mood, text, actions });
+      setShown(true);
       // A plan reminder: a little shake to catch the eye (11 Dec 2026, owner), then still.
       if (mood === "remind" && body.current && motionOK())
         gsap.fromTo(body.current, { rotation: -7 }, { rotation: 7, duration: 0.07, repeat: 7, yoyo: true, ease: "sine.inOut", transformOrigin: "50% 90%", onComplete: () => void gsap.set(body.current, { rotation: 0 }) });
       clearTimeout(quiet.current);
-      // Words with buttons wait two minutes for the person; plain words go by themselves.
+      // Never longer than 15 s on screen. A reminder (or words with buttons) is kept to see
+      // again on hover; anything else is gone.
+      const keep = mood === "remind" || !!actions?.length;
       quiet.current = setTimeout(() => {
-        setSaid(null);
+        setShown(false);
+        if (!keep) setSaid(null);
         setState((s) => (s === "running" || s === "waiting" ? "idle" : s));
-      }, actions?.length ? 120_000 : MOOD[mood].ms);
+      }, keep ? Math.min(MOOD[mood].ms, 15_000) : MOOD[mood].ms);
     };
     const pick = () => setPicking(true);
     addEventListener("aura:pet", hear);
@@ -135,6 +145,7 @@ export default function AuraPet() {
       removeEventListener("aura:pet", hear);
       removeEventListener("aura:pet-picker", pick);
       clearTimeout(quiet.current);
+      clearTimeout(away2.current);
     };
   }, []);
 
@@ -200,29 +211,46 @@ export default function AuraPet() {
             Show my pet
           </button>
         ) : (
-          <div className="group relative flex flex-col items-center gap-1">
+          <div
+            className="group relative flex flex-col items-center gap-1"
+            // A short grace on leaving, so the pointer can cross the gap to the words' buttons.
+            onPointerEnter={() => {
+              clearTimeout(away2.current);
+              setHover(true);
+            }}
+            onPointerLeave={() => {
+              away2.current = setTimeout(() => setHover(false), 250);
+            }}
+          >
             {asking ? (
               <Ask onClose={() => setAsking(false)} />
             ) : (
-              said && (
+              said &&
+              (shown || hover) && (
                 <div
                   role="status"
                   className={
                     "absolute bottom-full right-0 isolate w-max text-caption leading-snug text-ink " +
                     (said.mood === "remind"
-                      ? "mb-[max(1.75rem,26px)] max-w-[max(16rem,220px)] rounded-xl bg-brand-soft px-4 py-2.5"
+                      ? "mb-[max(1.9rem,28px)] max-w-[max(17rem,236px)] px-[max(2.4rem,32px)] pb-[max(1.6rem,20px)] pt-[max(1.7rem,22px)]"
                       : "mb-2.5 max-w-[max(14rem,200px)] rounded-lg rounded-br-xs border border-border bg-surface px-3 py-2 shadow-float")
                   }
                 >
                   {said.mood === "remind" ? (
-                    // A thought cloud (11 Dec 2026, owner: "looks like a cloud"): two puffs trail down to the pet.
-                    // Same fill, no borders, so the bumps and the body read as one cloud.
+                    // A thought cloud (11 Dec 2026, owner: "not a box, a cloud"): one puffy outline drawn
+                    // behind the words, bumps all round, and two puffs trailing down to the pet.
                     <>
-                      <span aria-hidden="true" className="absolute -top-[max(0.75rem,9px)] left-[10%] -z-10 size-[max(1.75rem,24px)] rounded-full bg-brand-soft" />
-                      <span aria-hidden="true" className="absolute -top-[max(1.1rem,14px)] left-[36%] -z-10 size-[max(2.25rem,32px)] rounded-full bg-brand-soft" />
-                      <span aria-hidden="true" className="absolute -top-[max(0.6rem,8px)] left-[66%] -z-10 size-[max(1.5rem,22px)] rounded-full bg-brand-soft" />
-                      <span aria-hidden="true" className="absolute -bottom-[max(0.9rem,12px)] size-[max(0.9rem,12px)] rounded-full bg-brand-soft" style={{ right: W / 2 - 2 }} />
-                      <span aria-hidden="true" className="absolute -bottom-[max(1.6rem,22px)] size-[max(0.5rem,7px)] rounded-full bg-brand-soft" style={{ right: W / 2 - 7 }} />
+                      <svg aria-hidden="true" viewBox="0 0 200 100" preserveAspectRatio="none" className="absolute inset-0 -z-10 size-full overflow-visible">
+                        <path
+                          d="M40 86C14 88 2 66 18 52 4 36 22 14 44 23 54 2 92 0 106 19 122 2 158 6 162 29 188 26 200 52 184 66 196 86 170 98 150 88 134 100 104 100 94 89 78 100 52 100 40 86Z"
+                          fill="var(--color-brand-soft)"
+                          stroke="var(--color-border-strong)"
+                          strokeWidth="1"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      </svg>
+                      <span aria-hidden="true" className="absolute -bottom-[max(0.7rem,10px)] size-[max(0.9rem,12px)] rounded-full border border-border-strong bg-brand-soft" style={{ right: W / 2 - 2 }} />
+                      <span aria-hidden="true" className="absolute -bottom-[max(1.5rem,21px)] size-[max(0.5rem,7px)] rounded-full border border-border-strong bg-brand-soft" style={{ right: W / 2 - 7 }} />
                     </>
                   ) : (
                     // A speech bubble (owner 9 Dec 2026): the tail points down at the pet.
@@ -240,6 +268,7 @@ export default function AuraPet() {
                           type="button"
                           onClick={() => {
                             setSaid(null);
+                            setShown(false);
                             setState("idle");
                             a.run?.();
                           }}
