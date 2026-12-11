@@ -23,7 +23,7 @@ import { useWorkdayGate } from "@/lib/workday";
 import { useFilters } from "@/lib/filters";
 import { GENDERS, NOTICES, educationChoices, factsMatch, inBand, locationChoices } from "./filters";
 import { NoResults } from "@/app/FilterBits";
-import { LIVE, door, jobFromAddress, STAGE_KEYS, useDoorMutation, useDoorQuery, useLive, type DoorBoard, type DoorCard, type DoorDone, type DoorOpenings, cvUrl, candidateCall, candidateOffers } from "@/lib/backend";
+import { LIVE, door, jobFromAddress, STAGE_KEYS, useDoorMutation, useDoorQuery, useLive, type DoorBoard, type DoorCard, type DoorDone, type DoorOpenings, cvUrl, candidateCall, candidateOffers, OLD_SERVER, cvHeaders } from "@/lib/backend";
 import { uploadHeadhunted } from "./excelLive";
 import ConfidentialBadge from "./ConfidentialBadge";
 import { useLiftMenu } from "./liftMenu";
@@ -1278,6 +1278,61 @@ export function BackButton({ onClick, label }: { onClick?: () => void; label?: s
 
 // Drawn again only when its own candidate changes: the handlers are the board's
 // stable ones and take the card, so a search or a drop elsewhere skips it.
+/** A card with no CV (owner, 11 Dec 2026: added from a LinkedIn link, the CV came later):
+ *  an "Upload CV" pill, and a CV dropped on the card uploads with a small round progress.
+ *  Each card uploads on its own, so several cards can take their CVs at the same time. */
+function useCardCvUpload(p: Card) {
+  const live = useLive();
+  const [pct, setPct] = useState<number | null>(null);
+  const [note, setNote] = useState("");
+  const [done, setDone] = useState(false);
+  const upload = async (file: File) => {
+    const openingId = jobFromAddress();
+    if (pct !== null) return;
+    if (!/\.(pdf|docx?)$/i.test(file.name)) return setNote("PDF or Word only");
+    if (file.size > 10 * 1048576) return setNote("Over 10 MB");
+    if (!live || !openingId) return setNote("Sign in to upload");
+    const url = `${OLD_SERVER}/api/ui/cv-upload`;
+    const headers = (await cvHeaders(url)) as Record<string, string>;
+    const body = new FormData();
+    body.set("applicationId", p.id);
+    body.set("openingId", openingId);
+    body.set("file", file);
+    setNote("");
+    setPct(0);
+    // XMLHttpRequest, not fetch: only it reports how much of the file has gone.
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => e.lengthComputable && setPct(Math.min(95, Math.round((e.loaded / e.total) * 95)));
+    xhr.onload = () => {
+      let res: { ok?: boolean; message?: string } | null = null;
+      try {
+        res = JSON.parse(xhr.responseText);
+      } catch {}
+      setPct(null);
+      if (res?.ok) setDone(true);
+      else setNote(res?.message ?? "Could not upload. Try again.");
+    };
+    xhr.onerror = () => {
+      setPct(null);
+      setNote("Could not reach the server. Try again.");
+    };
+    xhr.send(body);
+  };
+  return { upload, pct, note, done, want: !!p.noCv && !done };
+}
+
+/** The small round progress ring (owner: "very small rounded progress, not long"). */
+function Ring({ pct }: { pct: number }) {
+  return (
+    <svg viewBox="0 0 20 20" className="size-[1.1em] -rotate-90" aria-label={`Uploading ${pct}%`}>
+      <circle cx="10" cy="10" r="8" fill="none" stroke="var(--color-surface-3)" strokeWidth="3" />
+      <circle cx="10" cy="10" r="8" fill="none" stroke="var(--color-brand)" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${(pct / 100) * 50.3} 50.3`} />
+    </svg>
+  );
+}
+
 const CandidateCard = memo(function CandidateCard({
   p,
   stage,
@@ -1301,9 +1356,28 @@ const CandidateCard = memo(function CandidateCard({
     ) : (
       <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-ink">{label}</span>
     );
+  const up = useCardCvUpload(p);
+  const [over, setOver] = useState(false);
+  const pick = useRef<HTMLInputElement>(null);
+  const isFile = (e: React.DragEvent) => up.want && [...e.dataTransfer.types].includes("Files");
   return (
     <article
       data-card-id={p.id}
+      // A CV dropped on a card without one uploads to that candidate; the page's own
+      // drop handlers (Tell us) see it as already taken.
+      onDragOver={(e) => {
+        if (!isFile(e)) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        if (!isFile(e)) return;
+        e.preventDefault();
+        const f = e.dataTransfer.files[0];
+        if (f) void up.upload(f);
+      }}
       onPointerDown={(e) => onPickUp(e, p, stage)}
       // A click opens the CV: on the way in, read this candidate's CV and draw its first
       // page ahead, so the opening motion never waits on it (owner, 17 Nov 2026).
@@ -1318,7 +1392,7 @@ const CandidateCard = memo(function CandidateCard({
         if (!p.noCv) warmCv(cvFileOf(p)).catch(() => {});
         onOpenCv(p);
       }}
-      className="cursor-grab select-none rounded-md border border-border bg-white p-[max(1rem,12px)]"
+      className={"cursor-grab select-none rounded-md border bg-white p-[max(1rem,12px)] " + (over ? "border-brand ring-2 ring-brand/30" : "border-border")}
     >
       <div className="flex items-start gap-[max(0.6rem,7px)]">
         <span className="flex size-[max(2.4rem,32px)] shrink-0 items-center justify-center rounded-full bg-info-soft text-chip font-semibold text-info">
@@ -1360,6 +1434,33 @@ const CandidateCard = memo(function CandidateCard({
         >
           CV
         </button>
+        {up.want && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              pick.current?.click();
+            }}
+            title={up.note || "Upload a CV, or drop one on this card"}
+            className={"flex items-center gap-1 rounded-full px-1.5 py-0.5 " + (up.note ? "bg-danger-soft text-danger" : "bg-brand-soft text-brand hover:bg-brand hover:text-white")}
+          >
+            {up.pct !== null ? <Ring pct={up.pct} /> : "Upload CV"}
+            <input
+              ref={pick}
+              type="file"
+              accept=".pdf,.doc,.docx"
+              hidden
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void up.upload(f);
+              }}
+            />
+          </button>
+        )}
+        {up.done && <span className="rounded-md bg-success-soft px-1.5 py-0.5 text-success">CV added</span>}
         {chip("Salary")}
         {chip("Notice Period")}
         {p.stopped && <span title="Nothing is sent to them until follow-up is resumed (card menu)" className="rounded-md bg-warn-soft px-1.5 py-0.5 text-warn">Follow-up stopped</span>}
