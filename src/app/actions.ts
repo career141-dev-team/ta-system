@@ -1624,7 +1624,7 @@ async function pipelineFromLink(
       return {
         tone: "error",
         message: `${found} They have not been moved to ${to}.`,
-        confirm: { question: `${found}\n\nMove them to ${to}?`, move: from || "none" },
+        confirm: { question: `${found}\n\nMove them to ${to}?`, move: from || "none", to },
       };
     }
     try {
