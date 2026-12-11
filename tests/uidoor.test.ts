@@ -121,8 +121,27 @@ eq("scoop: docx fine", scoopFileRefusal("a.docx", 100, ""), null);
 
 // ── PR 1b: rules moved out of the old app ──────────────────────────────────
 const manage = read("convex/ui/manage.ts");
+// Today's numbers (11 Dec 2026, QA 9 Dec): new CVs = post applicants without scoops, "yesterday" = last worked day.
+const myDay = read("convex/ui/myDay.ts");
+eq("myDay: new CVs only post applicants, no scoops", /cvsToday: cvs\.filter\(\(a\) => a\.jobPostId && !a\.scoopReceivedAt/.test(myDay), true);
+eq("myDay: yesterday is the last worked day", /lt\("date", date\)/.test(myDay), true);
+// LinkedIn Job (11 Dec 2026, QA 9 Dec): All posts reads the whole pool, new CVs with no post too,
+// under the old TA scope; the subject test uses the mail reader's own rule and posts.
+const pool = read("convex/ui/opening.ts").split("export const postApplicants")[1].split("export const")[0];
+eq("All posts: postId optional, post-less new CVs kept", /postId: v\.optional/.test(pool) && /currentStage === "new_cvs"/.test(pool), true);
+eq("All posts: a TA sees the old scope (own, own posts, others' shortlisted)", /isDeskWideUser/.test(pool) && /shortlistedAt/.test(pool), true);
+const subj = read("convex/ui/posts.ts").split("export const testSubject")[1] ?? "";
+eq("subject test: livePosts + routeShared", /livePosts/.test(subj) && /routeShared/.test(subj), true);
 eq("questions: only the opening's recruiters or a lead (opening.manage)", manage.includes('"opening.manage"'), true);
 eq("strategies: the old app's strategy.work rule", (manage.match(/"strategy\.work"/g) ?? []).length, 2);
+// QA 9 Dec (11 Dec 2026): a scoop is taken off with opening.act like the old Scoops tab, and a TA
+// listed on the opening with no jobAssignments row is on it (assertJobAccess reads it so too).
+const removeBody = manage.split("export const removeFromOpening")[1].split("export const addLinkedin")[0];
+eq("scoop delete: opening.act with the collision lock", /scoop[\s\S]*"opening\.act"[\s\S]*ownerTaId/.test(removeBody), true);
+eq("forOpening: assignedTaIds counts as a seat", /assignedTaIds/.test(manage.split("async function forOpening")[1].split("export const")[0]), true);
+eq("scoops answer real senders (isScoopSender)", /senders[\s\S]*isScoopSender/.test(read("convex/ui/opening.ts").split("export const scoops")[1].split("export const postApplicants")[0]), true);
+const cvUp = read("src/app/api/ui/cv-upload/route.ts");
+eq("CV upload for the new UI runs the old route with CORS", cvUp.includes('from "@/app/api/cv/upload/route"') && cvUp.includes("uiCors"), true);
 let n = 0;
 const nid = () => `q${++n}`;
 eq("questions: wording kept keeps the id, blanks dropped",

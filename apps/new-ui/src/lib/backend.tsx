@@ -293,6 +293,7 @@ export const door = {
   moveToOpening: makeFunctionReference<"mutation">("ui/posts:moveToOpening"),
   addLinkedin: makeFunctionReference<"mutation">("ui/manage:addLinkedin"),
   postsList: makeFunctionReference<"query">("ui/posts:list"),
+  postSubject: makeFunctionReference<"query">("ui/posts:testSubject"),
   today: makeFunctionReference<"query">("ui/day:today"),
   compose: makeFunctionReference<"query">("ui/email:compose"),
   settle: makeFunctionReference<"mutation">("ui/email:settle"),

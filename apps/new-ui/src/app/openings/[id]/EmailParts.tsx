@@ -134,7 +134,11 @@ export function CandidateTable({
   onDropRow,
   onMakeCv,
   onRefused,
+  fixed,
 }: {
+  /** Signed in: the email is built from the records, so no typed-in rows or added columns
+   *  are offered - they could not be sent (11 Dec 2026). */
+  fixed?: boolean;
   rows: Cand[];
   cols: ExtraCol[];
   readOnly: boolean;
@@ -167,7 +171,7 @@ export function CandidateTable({
   };
   // The "+" on a column's right edge: a new column straight after it.
   const insert = (key: string, label: string) =>
-    !readOnly && (
+    !readOnly && !fixed && (
       <button
         type="button"
         onClick={() => setAddingAfter(key)}
@@ -233,7 +237,7 @@ export function CandidateTable({
               })}
               {!readOnly && (
                 <th className="w-[max(2.5rem,32px)]">
-                  {addingAfter === last ? (
+                  {fixed ? null : addingAfter === last ? (
                     <NewColumn onDone={(name) => finish(name, last)} />
                   ) : (
                     <button
@@ -358,7 +362,7 @@ export function CandidateTable({
           </tbody>
         </table>
       </div>
-      {!readOnly && (
+      {!readOnly && !fixed && (
         <button
           type="button"
           onClick={onAddRow}

@@ -93,6 +93,8 @@ type Post = {
   city: string;
   country: string;
   owner: string;
+  /** Signed in: the owner's user id (null = nobody), which decides who sees the post. */
+  ownerId?: string | null;
   channel: Channel;
   code?: string;
   recruiterLink: string;
@@ -200,13 +202,14 @@ const count = (p: Post & { waiting?: number }, t: Tab) => (t === "new" && p.wait
  *  posts') applicants on the right, each to be shortlisted or marked not a fit. */
 type DoorPosts = Answer<{
   me: string;
-  posts: { id: string; title: string; status: Status; channel: string; aliases: string[]; city: string; country: string; code: string | null; link: string; publicLink: string; referee?: boolean; owner: string; today: number; waiting?: number }[];
+  posts: { id: string; title: string; status: Status; channel: string; aliases: string[]; city: string; country: string; code: string | null; link: string; publicLink: string; referee?: boolean; owner: string; ownerId?: string | null; today: number; waiting?: number }[];
 }>;
 type DoorApps = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; postId?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
+type DoorPerson = Extract<DoorApps, { ok: true }>["people"][number];
 // A post's applicant by its stage: still to look at, shortlisted (any stage after), or turned down.
 const tabOf = (stage: string): Tab => (stage === "new_cvs" || stage === "matched_candidates" ? "new" : stage === "rejected" ? "notfit" : "shortlisted");
 const firstName = (n?: string) => n?.split(" ")[0];
@@ -240,7 +243,7 @@ export default function LinkedInJobView() {
     if (realPosts?.ok)
       setPosts((old) =>
         realPosts.posts.map((p) => ({
-          id: p.id, title: p.title, aliases: p.aliases, city: p.city, country: p.country, owner: p.owner,
+          id: p.id, title: p.title, aliases: p.aliases, city: p.city, country: p.country, owner: p.owner, ownerId: p.ownerId ?? null,
           channel: (["linkedin", "facebook", "email_campaign"].includes(p.channel) ? p.channel : "linkedin") as Channel,
           code: p.code ?? undefined, recruiterLink: p.link, publicLink: p.publicLink, referee: p.referee, status: p.status, today: p.today, waiting: p.waiting,
           more: ZERO(), applicants: old.find((o) => o.id === p.id)?.applicants ?? NONE(),
@@ -249,8 +252,12 @@ export default function LinkedInJobView() {
   }
   // The TA System's visibility: a lead sees every post, a TA only the posts they own
   // (plus the All posts pool of those). Other TAs' claimed people still show, locked.
-  const posts = allPosts.filter((p) => me.lead || p.owner === me.first);
-  const canEdit = (p: Post) => me.lead || p.owner === me.first;
+  // Signed in it is by the owner's id, not the first name (two people can share one), and a
+  // post nobody owns shows to the team (QA 9 Dec: TAs could not find their Recruiter applicants).
+  const meId = realPosts?.ok ? realPosts.me : null;
+  const ownsPost = (p: Post) => (meId ? !p.ownerId || p.ownerId === meId : p.owner === me.first);
+  const posts = allPosts.filter((p) => me.lead || ownsPost(p));
+  const canEdit = (p: Post) => me.lead || ownsPost(p);
   const [chosen, setChosen] = useState<string>(POSTS[0].id);
   // Eight rows a tab; "Show N more" opens the rest, until the post or tab changes.
   const [fullKey, setFullKey] = useState("");
@@ -318,13 +325,34 @@ export default function LinkedInJobView() {
   const post = all ? undefined : (posts.find((p) => p.id === chosen) ?? posts[0]);
   const listKey = `${chosen}-${tab}`;
   const realApps = useDoorQuery(door.postApplicants, job && post ? { openingId: job, postId: post.id, limit: 200 } : "skip") as DoorApps | undefined;
+  // All posts, signed in: one read of the whole pool, new CVs with no post included (as old AURA).
+  const realPool = useDoorQuery(door.postApplicants, job && all ? { openingId: job, limit: 400 } : "skip") as DoorApps | undefined;
   const [seenApps, setSeenApps] = useState<DoorApps | undefined>(undefined);
+  const [pool, setPool] = useState<{ a: Applicant; postId: string; postTitle: string; tab: Tab }[]>([]);
+  const [seenPool, setSeenPool] = useState<DoorApps | undefined>(undefined);
+  if (realPool !== seenPool) {
+    setSeenPool(realPool);
+    if (realPool?.ok)
+      setPool(
+        realPool.people.map((x) => ({
+          a: toApplicant(x, realPool),
+          postId: x.postId ?? "",
+          postTitle: allPosts.find((p) => p.id === x.postId)?.title ?? "No post",
+          tab: tabOf(x.stage),
+        })),
+      );
+  }
   if (realApps !== seenApps) {
     setSeenApps(realApps);
     if (realApps?.ok && post) {
       const by = NONE();
-      for (const x of realApps.people)
-        by[tabOf(x.stage)].push({
+      for (const x of realApps.people) by[tabOf(x.stage)].push(toApplicant(x, realApps));
+      const pid = post.id;
+      setPosts((l) => l.map((p) => (p.id === pid ? { ...p, applicants: by } : p)));
+    }
+  }
+  function toApplicant(x: DoorPerson, d: { me: string; names: Record<string, string> }): Applicant {
+    return {
           id: x.id, candidateId: x.candidateId, cv: cvUrl({ app: x.id }), name: x.name, title: x.title ?? "", location: x.location ?? "", company: x.company ?? "", applied: ago(x.addedAt),
           // fit 0 = not scored yet; the row and filters treat it so.
           linkedin: x.linkedinUrl ?? undefined,
@@ -332,12 +360,9 @@ export default function LinkedInJobView() {
           age: x.age, gender: x.gender, qualification: x.qualification, education: x.education, certifications: x.certifications,
           industries: x.industries, school: x.school ?? undefined, nationality: x.nationality ?? undefined, country: x.country ?? undefined,
           career: x.jobs?.length ? x.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
-          lockedBy: x.ownerId && x.ownerId !== realApps.me ? firstName(realApps.names[x.ownerId]) ?? "another TA" : undefined,
+          lockedBy: x.ownerId && x.ownerId !== d.me ? firstName(d.names[x.ownerId]) ?? "another TA" : undefined,
           movedFrom: x.movedFrom,
-        });
-      const pid = post.id;
-      setPosts((l) => l.map((p) => (p.id === pid ? { ...p, applicants: by } : p)));
-    }
+    };
   }
   // One backend answer: a refusal in words, or nothing (the lists re-read themselves).
   const saved = async (call: Promise<unknown>, bold: string, rest: string) => {
@@ -363,9 +388,10 @@ export default function LinkedInJobView() {
   };
   const live = posts.filter((p) => p.status === "live");
   // The applicants on show: one post's, or every post's together (one pool).
-  const rows: { a: Applicant; postId: string; postTitle: string }[] = (all ? posts : post ? [post] : []).flatMap((p) =>
-    p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })),
-  );
+  const rows: { a: Applicant; postId: string; postTitle: string }[] =
+    all && job
+      ? pool.filter((r) => r.tab === tab)
+      : (all ? posts : post ? [post] : []).flatMap((p) => p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })));
   const people = rows.map(({ a }) => toPerson(a));
   const facts = useChipFacts(job, people.map((p) => p.candidateId ?? p.id));
   // "Local" for this list means the post's country (Sri Lanka until the post says otherwise).
@@ -582,7 +608,8 @@ export default function LinkedInJobView() {
                 </button>
               </li>
             )}
-            {posts.length > 1 && (
+            {/* Signed in, All posts also holds new CVs with no post, so it is there with one post too. */}
+            {(posts.length > 1 || (!!job && posts.length > 0)) && (
               <li>
                 <PostCard on={all} onClick={() => choose(ALL)} dot="bg-ink" title="All posts" sub="Every applicant, one pool" chip={`${waiting} new applicants`} chipClass="bg-info-soft text-info" />
               </li>
@@ -608,6 +635,7 @@ export default function LinkedInJobView() {
               </li>
             ))}
           </ul>
+          {job && <SubjectTest openingId={job} />}
         </aside>
 
         {/* The chosen post (or all posts). Its left border is the design's divider. */}
@@ -1162,6 +1190,41 @@ function PostMenu({ post, reopenWhy, onEdit, onClose, onReopen, onDelete }: { po
         </div>
       )}
     </div>
+  );
+}
+
+/** "Test an application subject" (the old post manager's check, 11 Dec 2026): where an
+ *  application email with this subject would be filed - the mail reader's own rule. */
+function SubjectTest({ openingId }: { openingId: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [asked, setAsked] = useState("");
+  const got = useDoorQuery(door.postSubject, asked ? { openingId, subject: asked } : "skip") as Answer<{ message: string; here: boolean }> | undefined;
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-3 text-caption font-medium text-brand hover:underline">
+        Test an application subject
+      </button>
+    );
+  return (
+    <form
+      className="mt-3 flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setAsked(text.trim());
+      }}
+    >
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste an application email's subject" aria-label="Application email subject" className={FIELD} autoFocus />
+      <div className="flex gap-2">
+        <button type="submit" disabled={!text.trim()} className={BTN + " bg-ink text-white hover:bg-marker disabled:opacity-40"}>Test</button>
+        <button type="button" onClick={() => { setOpen(false); setAsked(""); setText(""); }} className={GHOST}>Close</button>
+      </div>
+      {asked && (
+        <p role="status" className={"text-caption " + (!got ? "text-ink-3" : got.ok ? (got.here ? "text-success" : "text-ink-2") : "text-danger")}>
+          {!got ? "Checking…" : got.message}
+        </p>
+      )}
+    </form>
   );
 }
 

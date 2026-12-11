@@ -37,9 +37,12 @@ export const today = query({
     const me = user._id;
     const now = Date.now();
     const date = workdayDate(now);
-    const yesterday = workdayDate(now - DAY);
     const dayStart = colomboDayStart(now);
 
+    // "Yesterday" = this person's last worked day before today, not the calendar day: on a
+    // Monday or after leave the calendar day read 0 (QA 9 Dec, 11 Dec 2026).
+    const lastDay = await ctx.db.query("taWorkdays").withIndex("by_user_date", (q) => q.eq("userId", me).lt("date", date)).order("desc").first();
+    const yesterday = lastDay?.date ?? workdayDate(now - DAY);
     const [workday, plan, assigned, searches] = await Promise.all([
       ctx.db.query("taWorkdays").withIndex("by_user_date", (q) => q.eq("userId", me).eq("date", date)).first(),
       ctx.db.query("auraDayPlans").withIndex("by_user_date", (q) => q.eq("userId", me).eq("date", date)).first(),
@@ -48,9 +51,12 @@ export const today = query({
       ctx.db.query("searchHistory").withIndex("by_user", (q) => q.eq("userId", me).gte("_creationTime", dayStart)).take(CAP),
     ]);
 
-    const ids = [...new Set(assigned.map((a) => a.jobId))];
-    const jobs = (await Promise.all(ids.map((id) => ctx.db.get(id)))).filter((j): j is Doc<"jobs"> => !!j && j.status === "active" && !isGone(j)).slice(0, MAX_POSITIONS);
     const onDay = new Map((workday?.jobs ?? []).map((j) => [j.jobId as string, j.workType as WorkType]));
+    // Positions on today's workday count even when held or carried, not only active ones.
+    const ids = [...new Set([...assigned.map((a) => a.jobId), ...(workday?.jobs ?? []).map((j) => j.jobId)])];
+    const jobs = (await Promise.all(ids.map((id) => ctx.db.get(id))))
+      .filter((j): j is Doc<"jobs"> => !!j && !isGone(j) && (j.status === "active" || onDay.has(j._id as string)))
+      .slice(0, MAX_POSITIONS);
 
     const positions = await Promise.all(
       jobs.map(async (j) => {
@@ -72,7 +78,9 @@ export const today = query({
           title: j.title,
           client: j.clientName,
           workType,
-          cvsToday: cvs.length,
+          // New CVs = applicants on the posts since midnight, scoops left out (the lead desk's rule);
+          // it counted every row added today, database adds and other TAs' scoops too.
+          cvsToday: cvs.filter((a) => a.jobPostId && !a.scoopReceivedAt && !a.scoopFromUserId && !a.scoopByUserId).length,
           shortlistedToday: shortlisted.length,
           directorToday: director.filter((a) => a.ownerTaId === me && (a.lastStageChangedAt ?? 0) >= dayStart).length,
           sentToday: sentOn(sentToday),

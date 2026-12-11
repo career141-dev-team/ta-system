@@ -92,6 +92,31 @@ export default function CvPreview({
   // or the TA changes in it is saved back there (/api/ui/cv-box, the old save).
   const [held, setHeld] = useState<BoxContent | null>(null);
   const [saveNote, setSaveNote] = useState("");
+  // Add or replace this candidate's CV from here (11 Dec 2026, QA 9 Dec: there was no way
+  // to put a CV on a candidate in the new UI). The old route's rules decide; a PDF shows at once.
+  const [localSrc, setLocalSrc] = useState<string | undefined>(undefined);
+  const [cvUp, setCvUp] = useState<"" | "sending">("");
+  const cvPick = useRef<HTMLInputElement>(null);
+  const uploadCv = async (file: File) => {
+    if (!appId || !openingId || cvUp) return;
+    if (!/\.(pdf|docx?)$/i.test(file.name)) return setSaveNote("A CV has to be a PDF or a Word document.");
+    if (file.size > 10 * 1048576) return setSaveNote("That file is over 10 MB. Save a smaller PDF and try again.");
+    setCvUp("sending");
+    setSaveNote(`Uploading ${file.name}...`);
+    const url = `${OLD_SERVER}/api/ui/cv-upload`;
+    const body = new FormData();
+    body.set("applicationId", appId);
+    body.set("openingId", openingId);
+    body.set("file", file);
+    const res = (await fetch(url, { method: "POST", headers: await cvHeaders(url), body })
+      .then((r) => r.json())
+      .catch(() => null)) as { ok?: boolean; message?: string } | null;
+    setCvUp("");
+    if (!res?.ok) return setSaveNote(res?.message ?? "The CV could not reach the server. Check your connection and try again.");
+    if (/\.pdf$/i.test(file.name)) setLocalSrc(URL.createObjectURL(file));
+    setSaveNote((res.message ?? "CV saved.") + (/\.pdf$/i.test(file.name) ? "" : " Close and open the CV again to see it."));
+  };
+  const shownSrc = localSrc ?? src;
   const savedText = useRef("");
   // The position last saved, as sent ("" = no box on the CV).
   const savedAt = useRef("");
@@ -465,7 +490,7 @@ export default function CvPreview({
         {/* The CV scrolls inside the dark frame; the scrollbar sits in the frame's right gutter.
             AURA shares the CV's box, so its chat opens exactly as wide as the CV. */}
         <div className="relative flex min-h-0 flex-1 flex-col">
-        {noCv ? (
+        {noCv && !localSrc ? (
           <div className="min-h-0 flex-1 overflow-y-auto rounded-t-[2.6rem] bg-ink max-md:rounded-t-md">
             {/* The same page shape as a CV, with nothing on it yet but the green box. */}
             <div className="relative mx-auto aspect-[595/842] w-full bg-paper">
@@ -477,11 +502,11 @@ export default function CvPreview({
               {box && <GreenBox box={box} setBox={setBox} />}
             </div>
           </div>
-        ) : src ? (
+        ) : shownSrc ? (
           <div className="min-h-0 flex-1 overflow-hidden rounded-t-[2.6rem] bg-ink max-md:rounded-t-md">
             {/* Drawn from the click (owner, 17 Nov 2026: no empty dark box first), so it
                 is ready as the frame lands. */}
-            <CvPages key={src} src={src} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
+            <CvPages key={shownSrc} src={shownSrc} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
           </div>
         ) : (
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:#fff_transparent]">
@@ -555,9 +580,35 @@ export default function CvPreview({
           set={(content) => setBox(box ? { ...box, content } : runAgent("add the green box", null, content, "").box)}
           room={auraOpen}
         />
-        <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={src} start={held ?? start} box={box} setBox={setBox} sampleText={noCv ? "" : sampleText(name, title)} ai={live && !!appId} note={saveNote} reading={live && !!appId && !held} />
+        <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={shownSrc} start={held ?? start} box={box} setBox={setBox} sampleText={noCv ? "" : sampleText(name, title)} ai={live && !!appId} note={saveNote} reading={live && !!appId && !held} />
         </div>
       </section>
+      {live && appId && openingId && !auraOpen && (
+        <>
+          <input ref={cvPick} type="file" accept=".pdf,.doc,.docx" className="hidden" onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void uploadCv(f);
+          }} />
+          <button
+            type="button"
+            onClick={() => cvPick.current?.click()}
+            disabled={!!cvUp}
+            className={
+              "absolute z-10 rounded-full bg-white px-[max(1rem,12px)] py-[max(0.6rem,7px)] text-small font-medium text-ink shadow-float hover:bg-surface-2 disabled:opacity-60 " +
+              (box ? "bottom-[max(11rem,120px)] " : "bottom-[max(7.5rem,82px)] ") +
+              (full ? "right-[max(2.5rem,20px)]" : "left-[calc(83%+max(1.25rem,10px))] max-md:left-auto max-md:right-3")
+            }
+          >
+            {cvUp ? "Uploading…" : noCv && !localSrc ? "Upload CV" : "Replace CV"}
+          </button>
+          {saveNote && (
+            <p role="status" className={"absolute z-10 " + (box ? "bottom-[max(14.5rem,160px)] " : "bottom-[max(11rem,120px)] ") + " max-w-[16rem] rounded-md bg-white px-3 py-2 text-caption text-ink shadow-float " + (full ? "right-[max(2.5rem,20px)]" : "left-[calc(83%+max(1.25rem,10px))] max-md:left-auto max-md:right-3")}>
+              {saveNote}
+            </p>
+          )}
+        </>
+      )}
       {live && appId && box && !auraOpen && (
         <button
           type="button"
