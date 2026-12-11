@@ -109,6 +109,7 @@ export default function CvPreview({
   // the same details the Prepared CV and the End of day email print - and what AURA
   // or the TA changes in it is saved back there (/api/ui/cv-box, the old save).
   const [held, setHeld] = useState<BoxContent | null>(null);
+  const [ageFixed, setAgeFixed] = useState(false);
   const [saveNote, setSaveNote] = useState("");
   // Add or replace this candidate's CV from here (11 Dec 2026, QA 9 Dec: there was no way
   // to put a CV on a candidate in the new UI). The old route's rules decide; a PDF shows at once.
@@ -162,7 +163,7 @@ export default function CvPreview({
     let off = false;
     const url = `${OLD_SERVER}/api/ui/cv-box?app=${encodeURIComponent(appId)}`;
     void (async () => {
-      type Got = { ok?: boolean; content?: RecordBox; at?: Saved | null } | null;
+      type Got = { ok?: boolean; content?: RecordBox; at?: Saved | null; ageFromBirth?: boolean } | null;
       let got = null as Got;
       for (const wait of [0, 1500, 4000]) {
         if (wait) await new Promise((r) => setTimeout(r, wait));
@@ -182,6 +183,7 @@ export default function CvPreview({
         savedAt.current = JSON.stringify(toSaved(kept, pg));
         setBox(kept);
       }
+      setAgeFixed(!!got.ageFromBirth);
       setHeld(c);
     })();
     return () => {
@@ -196,19 +198,11 @@ export default function CvPreview({
     const save = async () => {
       waitingText.current = null;
       setSaving("saving");
-      const c = box.content;
-      const notesChanged = JSON.stringify(c.notes) !== JSON.stringify(JSON.parse(savedText.current).notes ?? []);
       const url = `${OLD_SERVER}/api/ui/cv-box`;
       const res = (await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await cvHeaders(url)) },
-        body: JSON.stringify({
-          appId, openingId,
-          designation: c.designation ?? "", company: c.company ?? "", currentSalary: c.currentSalary ?? "",
-          expectedSalary: c.expectedSalary ?? "", notice: c.notice ?? "",
-          // Notes only when they changed, so the record's own marks are kept.
-          ...(notesChanged ? { notes: c.notes } : {}),
-        }),
+        body: JSON.stringify(boxBody(appId, openingId, box.content, JSON.parse(savedText.current) as BoxContent)),
       }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; message?: string } | null;
       if (res?.ok) savedText.current = now;
       setSaving(res?.ok ? "saved" : "failed");
@@ -256,6 +250,7 @@ export default function CvPreview({
     if (c.currentSalary) details.current = c.currentSalary;
     if (c.expectedSalary) details.expected = c.expectedSalary;
     if (c.notice) details.notice = c.notice;
+    if (c.age) details.age = c.age;
     details.notes = c.notes.join("\n");
     void saveLiveFile(preparedCvUrl(appId, details), `${name} - Prepared CV.pdf`);
   };
@@ -636,6 +631,7 @@ export default function CvPreview({
           content={box?.content ?? held ?? start}
           set={(content) => put(box ? { ...box, content } : runAgent("add the green box", null, content, "").box)}
           room={auraOpen}
+          ageFixed={ageFixed}
           status={
             !live || !appId ? null : loadFailed ? (
               <SaveLine tone="bad" text="Could not load the saved details, so nothing saves yet." act="Try again" onAct={() => (setLoadFailed(false), setLoadTry((n) => n + 1))} />
@@ -809,10 +805,9 @@ const sampleText = (name: string, title: string) =>
 
 /** The CAREER141 box on page 1, sized with the page (its type is in % of the page
  *  width, as the TA System lays it out in points on a 595-point page). Drag it. */
-// The green box's details as fields, the name on the field's outline. ponytail: age and
-// added fields show on the box only - the record save (/api/ui/cv-box) has no place for
-// them yet; add them there when the backend keeps them.
-const FIXED: [keyof Omit<BoxContent, "notes" | "extra">, string][] = [
+// The green box's details as fields, the name on the field's outline. ponytail: added
+// fields show on the box only - the record save (/api/ui/cv-box) has no place for them.
+const FIXED: [keyof Omit<BoxContent, "notes" | "extra" | "gender">, string][] = [
   ["designation", "Current designation"],
   ["company", "Current company"],
   ["currentSalary", "Current salary"],
@@ -832,6 +827,8 @@ function NotesField({ notes, set }: { notes: string[]; set: (n: string[]) => voi
   // What was typed stays as typed (blank lines while writing); a change from the chat or
   // the box shows here at once.
   const shown = JSON.stringify(parse(text)) === JSON.stringify(notes) ? text : notes.join("\n");
+  // The server keeps 20 notes of 300 characters (src/lib/uiCvBox.ts) and cuts the rest.
+  const over = notes.length > 20 || notes.some((n) => n.length > 300);
   return (
     <label className={FIELD_BOX + " col-span-full"}>
       <span className="text-caption text-ink-3">Notes · one per line</span>
@@ -843,8 +840,9 @@ function NotesField({ notes, set }: { notes: string[]; set: (n: string[]) => voi
           set(parse(e.target.value));
         }}
         placeholder="e.g. Available for interviews after 5pm"
-        className={FIELD_INPUT + " resize-none [field-sizing:content]"}
+        className={FIELD_INPUT + " max-h-[6lh] resize-none overflow-y-auto [field-sizing:content]"}
       />
+      {over && <span role="alert" className="text-caption text-danger">Only 20 lines of 300 characters are saved - shorten these.</span>}
     </label>
   );
 }
@@ -868,7 +866,7 @@ function SaveLine({ tone, text, act, onAct }: { tone: "ok" | "busy" | "bad"; tex
   );
 }
 
-function Field({ label, value, set, onRemove }: { label: string; value: string; set: (v: string) => void; onRemove?: () => void }) {
+function Field({ label, value, set, onRemove, readOnly, numeric }: { label: string; value: string; set: (v: string) => void; onRemove?: () => void; readOnly?: boolean; numeric?: boolean }) {
   return (
     <label className={FIELD_BOX}>
       <span className="flex items-center gap-1.5 text-caption text-ink-3">
@@ -887,11 +885,19 @@ function Field({ label, value, set, onRemove }: { label: string; value: string; 
           </button>
         )}
       </span>
-      <input value={value} onChange={(e) => set(e.target.value)} placeholder="Not given" className={FIELD_INPUT} />
+      <input
+        value={value}
+        readOnly={readOnly}
+        inputMode={numeric ? "numeric" : undefined}
+        maxLength={numeric ? 2 : undefined}
+        onChange={(e) => set(numeric ? e.target.value.replace(/\D/g, "") : e.target.value)}
+        placeholder="Not given"
+        className={FIELD_INPUT + (readOnly ? " cursor-default text-ink-2" : "")}
+      />
     </label>
   );
 }
-function DetailFields({ content, set, room, savedOnly, startShut, status }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean; savedOnly?: boolean; startShut?: boolean; status?: React.ReactNode }) {
+function DetailFields({ content, set, room, savedOnly, startShut, status, ageFixed }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean; savedOnly?: boolean; startShut?: boolean; status?: React.ReactNode; ageFixed?: boolean }) {
   const [naming, setNaming] = useState<string | null>(null);
   // Full view starts with the details folded away, so the CV has the room (owner, 11 Dec 2026).
   const [shut, setShut] = useState(!!startShut);
@@ -918,9 +924,21 @@ function DetailFields({ content, set, room, savedOnly, startShut, status }: { co
       </div>
       {!shut && (
         <div className="mt-2 grid max-h-[min(30vh,240px)] grid-cols-3 gap-2 overflow-y-auto max-md:grid-cols-2">
-          {FIXED.filter(([k]) => !savedOnly || k !== "age").map(([k, label]) => (
-            <Field key={k} label={label} value={content[k] ?? ""} set={(v) => set({ ...content, [k]: v || undefined })} />
-          ))}
+          {FIXED.map(([k, label]) =>
+            k === "age" ? (
+              <Field key={k} label={ageFixed ? "Age · from birth date" : content.age && (+content.age < 16 || +content.age > 75) ? "Age · 16 to 75 to save" : label} value={content.age ?? ""} set={(v) => set({ ...content, age: v || undefined })} readOnly={ageFixed} numeric />
+            ) : (
+              <Field key={k} label={label} value={content[k] ?? ""} set={(v) => set({ ...content, [k]: v || undefined })} />
+            ),
+          )}
+          <label className={FIELD_BOX}>
+            <span className="text-caption text-ink-3">Gender</span>
+            <select value={content.gender ?? ""} onChange={(e) => set({ ...content, gender: e.target.value || undefined })} className={FIELD_INPUT}>
+              <option value="">Not given</option>
+              <option>Male</option>
+              <option>Female</option>
+            </select>
+          </label>
           {extra.map((e, i) => (
             <Field
               key={e.name}
@@ -930,7 +948,7 @@ function DetailFields({ content, set, room, savedOnly, startShut, status }: { co
               onRemove={() => set({ ...content, extra: extra.filter((_, j) => j !== i) })}
             />
           ))}
-          {!savedOnly && <NotesField notes={content.notes} set={(notes) => set({ ...content, notes })} />}
+          <NotesField notes={content.notes} set={(notes) => set({ ...content, notes })} />
           {savedOnly ? null : naming === null ? (
             <button
               type="button"
@@ -970,16 +988,22 @@ function DetailFields({ content, set, room, savedOnly, startShut, status }: { co
 export function CandidateDetails({ appId, openingId }: { appId: string; openingId: string }) {
   const [content, setContent] = useState<BoxContent | null>(null);
   const [note, setNote] = useState("");
+  const [ageFixed, setAgeFixed] = useState(false);
+  // What the record holds, to send notes, gender and age only when they change.
+  const kept = useRef<BoxContent>({ notes: [] });
   const waiting = useRef<(() => void) | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     let off = false;
     const url = `${OLD_SERVER}/api/ui/cv-box?app=${encodeURIComponent(appId)}`;
     void (async () => {
-      const got = (await fetch(url, { headers: await cvHeaders(url) }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; content?: RecordBox; message?: string } | null;
+      const got = (await fetch(url, { headers: await cvHeaders(url) }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; content?: RecordBox; ageFromBirth?: boolean; message?: string } | null;
       if (off) return;
-      if (got?.ok && got.content) setContent(fromRecord(got.content));
-      else setNote(got?.message ?? "Could not load the details - check your connection.");
+      if (got?.ok && got.content) {
+        kept.current = fromRecord(got.content);
+        setAgeFixed(!!got.ageFromBirth);
+        setContent(kept.current);
+      } else setNote(got?.message ?? "Could not load the details - check your connection.");
     })();
     return () => {
       off = true;
@@ -996,12 +1020,9 @@ export function CandidateDetails({ appId, openingId }: { appId: string; openingI
       const res = (await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await cvHeaders(url)) },
-        body: JSON.stringify({
-          appId, openingId,
-          designation: c.designation ?? "", company: c.company ?? "", currentSalary: c.currentSalary ?? "",
-          expectedSalary: c.expectedSalary ?? "", notice: c.notice ?? "",
-        }),
+        body: JSON.stringify(boxBody(appId, openingId, c, kept.current)),
       }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; message?: string } | null;
+      if (res?.ok) kept.current = c;
       setNote(res?.message ?? "Could not save the details - check your connection.");
     };
     waiting.current = save;
@@ -1010,7 +1031,7 @@ export function CandidateDetails({ appId, openingId }: { appId: string; openingI
   };
   return (
     <div className="border-t border-border bg-surface">
-      {content && <DetailFields content={content} set={change} room={false} savedOnly />}
+      {content && <DetailFields content={content} set={change} room={false} savedOnly ageFixed={ageFixed} />}
       {note && <p role="status" className="px-[max(1.5rem,12px)] pb-2 text-caption text-ink-2">{note}</p>}
     </div>
   );
@@ -1196,7 +1217,9 @@ function CvAgent({
     if (!d.ok) return say(d.message);
     if (d.kind === "answer") return say(d.say);
     if (reading) return say("I could not read this candidate's record yet. Try again in a moment, or reopen the CV.");
-    const content = tidyNotes(fromRecord(d.content));
+    // AURA is never sent age, gender or added fields, so its answer must not drop them.
+    const { age, gender, extra } = box?.content ?? start;
+    const content = tidyNotes({ ...fromRecord(d.content), age, gender, extra });
     setBox(box ? { ...box, content } : runAgent("add the green box", null, content, "").box);
     say(d.reply);
   };
@@ -1338,7 +1361,7 @@ function ChatIcon({ d }: { d: string }) {
 }
 
 /** The box as /api/ui/cv-box and ui/cvAgent:ask send it: every field, empty = none. */
-type RecordBox = { designation: string; company: string; currentSalary: string; expectedSalary: string; notice: string; notes: string[] };
+type RecordBox = { designation: string; company: string; currentSalary: string; expectedSalary: string; notice: string; notes: string[]; gender?: string; age?: string };
 type CvReply = { ok: true; kind: "answer"; say: string } | { ok: true; kind: "box"; content: RecordBox; reply: string } | { ok: false; message: string };
 const fromRecord = (c: RecordBox): BoxContent => ({
   ...(c.designation ? { designation: c.designation } : {}),
@@ -1346,7 +1369,20 @@ const fromRecord = (c: RecordBox): BoxContent => ({
   ...(c.currentSalary ? { currentSalary: c.currentSalary } : {}),
   ...(c.expectedSalary ? { expectedSalary: c.expectedSalary } : {}),
   ...(c.notice ? { notice: c.notice } : {}),
+  ...(c.age ? { age: c.age } : {}),
+  ...(c.gender ? { gender: c.gender } : {}),
   notes: c.notes,
+});
+/** What /api/ui/cv-box is sent. Notes, gender and age only when they changed, so the
+ *  record's note marks are kept and nothing is cleared by a screen that never had it. */
+const boxBody = (appId: string, openingId: string, c: BoxContent, was: BoxContent) => ({
+  appId, openingId,
+  designation: c.designation ?? "", company: c.company ?? "", currentSalary: c.currentSalary ?? "",
+  expectedSalary: c.expectedSalary ?? "", notice: c.notice ?? "",
+  ...(JSON.stringify(c.notes) !== JSON.stringify(was.notes) ? { notes: c.notes } : {}),
+  ...(c.gender !== was.gender ? { gender: c.gender ?? "" } : {}),
+  // A half-typed age (one digit, or out of range) waits for the rest of it.
+  ...(c.age !== was.age && (!c.age || (+c.age >= 16 && +c.age <= 75)) ? { age: c.age ?? "" } : {}),
 });
 const toText = (c: BoxContent): RecordBox => ({
   designation: c.designation ?? "", company: c.company ?? "", currentSalary: c.currentSalary ?? "",

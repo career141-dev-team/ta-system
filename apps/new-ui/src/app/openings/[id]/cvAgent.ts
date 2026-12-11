@@ -16,6 +16,8 @@ export type BoxContent = {
   expectedSalary?: string;
   notice?: string;
   age?: string;
+  /** Kept with the details; never printed in the box (owner, 11 Dec 2026). */
+  gender?: string;
   /** Fields the TA adds by name on a card with no CV ("Visa status"...). */
   extra?: { name: string; value: string }[];
   notes: string[];
@@ -77,7 +79,7 @@ const LINE_KEYS: [string, keyof Omit<BoxContent, "notes" | "extra">][] = [
 /** The box as the TA typed it in place, read back into its details: "LABEL - value"
  *  lines, and everything under "NOTE:-" a note each. A line taken out empties its detail. */
 export function fromLines(text: string, was: BoxContent): BoxContent {
-  const out: BoxContent = { notes: [] };
+  const out: BoxContent = { notes: [], ...(was.gender ? { gender: was.gender } : {}) };
   const extra: { name: string; value: string }[] = [];
   let inNotes = false;
   for (const raw of text.split("\n")) {

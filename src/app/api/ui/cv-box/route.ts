@@ -12,7 +12,7 @@
  * opening's follow-up answers, which the Prepared CV adds - shown, not edited here)
  * and `at` (where the box was left, so the CV opens with it again).
  * POST { appId, openingId, designation, company, currentSalary, expectedSalary,
- * notice, notes? } runs the old saveReviewDetails (opening.act, the TA who owns the
+ * notice, notes?, gender?, age? } runs the old saveReviewDetails (opening.act, the TA who owns the
  * candidate, the same write as the Director-review details). Without `notes` the
  * application's notes are sent back as they are, so their marks are kept.
  *
@@ -62,7 +62,11 @@ export async function GET(req: NextRequest) {
       expectedSalary: own.expectedSalary ?? "",
       notice: own.noticePeriod ?? "",
       notes: own.notes,
+      gender: c.gender ?? "",
+      age: own.age ?? "",
     },
+    // An age worked out from the CV's birth date cannot be typed over.
+    ageFromBirth: !!c.ageSource && c.ageSource !== "entered",
     answers: all.notes.slice(own.notes.length),
     // Where the box was left on page 1 (points from the top left); null = never put on.
     at: app.preparedCvBox ?? null,
@@ -85,6 +89,8 @@ export async function POST(req: Request) {
   form.append("currentSalary", b.currentSalary);
   form.append("expectedSalary", b.expectedSalary);
   form.append("noticePeriod", b.notice);
+  if (b.gender !== undefined) form.append("gender", b.gender);
+  if (b.age !== undefined) form.append("age", b.age);
   // The old save replaces the TA's notes with what it is sent, so they always go.
   for (const n of boxNotesToSend(b.notes, ownNotes(app.notes ?? []))) {
     form.append("customLabel", "");

@@ -49,7 +49,7 @@ export async function GET(
   const at = q.has("x") && q.has("y") && Number.isFinite(ox) && Number.isFinite(oy)
     ? { x: ox, y: oy, ...(q.has("width") && Number.isFinite(ow) ? { width: ow } : {}) }
     : undefined;
-  const asked = ["designation", "company", "current", "expected", "notice", "notes"].some((k) => q.has(k));
+  const asked = ["designation", "company", "current", "expected", "notice", "age", "notes"].some((k) => q.has(k));
   const held = boxContent(app, c, repo.opening(app.openingId));
   const annotation = asked
     ? {
@@ -58,6 +58,7 @@ export async function GET(
         currentSalary: q.get("current") ?? held.currentSalary,
         expectedSalary: q.get("expected") ?? held.expectedSalary,
         noticePeriod: q.get("notice") ?? held.noticePeriod,
+        age: q.get("age") ?? held.age,
         notes: q.has("notes")
           ? (q.get("notes") ?? "").split("\n").map((n) => n.replace(/^[->•*]\s*/, "").trim()).filter(Boolean)
           : held.notes,
