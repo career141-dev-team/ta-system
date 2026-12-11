@@ -22,13 +22,20 @@ export const HH_ACTIONS = {
 export type HhAction = keyof typeof HH_ACTIONS;
 
 /** The HH Overview numbers, from the opening's Excel Tables rows (the old hh/page.tsx). */
-export function hhCounts(vault: { outcome: string; isEyeMarked?: boolean }[]) {
-  const reachedCv = (v: { outcome: string }) => v.outcome === "cv_received" || v.outcome === "shortlisted";
+type Row = { outcome: string; isEyeMarked?: boolean; candidateId?: string | null; conversationLog?: unknown[] };
+/**
+ * Approached = an approach was logged, they said no, or they are a candidate now; sent a CV =
+ * linked to a candidate. The outcome alone counted every pasted row, which is saved as
+ * "shortlisted" (QA 9 Dec, 11 Dec 2026), so "not approached" read 0.
+ */
+export function hhCounts(vault: Row[]) {
+  const reachedCv = (v: Row) => !!v.candidateId || v.outcome === "cv_received";
+  const approached = (v: Row) => reachedCv(v) || v.outcome === "declined" || (v.conversationLog?.length ?? 0) > 0;
   const eye = vault.filter((v) => v.isEyeMarked);
   return {
     links: vault.length,
-    approached: vault.filter((v) => v.outcome !== "no_contact").length,
-    notApproached: vault.filter((v) => v.outcome === "no_contact").length,
+    approached: vault.filter(approached).length,
+    notApproached: vault.filter((v) => !approached(v)).length,
     reached: vault.filter(reachedCv).length,
     eye: eye.length,
     eyeReached: eye.filter(reachedCv).length,

@@ -218,6 +218,7 @@ export function CareerColumns({ career, fit, note }: { career: NonNullable<Perso
 type DoorMatches = Answer<{
   /** The last run: "running", "done" or "error" (null before the first). */
   status: string | null;
+  matchedAt?: string | null;
   results: { cvId: string; overallScore: number; reason?: string; deskFlag?: string; name: string; title: string | null; company: string | null; location: string | null; distanceKm?: number | null; nearPlace?: string | null; years: number | null; noticeDays: number | null; gender?: string | null; qualification?: string | null; education?: string | null; certifications?: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
 
@@ -325,6 +326,11 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
   const mic = useSpeech(ask, setAsk);
   const [asked, setAsked] = useState("");
   const [ranAgo, setRanAgo] = useState("4 min ago");
+  // Signed in: when matching really finished (ui/opening:matches matchedAt), not the sample's "4 min ago".
+  const agoOf = (at: string | null | undefined) => {
+    const t = at ? Date.parse(at) : NaN;
+    return Number.isFinite(t) ? new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "- time not known";
+  };
   const [toast, setToast] = useState<{ bold?: string; rest: string; warn?: boolean; n: number } | null>(null);
   // ponytail: sample set number; the backend gives the real next set.
   const [setNo, setSetNo] = useState(3);
@@ -537,7 +543,8 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
           <>
             <p className="flex items-baseline gap-2 text-small text-ink-2">
               <Count n={rows.length} className="text-h2 text-ink" /> matched to this job
-              <span className="text-ink-3">· {open} nobody has claimed</span>
+              {/* Signed in the list already leaves out people on this opening; who claimed them elsewhere is not read here (was sample). */}
+              {!live && <span className="text-ink-3">· {open} nobody has claimed</span>}
             </p>
             <button
               type="button"
@@ -547,7 +554,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
               className="flex items-center gap-2 rounded-full bg-surface-2 px-3 py-1 text-small text-ink-2 hover:bg-surface-3 hover:text-ink disabled:cursor-default"
             >
               <span className={"size-2 rounded-full " + (matching ? "animate-pulse bg-warn" : "bg-success")} />
-              {matching ? "Matching…" : `Matching finished ${ranAgo}`}
+              {matching ? "Matching…" : `Matching finished ${live ? agoOf(real?.ok ? real.matchedAt : null) : ranAgo}`}
             </button>
           </>
         )}

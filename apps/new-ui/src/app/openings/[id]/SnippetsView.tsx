@@ -307,10 +307,13 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
   ctx.fillStyle = g;
   ctx.fillRect(0, 133, 660, 62);
   ctx.fillStyle = "#fff";
-  ctx.font = f(500, 24);
+  // "Bigger" / "smaller" text moves the title and sector too, not only the requirements
+  // (QA 9 Dec). Kept within 0.85-1.15 of the design so the heading never runs into the pills.
+  const grow = Math.min(1.15, Math.max(0.85, s.body / 24.5));
+  ctx.font = f(500, 24 * grow);
   ctx.save();
   place("sector");
-  drawText(ctx, s.sector, 55, 171, 500, 24, f);
+  drawText(ctx, s.sector, 55, 171, 500, 24 * grow, f);
   ctx.restore();
 
   // Logo - after the band, so a logo moved down by hand stays on top of it.
@@ -333,8 +336,8 @@ function drawCard(ctx: CanvasRenderingContext2D, s: Snip, logo: HTMLImageElement
   ctx.save();
   place("title");
   ctx.fillStyle = INKS[s.ink];
-  drawText(ctx, s.line1, 57, 252, 300, fit(s.line1, 42), f);
-  drawText(ctx, s.line2, 57, 307, 300, fit(s.line2, 52.7), f);
+  drawText(ctx, s.line1, 57, 252, 300, fit(s.line1, 42 * grow), f);
+  drawText(ctx, s.line2, 57, 307, 300, fit(s.line2, 52.7 * grow), f);
   ctx.restore();
 
   // The four facts, white pills, each with its own place and size.

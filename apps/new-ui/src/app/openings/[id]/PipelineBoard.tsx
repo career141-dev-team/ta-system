@@ -1345,7 +1345,8 @@ const CandidateCard = memo(function CandidateCard({
         {p.fromJobs && <p><span className="rounded-md bg-info-soft px-1.5 py-0.5 text-chip font-medium text-info">From LinkedIn Jobs</span></p>}
       </div>
 
-      <div className="mt-[max(0.7rem,8px)] flex items-center gap-[max(0.35rem,4px)] whitespace-nowrap text-chip">
+      {/* Chips wrap, so the ⋮ never slides off the card (QA 9 Dec: "Follow-up stopped" pushed it out). */}
+      <div className="mt-[max(0.7rem,8px)] flex flex-wrap items-center gap-[max(0.35rem,4px)] whitespace-nowrap text-chip">
         {/* Opens the CV preview. Its press does not start a drag of the card. */}
         <button
           type="button"
@@ -1372,7 +1373,7 @@ const CandidateCard = memo(function CandidateCard({
             e.stopPropagation();
             onMenu(p, stage, e.currentTarget);
           }}
-          className="ml-auto rounded p-0.5 text-ink hover:bg-surface-2"
+          className="ml-auto shrink-0 rounded p-0.5 text-ink hover:bg-surface-2"
         >
           <svg viewBox="0 0 24 24" fill="currentColor" className="size-[max(0.9rem,12px)]" aria-hidden="true">
             <circle cx="12" cy="5" r="1.8" />
