@@ -1568,7 +1568,8 @@ async function runCvExtractionLocked(
         extractionModel: extractionModel || OPENROUTER_PRIMARY_MODEL,
         gender: genderRead?.gender,
         genderSource: genderRead?.source,
-        ...(keepDetails ? { fillBlanksOnly: true } : {}),
+        // A CV the TA replaced overwrites the details (owner, 11 Dec 2026; was: fills blanks only).
+        ...(keepDetails ? { replacedCv: true } : {}),
         ...(shortlistCopy ? { shortlistCopy: true } : {}),
       });
 
