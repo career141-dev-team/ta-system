@@ -1,6 +1,7 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { uiOnly } from "@/lib/uiOnly";
+import { oldUiRedirect } from "@/lib/oldUi";
 
 /**
  * Puts the Clerk session on every request so `auth()` can read it.
@@ -14,6 +15,9 @@ const clerk = clerkMiddleware();
 
 // UI-only laptop mode has no sign-in service to hand the request to (lib/uiOnly.ts).
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
+  // Old screens switched off (C141_OLD_UI=off, lib/oldUi.ts): pages go to new AURA, /api stays.
+  const moved = oldUiRedirect(req.nextUrl.pathname);
+  if (moved) return NextResponse.redirect(moved, 307);
   if (uiOnly()) return NextResponse.next();
   return clerk(req, event);
 }
