@@ -269,6 +269,8 @@ const cardsFor = (i: number): Card[] =>
     yearsN: [5, 3, 8, 12, 16, 6][n],
     years: [5, 3, 8, 12, 16, 6][n] + " years",
     noticeDays: [30, 60, 90, 30, 45, 60][n],
+    // Some follow-up cards came from a LinkedIn link with no CV yet, so Upload CV shows.
+    noCv: i < 2 && n === 2,
   }));
 
 const initials = (name: string) =>
