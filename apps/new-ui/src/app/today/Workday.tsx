@@ -312,6 +312,13 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const others = positions.filter((p) => !picked[p.id]);
   const ranked = rank(positions, (d) => picked[d.id] ?? d.type, rows, me);
 
+  const [rowMenu, setRowMenu] = useState("");
+  useEffect(() => {
+    if (!rowMenu) return;
+    const shut = () => setRowMenu("");
+    addEventListener("click", shut);
+    return () => removeEventListener("click", shut);
+  }, [rowMenu]);
   const toggle = (p: Position) => {
     setRefusal("");
     // The backend holds the rules for taking one off (an email gone, the last position).
@@ -380,6 +387,18 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
     // Past the kept turns' ids, so a new turn never reuses one.
     seq.current = Math.max(seq.current, ...chat.map((m) => m.id)) + 1;
     const id = seq.current;
+    // "Remove X from my day" / "add X to today" (QA 11 Dec 2026: a position added by
+    // mistake could not be taken off through the chat). The same rules as the rail.
+    const dayAsk = t.match(/^\s*(remove|take|drop|delete|add|put)\b(.*?)(?:\b(?:off|from|to|on|in)\b\s*(?:my|the|today'?s?)?\s*(?:day|today|workday)\b.*)?$/i);
+    const pos = dayAsk && /\b(day|today|workday)\b/i.test(t) ? positionIn(dayAsk[2], positions) : undefined;
+    if (dayAsk && pos) {
+      const off = /^(remove|take|drop|delete)$/i.test(dayAsk[1]);
+      const say = off === !!picked[pos.id] ? (toggle(pos), `${off ? "Taking" : "Adding"} ${pos.title} ${off ? "off" : "to"} today. If it cannot, the reason shows above.`) : `${pos.title} is ${off ? "not" : "already"} on today's workday.`;
+      setChat((c) => [...c, { id, text: t, reply: { say } }]);
+      setDraft("");
+      setHint("");
+      return;
+    }
     const strategies = desk && deskRead?.ok && /strateg/i.test(t) ? strategyAnswer(deskRead.positions, picked) : null;
     if (strategies) {
       // Straight from the desk, no model (30 Nov 2026, owner: the list did not come at once).
@@ -528,6 +547,31 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
                 {eodSent(p.id) && (
                   <span className="block truncate text-[12.5px] text-success">
                     EOD sent{dayEnd && p.id === "sap" ? ` ${endLabel}` : ""}
+                  </span>
+                )}
+              </span>
+              {/* Take a position added by mistake off today (QA 11 Dec 2026). */}
+              <span className="relative ml-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => (e.stopPropagation(), setRowMenu(rowMenu === p.id ? "" : p.id))}
+                  aria-label={`More for ${p.title}`}
+                  aria-haspopup="menu"
+                  aria-expanded={rowMenu === p.id}
+                  className="flex size-7 items-center justify-center rounded-full text-ink-3 hover:bg-surface-3 hover:text-ink"
+                >
+                  <svg viewBox="0 0 24 24" fill="currentColor" className="size-4" aria-hidden="true"><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></svg>
+                </button>
+                {rowMenu === p.id && (
+                  <span role="menu" className="absolute right-0 top-full z-20 mt-1 block w-max rounded-md border border-border bg-surface p-1.5 shadow-float">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={(e) => (e.stopPropagation(), setRowMenu(""), toggle(p))}
+                      className="block w-full rounded-sm px-3 py-2 text-left text-[13.5px] text-ink hover:bg-surface-2"
+                    >
+                      Take off today
+                    </button>
                   </span>
                 )}
               </span>
@@ -1046,4 +1090,21 @@ function ArrowUpIcon() {
       <path d="M12 19V5M6 11l6-6 6 6" />
     </svg>
   );
+}
+
+/** The position a sentence names, by the most words of its title and client
+ *  ("remove the finance one from today"). None when no word matches. */
+function positionIn<P extends { title: string; client?: string }>(said: string, list: P[]): P | undefined {
+  const words = said.toLowerCase().match(/[a-z0-9&]{3,}/g) ?? [];
+  let best: P | undefined;
+  let most = 0;
+  for (const p of list) {
+    const own = `${p.title} ${p.client ?? ""}`.toLowerCase();
+    const n = words.filter((w) => own.includes(w)).length;
+    if (n > most) {
+      most = n;
+      best = p;
+    }
+  }
+  return best;
 }

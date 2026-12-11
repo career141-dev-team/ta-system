@@ -55,3 +55,20 @@ assert.deepEqual([back.x, back.y, back.w].map((n) => Math.round(n * 100) / 100),
 // Lines typed with Shift+Enter are separate details.
 const two = runAgent("add the green box with expected salary 200k" + String.fromCharCode(10) + "notice 1 month", null, { notes: [] }, cv).box!;
 assert.deepEqual([two.content.expectedSalary, two.content.notice], ["200k", "1 month"]);
+
+// QA 11 Dec 2026: two notes typed together are two notes.
+import { fromLines, splitNote, tidyNotes } from "./cvAgent.ts";
+assert.deepEqual(splitNote("not sanjeev / second line"), ["not sanjeev", "second line"]);
+assert.deepEqual(splitNote("- first\n- second"), ["first", "second"]);
+assert.deepEqual(splitNote("salary 550k - 600k"), ["salary 550k - 600k"]);
+assert.deepEqual(splitNote("came via 12/03 referral"), ["came via 12/03 referral"]);
+assert.deepEqual(splitNote("ready now  open to travel"), ["ready now", "open to travel"]);
+r = runAgent("add the green box, note: not sanjeev\nsecond line\nsanjeev test", null, start, cv);
+assert.deepEqual(r.box!.content.notes, ["not sanjeev", "second line", "sanjeev test"]);
+assert.deepEqual(tidyNotes({ notes: ["a / b"] }).notes, ["a", "b"]);
+const edited = fromLines("CAREER141 CANDIDATE\nCURRENT DESIGNATION - Lead\nCURRENT COMPANY - \nNOTE:-\n- one\n- two / three", start);
+assert.equal(edited.designation, "Lead");
+assert.equal(edited.company, undefined);
+assert.equal(edited.notice, undefined);
+assert.deepEqual(edited.notes, ["one", "two", "three"]);
+console.log("notes ok");
