@@ -186,7 +186,7 @@ ok("Database CVs & shared list filters: read candidate chip facts first and fall
     years: 0,
     notice: Number.NaN,
     noticeDays: Number.NaN,
-    gender: "Male", // wrong on record; chip says female
+    gender: "Male", // TA-saved record gender wins over chip guess (11 Dec 2026)
     quals: ["Diploma"],
     tags: [],
     score: 84,
@@ -239,9 +239,11 @@ ok("Database CVs & shared list filters: read candidate chip facts first and fall
   // ...but a street named Colombo Road in another district is not Colombo (9 Dec 2026).
   assert.equal(keep(withF({ where: ["Colombo"] }), "Sri Lanka", countryOnlyFacts)({ ...basePerson, city: "No 5, Colombo Road, Kurunegala" }), false);
 
-  // Gender from chip beats record.
-  assert.equal(keep(withF({ gender: "Female" }), "Sri Lanka", facts)(basePerson), true);
-  assert.equal(keep(withF({ gender: "Male" }), "Sri Lanka", facts)(basePerson), false);
+  // Record gender wins over chip guess; chip fills in when record gender is missing (11 Dec 2026).
+  assert.equal(keep(withF({ gender: "Male" }), "Sri Lanka", facts)(basePerson), true);
+  assert.equal(keep(withF({ gender: "Female" }), "Sri Lanka", facts)(basePerson), false);
+  assert.equal(keep(withF({ gender: "Female" }), "Sri Lanka", facts)({ ...basePerson, gender: undefined }), true);
+  assert.equal(keep(withF({ gender: "Male" }), "Sri Lanka", facts)({ ...basePerson, gender: undefined }), false);
 
   // Level matches 9-step CHIP_LEVELS + "Level not known".
   assert.equal(CHIP_LEVELS.length, 10);
