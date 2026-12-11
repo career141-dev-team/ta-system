@@ -1580,7 +1580,8 @@ export async function addLinkToPipeline(formData: FormData) {
     });
   }
 
-  const r = await pipelineFromLink(user, entryId, openingId);
+  const r = await pipelineFromLink(user, entryId, openingId, String(formData.get("move") ?? ""));
+  if (r.confirm && isInline()) answer(r.message, "error", r.confirm);
   return r.tone === "error" ? fail(r.message) : r.tone === "note" ? note(r.message) : done(r.message);
 }
 
@@ -1593,7 +1594,9 @@ async function pipelineFromLink(
   user: User,
   entryId: string,
   openingId: string,
-): Promise<{ tone: "ok" | "note" | "error"; message: string }> {
+  /** The location the TA agreed to move them from ("none": they had none). */
+  move = "",
+): Promise<{ tone: "ok" | "note" | "error"; message: string; confirm?: ActionResult["confirm"] }> {
   const marked = repo.linkVault(openingId).find((row) => row.id === entryId && row.isEyeMarked);
   if (marked) {
     const { eyeMarkedHasCv } = await import("@/lib/eyeMarked");
@@ -1603,7 +1606,38 @@ async function pipelineFromLink(
     if (!eyeMarkedHasCv(candidate ?? undefined, app))
       return { tone: "error", message: "Receive and link their CV before adding this eye-marked profile to the pipeline." };
   }
-  const made = repo.linkToApplication(entryId, user.id);
+  let made = repo.linkToApplication(entryId, user.id);
+  // On this job already, at another location (11 Dec): the TA is told where and
+  // asked before they are moved to the row's location. ta/workLocations:assign
+  // keeps its own refusals (sent for review, an email still going out).
+  if (!made.ok && made.move) {
+    const { applicationId, from } = made.move;
+    const row = repo.linkEntry(entryId)!;
+    const app = repo.application(applicationId)!;
+    const place = (id?: string) => repo.opening(openingId)?.workLocations?.find((l) => l.id === id)?.name;
+    const to = place(row.workLocationId) ?? "this location";
+    const where = from ? `under ${place(from) ?? "another location"}` : "with no location";
+    const owner = app.ownerTaId && app.ownerTaId !== user.id ? (repo.user(app.ownerTaId)?.name ?? "another TA") : null;
+    const found = `We already have ${row.name ?? "this candidate"} on this job ${where} (${STAGE_LABEL[app.stage] ?? app.stage}${owner ? `, with ${owner}` : ""}).`;
+    if (owner && !isDeskWide(user)) return { tone: "error", message: `${found} Ask your TA Lead to move them to ${to}.` };
+    if (move !== (from || "none")) {
+      return {
+        tone: "error",
+        message: `${found} They have not been moved to ${to}.`,
+        confirm: { question: `${found}\n\nMove them to ${to}?`, move: from || "none", to },
+      };
+    }
+    try {
+      if (isConvex()) {
+        await convexMutation("ta/workLocations:assign", { actorId: user.id, jobId: openingId, locationId: row.workLocationId, linkId: entryId, applicationId });
+        await afterBackendWrite(openingId);
+        await primeStore({ openingId });
+      } else repo.assignWorkLocation(openingId, row.workLocationId!, entryId, applicationId);
+    } catch (e) {
+      return { tone: "error", message: backendMessage(e, "They could not be moved.") };
+    }
+    made = repo.linkToApplication(entryId, user.id);
+  }
   if (!made.ok) return { tone: "error", message: made.message };
   // Two TAs may hold the same person (22 Oct); the first to shortlist works
   // them. Said plainly here rather than "Already on this opening's pipeline",
@@ -1708,12 +1742,13 @@ export async function setLinkInterest(formData: FormData) {
 
   if (interest === "interested") {
     repo.updateLink(entryId, { outcome: "shortlisted" });
-    const r = await pipelineFromLink(user, entryId, openingId);
+    const r = await pipelineFromLink(user, entryId, openingId, String(formData.get("move") ?? ""));
     if (r.tone === "error") {
       // A backend write may have dropped the primed copy; load it again first.
       await primeStore({ openingId });
       repo.updateLink(entryId, { outcome: before });
       refresh();
+      if (r.confirm && isInline()) answer(r.message, "error", r.confirm);
       return fail(`Failed to update candidate status. ${r.message}`);
     }
     refresh();
@@ -4110,6 +4145,9 @@ export async function saveReviewDetails(formData: FormData) {
     currentDesignation: String(formData.get("currentDesignation") ?? ""),
     currentCompany: String(formData.get("currentCompany") ?? ""),
     customDetails: values.map((value, index) => ({ label: labels[index] ?? "", value })),
+    // Only the CV box sends these; absent must stay absent so other forms cannot wipe them.
+    ...(formData.has("gender") ? { gender: String(formData.get("gender")) } : {}),
+    ...(formData.has("age") ? { age: String(formData.get("age")) } : {}),
   }, { ...OPENING_DEPS, invalidateCandidate, primeStore });
   if (!result.ok) await fail(result.message);
   return done(result.message);
@@ -5298,7 +5336,7 @@ async function emailEod(input: {
         const { boxContent } = await import("@/lib/preparedCv");
         const { boxOverrides, eodDetailChanges } = await import("@/lib/eod-format");
         const base = baseById.get(r.applicationId);
-        const annotation = { ...boxContent(app, c, opening), ...(base ? boxOverrides(eodDetailChanges(base, r)) : {}) };
+        const annotation = { ...boxContent(app, c, opening), ...(base ? boxOverrides(eodDetailChanges(base, r)) : {}), ...(base && r.age !== base.age ? { age: r.age } : {}) };
         const pdfBytes = (await preparedCvFile(app, c, opening, { annotation })).bytes;
 
         const base64 = Buffer.from(pdfBytes).toString("base64");

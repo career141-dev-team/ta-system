@@ -24,6 +24,7 @@ import { liveFacts } from "../lib/candidateFacts";
 import { COUNTRY_BY_CODE } from "../lib/search/lists/places";
 import { inWords, recentJobs, scoopFileRefusal, uploadFault } from "./rules";
 import { isScoopSender } from "../lib/scoopMail";
+import { maySetTargets } from "../lib/targetsAccess";
 
 const refused = (message: string) => ({ ok: false as const, message });
 type Refused = { ok: false; message: string };
@@ -120,8 +121,32 @@ export const targets = query({
     }[];
     return {
       ok: true as const,
+      // A TA lead or admin may set them (old /targets rule), shown as "Set targets" (11 Dec 2026).
+      canSet: maySetTargets(o.user),
       rows: rows.map((r) => ({ userId: r.userId, name: r.userName, cvsPerDay: r.cvsPerDay, linksPerDay: r.linksPerDay, cvsToday: r.cvsToday, linksToday: r.linksToday })),
     };
+  },
+});
+
+/**
+ * "Set targets" on the opening page (owner, 11 Dec 2026: targets where the lead already
+ * looks, not a separate page). Each row through old AURA's own ta/targets:set - TA lead or
+ * admin only, whole numbers 0-1000, only a TA on this opening's team. One Save, every TA.
+ */
+export const setTargets = mutation({
+  args: { openingId: v.string(), rows: v.array(v.object({ userId: v.string(), cvsPerDay: v.number(), linksPerDay: v.number() })) },
+  handler: async (ctx, args) => {
+    const o = await openFor(ctx, args.openingId);
+    if (!o.ok) return o;
+    if (args.rows.length > 50) return refused("Too many people at once.");
+    try {
+      for (const r of args.rows) {
+        await ctx.runMutation(internal.ta.targets.set, { actorId: o.user._id, jobId: o.jobId, userId: r.userId, cvsPerDay: r.cvsPerDay, linksPerDay: r.linksPerDay });
+      }
+    } catch (error) {
+      return refused(inWords(error, "Could not save the targets. Try again."));
+    }
+    return { ok: true as const, message: "Targets saved. They apply every day until you change them." };
   },
 });
 

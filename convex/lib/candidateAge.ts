@@ -31,8 +31,8 @@ export interface Birth {
 }
 
 /** The youngest and oldest age a working candidate plausibly has. */
-const MIN_AGE = 16;
-const MAX_AGE = 75;
+export const MIN_AGE = 16;
+export const MAX_AGE = 75;
 
 const MONTHS: Record<string, number> = {
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,

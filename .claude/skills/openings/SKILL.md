@@ -34,6 +34,10 @@ Candidate rows can add a candidate to another active or draft job assigned to th
 
 An Openings card shows a red "Confidential" pill with a lock (`ui/openings:list` sends `confidential` from `jobs.isConfidential`). The header shows the "Confidential" badge (`ConfidentialBadge`, `ui/opening:summary` `confidential`) on a confidential opening. The JD chat box has a mic (`useSpeech`, the browser's speech-to-text): words fill the box as they are said (interim results), and after stop they are punctuated and grammar-fixed once (`ui/dictation:tidy`, Haiku, signed in, logged in `aiRuns` as "dictation" within the daily AI allowance; `dictationRules.cleanDictation` throws away an answer that strays or changes a figure), with Undo (`SpeechUndo.tsx`). A box edited or sent meanwhile is left alone. Nothing is sent until the TA presses Send. Every AURA mic uses the same `lib/useSpeech.ts` (one listens at a time). Every AURA chat box has one: Today (all roles), top-bar and pet Ask, CV preview, Snippets, Suggestions, Strategy plan and plan-change boxes use `app/MicButton.tsx`; the CV and Snippet boxes drop a closing full stop so it is not written on the CV or card.
 
+## LinkedIn posts need their Recruiter link (11 Dec 2026)
+
+`ui/posts` (`NO_LINK`, `needsLink`): a LinkedIn post cannot be added without its Recruiter link (draft or live), the link cannot be cleared later, and an older post with none cannot go live until it is pasted in. Meta and email-campaign posts are unchanged (they route by code). Old AURA's post screen is unchanged. AURA's Add a post window warns when the title is near one already on the opening (`postTitle.ts` `nearTitle`: same words any order, a client name in front, or cut short) with Open it; an exact repeat is still refused. A draft post on an approved JD shows "JD approved - set this post live, or delete it if it is a copy" with Go live / Delete (press twice). Approving a JD still never changes a post by itself.
+
 ## Moving CVs (AURA's LinkedIn Job, `apps/new-ui/.../LinkedInJobView.tsx` + `MoveDialog.tsx`)
 
 "Move / copy" on a post header offers a move within the opening and a copy to another; each turns on tickboxes first. Both need `opening.manage`.
@@ -251,6 +255,7 @@ Capabilities from `src/lib/auth.ts` (`can`); seat from `seatFor` (`src/lib/visib
 - Owner flags (do not decide alone): anything that changes what users see on `/openings`, Overview, status labels, dashboard wording, or what candidates receive (JD prompts feed adverts; snippets); status/automation effects; access rules; Bin retention. Never touch the live server/backend without the owner's explicit go-ahead in conversation.
 
 ## History
+- 2026-12-11 LinkedIn posts need the Recruiter link in `ui/posts` (add, clear, go live); AURA's Add a post near-title warning (`postTitle.ts`) and the draft-after-approval line.
 - 2026-12-11 `sanjeev200009/linkedin-job-applicants`: LinkedIn Job "All posts" shows every applicant incl. new CVs with no post; posts by owner id; subject test back (details in email-intake History).
 - 2026-12-08 `hdbinath/chip-filters`: Database CVs, LinkedIn Job, Scoops and Database Search "See all" share chip-backed list filtering (`apps/new-ui/src/app/openings/[id]/filters.ts` + `useChipFacts` in `DatabaseCvsView.tsx` -> `POST /api/ui/chip-facts` -> `services/chip-search` `POST /facts`): Gender, Location place chain (with stripped district names and GeoNames fallback), 9-step `CHIP_LEVELS`, multi-select `AGE_BANDS` + "Age not known", Languages, unified multi-select Qualifications, Company type, Worked in, and clickable Skills chips, with automatic record fallback if chip-search is down or a candidate has no card yet.
 - 2026-12-02 `sanjeev200009/chip-match-live`: ta/requirements applyExtraction and markExtractionFailed start Database matches (matching/startMatch) when the opening's JD is approved - the backend now starts matching after approval; before, only the old app's server did. See database-search.
@@ -328,5 +333,6 @@ sources:
   apps/new-ui/src/app/openings/[id]/filters.ts
   apps/new-ui/src/app/openings/[id]/DatabaseCvsView.tsx
   apps/new-ui/src/app/openings/[id]/LinkedInJobView.tsx
+  apps/new-ui/src/app/openings/[id]/postTitle.ts
   apps/new-ui/src/app/openings/[id]/ScoopsView.tsx
 -->

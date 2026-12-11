@@ -6,6 +6,7 @@ import {
   emailBlockers,
   validateCarry,
   workdayDate,
+  workdayEnd,
   type WorkdayCheck,
 } from "../src/lib/workday";
 import * as workdays from "../convex/ta/workdays";
@@ -161,7 +162,9 @@ try {
   assert.equal((await run("dashboard", { actorId: "ta" })).active, null);
   assert.equal(await run("suggestionsCheck", { actorId: "ta", jobId: "job1" }), null, "No explanation form before starting work");
   assert.equal(rows("taWorkdays").length, 0);
-  assert.equal(workdayDate(Date.parse("2026-10-12T20:00:00Z")), "2026-10-13");
+  assert.equal(workdayDate(Date.parse("2026-10-12T20:00:00Z")), "2026-10-12", "01:30 Colombo is still the evening's work day");
+  assert.equal(workdayDate(Date.parse("2026-10-13T00:00:00Z")), "2026-10-13");
+  assert.equal(workdayEnd("2026-10-12"), Date.parse("2026-10-12T23:30:00Z"), "A day ends at 5 AM Colombo the next morning");
   const check: WorkdayCheck = {
     key: "details:a",
     jobId: "job1",

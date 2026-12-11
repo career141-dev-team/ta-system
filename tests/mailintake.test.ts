@@ -135,6 +135,12 @@ const posts = [
   eq("an exact title still routes", to("New application: Head of Branch Operations from A B"), ["op_hbo"]);
   eq("a title then a place still routes", to("New application: Sales Manager - Colombo from A B"), ["op_sales"]);
   eq("a title then a role-changing word does not", to("New application: Sales Manager Assistant from A B"), null);
+  // 11 Dec 2026: the same words in another order, or a short form, are the same title.
+  eq("the same words in another order route ('Manager - Sales')", to("New application: Manager - Sales from A B"), ["op_sales"]);
+  eq("a short form routes ('Sr Pricing Mgr')", to("New application: Sr Pricing Mgr from A B"), ["op_spm"]);
+  eq("'Head of Sales' written 'Sales Head' routes", to("New application: Sales Head from A B"), ["op_hos"]);
+  eq("one extra word still does not ('Senior Sales Manager')", to("New application: Senior Sales Manager from A B"), null);
+  eq("one word alone still does not ('Sales')", to("New application: Sales from A B"), null);
 }
 eq("an old headline still routes",routeShared({ subject: "Application for Finance Head" }, posts)?.postId, "p3");
 eq("a campaign code decides outright", [routeShared({ subject: "Re: my CV", body: "code HF-7K3" }, posts)?.postId, routeShared({ subject: "Re: my CV", body: "code HF-7K3" }, posts)?.how], ["p3", "campaign_code"]);

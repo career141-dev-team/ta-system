@@ -131,7 +131,20 @@ const pool = read("convex/ui/opening.ts").split("export const postApplicants")[1
 eq("All posts: postId optional, post-less new CVs kept", /postId: v\.optional/.test(pool) && /currentStage === "new_cvs"/.test(pool), true);
 eq("All posts: a TA sees the old scope (own, own posts, others' shortlisted)", /isDeskWideUser/.test(pool) && /shortlistedAt/.test(pool), true);
 const subj = read("convex/ui/posts.ts").split("export const testSubject")[1] ?? "";
+// 11 Dec 2026 (owner): no LinkedIn post without its Recruiter link - not on add, not cleared
+// later, and an old post without one cannot go live.
+const postsSrc = read("convex/ui/posts.ts");
+const addBody = postsSrc.split("export const addPost")[1].split("export const updatePost")[0];
+eq("addPost refuses a LinkedIn post with no Recruiter link", /if \(needsLink\(channel, link\)\) return refused\(NO_LINK\)/.test(addBody), true);
+eq("updatePost refuses clearing the link", /needsLink\(p\.post\.channel, url\)/.test(postsSrc.split("export const updatePost")[1].split("export const setPostStatus")[0]), true);
+eq("setPostStatus refuses live with no link", /needsLink\(p\.post\.channel, p\.post\.externalUrl\)\) return refused\(NO_LINK\)/.test(postsSrc.split("export const setPostStatus")[1].split("export const deletePost")[0]), true);
 eq("subject test: livePosts + routeShared", /livePosts/.test(subj) && /routeShared/.test(subj), true);
+// LinkedIn missed applicants (11 Dec 2026): the unmatched list reads the shared rows, signed in,
+// for this opening; "all" only for desk-wide people; the place button runs the old placeUnmatched.
+const unm = read("convex/ui/posts.ts").split("export const unmatched")[1] ?? "";
+eq("unmatched: signed in, opening read, all only desk-wide", /uiUser/.test(unm) && /mayReadOpening/.test(unm) && /args\.all && deskWide/.test(unm), true);
+eq("unmatched: no-CV LinkedIn applicants are listed too", /mailIntakeMessages/.test(read("convex/ta/unmatched.ts")) && /noteUnrouted/.test(read("convex/communications/emailAgent.ts")), true);
+eq("place an unmatched applicant = the old placeUnmatched", /placeUnmatched,/.test(read("src/app/api/ui/candidate/route.ts")), true);
 eq("questions: only the opening's recruiters or a lead (opening.manage)", manage.includes('"opening.manage"'), true);
 eq("strategies: the old app's strategy.work rule", (manage.match(/"strategy\.work"/g) ?? []).length, 2);
 // QA 9 Dec (11 Dec 2026): a scoop is taken off with opening.act like the old Scoops tab, and a TA
@@ -288,6 +301,9 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   ] }, ids) as { steps: { at: string; start: number; minutes: number; what: string }[] };
   eq("plan: steps in time order, a step without a time dropped", dayPlan.steps.map((s) => [s.at, s.start]), [["9 AM", 540], ["10 AM", 600], ["2:30 PM", 870]]);
   eq("plan: a length never runs into the next step; the last keeps its own", dayPlan.steps.map((s) => s.minutes), [60, 20, 60]);
+  eq("aura: a tomorrow plan is marked", (cleanReply({ kind: "plan", day: "tomorrow", headline: "h", steps: [{ at: "9:00", what: "Review" }] }, ids) as { day?: string }).day, "tomorrow");
+  eq("aura: a change keeps its words", cleanReply({ kind: "change", say: "Moved.", change: { op: "move" } }, ids), { kind: "change", say: "Moved.", change: { op: "move" } });
+  eq("aura: a change with nothing to change is dropped", cleanReply({ kind: "change", say: "x" }, ids), null);
   eq("aura: an unknown position id is dropped, not trusted", (cleanReply({ kind: "answer", say: "x", rows: [{ main: "a", where: "evil" }] }, ids) as { rows: { where?: string }[] }).rows[0].where, undefined);
   eq("aura: a bad tone becomes none", (cleanReply({ kind: "plan", headline: "h", steps: [{ at: "9", what: "w", tone: "<b>" }] }, ids) as { steps: { tone: string }[] }).steps[0].tone, "none");
   eq("aura: an answer without words is refused", cleanReply({ kind: "answer", say: " " }, ids), null);
@@ -298,7 +314,8 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   eq("aura: asks who first, then checks the key and the daily limit", aura.indexOf("api.ui.me.whoAmI") < aura.indexOf("aiOn()") && aura.includes("spentToday"), true);
   eq("aura: every call is written to the ledger", aura.includes("internal.ui.auraLedger.record"), true);
   eq("aura: a hard time limit", /TIMEOUT_MS = 20_000/.test(aura), true);
-  eq("aura: writes nothing but the ledger", /runMutation\((?!internal\.ui\.auraLedger\.record)/.test(aura), false);
+  // 11 Dec 2026: AURA also changes the TA's own plan and saves tomorrow's draft - nothing else.
+  eq("aura: writes only the ledger and the TA's own plan", /runMutation\((?!internal\.ui\.auraLedger\.record|applyRef|tomorrowRef)/.test(aura), false);
   eq("desk: bounded reads only", /\.collect\(\)/.test(read("convex/ui/desk.ts")), false);
 
   // Today's "things" (item 3): only what is on record, the board's own Director Review rule.
@@ -398,6 +415,12 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   eq("close: live AURA's unfinished checks are named too", /Today's Checks not done: LinkedIn job post \(SAP\)/.test(closeCheck([], ["LinkedIn job post (SAP)"])?.ask ?? ""), true);
   const mailSrc = read("apps/new-ui/src/app/openings/[id]/DailyEmailView.tsx");
   eq("eod screen: the link and the midday follow live AURA's rules", mailSrc.includes("built?.scoopsOnly || researchExcused") && mailSrc.includes("built?.middayRequired"), true);
+  // 10 Dec 2026: begin refuses a Midday without its draft row and takes a correction without its
+  // original for a second EOD - the new UI sent neither, so no Midday and no REVISED could go.
+  eq("eod screen: a Midday names its draft", mailSrc.includes("openMidday({") && mailSrc.includes("dailyDraftId: d.id") && mailSrc.includes("dailyDraftRevision"), true);
+  eq("eod screen: a correction names its original", mailSrc.includes("dailyParentId: mail.revisedOf") && mailSrc.includes('previewConfirmed: "on"'), true);
+  eq("eod screen: typed L-sheet numbers are sent", mailSrc.includes("cells[`effort_${k}`]") && mailSrc.includes("cells[`target_${k}`]"), true);
+  eq("midday draft: reused or made by the old rule", sendSrc.includes("openDraft(ctx, await uiUser(ctx), a)"), true);
   const planSrc = read("convex/ui/plan.ts");
   eq("plan: approve only after Start workday", planSrc.includes("Start your workday first, then approve the plan."), true);
   eq("plan: tasks are deleted only while the plan is a draft", planSrc.indexOf('plan.state !== "draft"') > 0 && planSrc.indexOf('plan.state !== "draft"') < planSrc.indexOf("ctx.db.delete"), true);
@@ -410,25 +433,28 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   const M = 60_000;
   const task = (o: Record<string, unknown> = {}) => ({ key: "a", title: "SAP review", kind: "cv_review", startMin: 540, minutes: 30, state: "planned" as const, ...o });
   eq("remind: Colombo midnight", new Date(d0).toISOString(), "2026-11-18T18:30:00.000Z");
-  // 3 Dec 2026 (owner): a work task reminds only when it ran over and when it is still
-  // open 35 minutes later; "starting" is for the Midday and EOD only; no "nearly due".
+  // 11 Dec 2026 (owner): every task reminds when it starts, 10 min before its end (20+ min
+  // tasks), when it ran over and when still open 35 minutes later.
   const email = (o: Record<string, unknown> = {}) => task({ kind: "midday_email", ...o });
-  eq("remind: a work task: ran over, still open", momentsOf(task(), d0).map((m) => [m.moment, (m.at - d0) / M]), [["over", 575], ["still", 605]]);
-  eq("remind: an email also gets 'starting'", momentsOf(email(), d0).map((m) => [m.moment, (m.at - d0) / M]), [["start", 540], ["over", 575], ["still", 605]]);
-  eq("remind: a started email gets no 'starting'", momentsOf(email({ state: "doing" }), d0)[0].moment, "over");
+  eq("remind: a work task: ran over, still open", momentsOf(task(), d0).map((m) => [m.moment, (m.at - d0) / M]), [["start", 540], ["near", 560], ["over", 575], ["still", 605]]);
+  eq("remind: a short task has no 'near'", momentsOf(task({ minutes: 15 }), d0).map((m) => m.moment), ["start", "over", "still"]);
+  eq("remind: an email also gets 'starting'", momentsOf(email(), d0).map((m) => [m.moment, (m.at - d0) / M]), [["start", 540], ["near", 560], ["over", 575], ["still", 605]]);
+  eq("remind: a started email gets no 'starting'", momentsOf(email({ state: "doing" }), d0)[0].moment, "near");
   eq("remind: done tasks are quiet", momentsOf(task({ state: "done" }), d0), []);
   const atStart = dueNow([email()], d0, d0 + 540 * M + 30_000);
   eq("remind: at the start, the Midday", atStart.deliver?.text, "Time for the Midday email.");
   eq("remind: sent once", dueNow([email({ reminded: ["a:start"] })], d0, d0 + 541 * M).deliver, null);
   const late = dueNow([email()], d0, d0 + 576 * M);
   eq("remind: overdue wins over older moments", late.deliver?.moment, "over");
-  eq("remind: and marks the older ones too", late.mark.get("a"), ["start", "over"]);
+  eq("remind: and marks the older ones too", late.mark.get("a"), ["start", "near", "over"]);
   const midday = dueNow([task(), email({ key: "b", title: "x", startMin: 700 })], d0, d0 + 702 * M);
   eq("remind: old moments are marked, not sent (no burst after approving late)", midday.deliver?.key, "b");
-  eq("remind: the old task's moments are only marked", (midday.mark.get("a") ?? []).length, 2);
+  eq("remind: the old task's moments are only marked", (midday.mark.get("a") ?? []).length, 4);
   eq("remind: quiet plan sends nothing", dueNow([email()], d0, d0 + 540 * M, d0 + 600 * M).deliver, null);
   eq("remind: a snoozed task waits", dueNow([email({ snoozedUntil: d0 + 560 * M })], d0, d0 + 545 * M).deliver, null);
-  eq("remind: next wake for a work task is when it runs over", (nextWake([task()], d0, d0 + 500 * M)! - d0) / M, 575);
+  eq("remind: next wake for a work task is its start", (nextWake([task()], d0, d0 + 500 * M)! - d0) / M, 540);
+  eq("remind: then 10 min before its end", (nextWake([task({ reminded: ["a:start"] })], d0, d0 + 545 * M)! - d0) / M, 560);
+  eq("remind: start words", reminderText(task(), "start", d0, d0), "Time for SAP review - 30 min. Let's go!");
   eq("remind: next wake respects snooze", (nextWake([email({ snoozedUntil: d0 + 550 * M })], d0, d0 + 541 * M)! - d0) / M, 550);
   eq("remind: nothing left, no wake", nextWake([task({ state: "done" })], d0, d0 + 500 * M), null);
   eq("remind: midday wording", reminderText(task({ kind: "midday_email" }), "start", d0, d0), "Time for the Midday email.");
@@ -474,6 +500,15 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   eq("talk: 'finance first' moves it to the first open start", readChange("Finance first", [{ ...day[0], state: "planned" as const }, day[1]], now), { change: { op: "move", key: "t2", atMin: 555 } });
   eq("talk: 'push the finance chase to after lunch' is a move, not lunch", readChange("push the finance chase to after lunch", day, now), { change: { op: "move", key: "t2", atMin: 840 } });
   eq("talk: 'do the finance chase tomorrow'", readChange("do the finance chase tomorrow", day, now), { change: { op: "tomorrow", key: "t2" } });
+  // 11 Dec 2026: "plan tomorrow" is not a change to today (it used to push the task in hand).
+  eq("talk: 'plan my tomorrow' is not a change", readChange("plan my tomorrow", day, now), null);
+  eq("talk: 'what about tomorrow' names no task", readChange("what about tomorrow", day, now), null);
+  eq("talk: 'push this to tomorrow' moves the task in hand", readChange("push this to tomorrow", day, now), { change: { op: "tomorrow", key: "t1" } });
+  const { checkChange } = await import("../convex/ui/planRules");
+  eq("check: a model change with a real key", checkChange({ op: "move", key: "t2", atMin: 870 }, new Set(["t2"])), { op: "move", key: "t2", minutes: undefined, atMin: 870, title: undefined, reason: undefined, all: undefined, with: undefined });
+  eq("check: an unknown key is refused", checkChange({ op: "move", key: "zz", atMin: 870 }, new Set(["t2"])), null);
+  eq("check: an unknown op is refused", checkChange({ op: "delete", key: "t2" }, new Set(["t2"])), null);
+  eq("check: a question is passed on", checkChange({ ask: "Which one?" }, new Set()), { ask: "Which one?" });
   eq("talk: 'undo that'", readChange("undo that", day, now), { change: { op: "undo" } });
   const sw = applyChange(day, { op: "swap", key: "t1", with: "t2" }, 1020, now);
   eq("apply: swap trades the start times", "refused" in sw ? sw : [sw.tasks.find((t) => t.key === "t2")?.startMin, sw.tasks.find((t) => t.key === "t1")?.startMin], [540, 570]);
