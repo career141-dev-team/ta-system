@@ -85,3 +85,9 @@ console.log("notes ok");
   assert.equal(runAgent("delete it", b3, start, cv).box, null);
   console.log("remove ok");
 }
+
+// Gender (11 Dec 2026): kept through an edit in the box, never printed in it.
+const g = fromLines("NOTE:-\n- x", { notes: [], gender: "Male" });
+assert.equal(g.gender, "Male");
+assert.ok(!boxLines(g).join("\n").includes("Male"));
+console.log("gender ok");

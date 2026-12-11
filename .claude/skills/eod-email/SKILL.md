@@ -312,6 +312,8 @@ Short hashes from `git log`; dates are commit dates.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
+- 2026-12-11 The Prepared CV box attached to these emails now prints `AGE - n` when the age is known; an age the TA changes on the email goes into that attachment.
+
 <!-- skill-meta
 verified-commit: cc2565db
 verified-hash: 2dd72c1870f0dce5eeeb030ad30d3bd6737d2cba

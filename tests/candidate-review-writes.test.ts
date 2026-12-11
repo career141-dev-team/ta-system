@@ -71,6 +71,27 @@ test("details keep the website's currency, notice and custom-line rules", async 
   assert.deepEqual(repo.application(app.id)?.notes?.slice(-2), ["Availability: Can interview after 5 PM", "Prefers Colombo"]);
 });
 
+test("gender and age change only when sent, and a birth-date age is never typed over", async () => {
+  const lead = repo.users().find((row) => row.role === "ta_lead" && row.isActive)!;
+  const app = repo.openings().flatMap((opening) => repo.applications(opening.id))[0]!;
+  const id = app.candidateId;
+  const save = (extra: { gender?: string; age?: string }) =>
+    writeCandidateReview(lead, app.openingId, app.id, {
+      action: "details", currentSalary: "", currentSalaryCurrency: "", expectedSalary: "", expectedSalaryCurrency: "",
+      noticePeriod: "", currentDesignation: "", currentCompany: "", customDetails: [], ...extra,
+    }, deps);
+  repo.candidate(id)!.gender = null;
+  await save({ gender: "Female", age: "34" });
+  assert.deepEqual([repo.candidate(id)!.gender, repo.candidate(id)!.genderSource, repo.candidate(id)!.age], ["Female", "desk", 34]);
+  await save({});
+  assert.deepEqual([repo.candidate(id)!.gender, repo.candidate(id)!.age], ["Female", 34]);
+  assert.equal((await save({ age: "3x" })).ok, false);
+  assert.equal((await save({ gender: "x" })).ok, false);
+  repo.candidate(id)!.ageSource = "nic";
+  await save({ age: "50" });
+  assert.equal(repo.candidate(id)!.age, 34);
+});
+
 test("a review note can be removed only by its writer", async () => {
   const lead = repo.users().find((row) => row.role === "ta_lead" && row.isActive)!;
   const director = repo.users().find((row) => row.role === "director" && row.isActive)!;

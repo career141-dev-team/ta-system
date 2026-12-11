@@ -1624,7 +1624,7 @@ async function pipelineFromLink(
       return {
         tone: "error",
         message: `${found} They have not been moved to ${to}.`,
-        confirm: { question: `${found}\n\nMove them to ${to}?`, move: from || "none" },
+        confirm: { question: `${found}\n\nMove them to ${to}?`, move: from || "none", to },
       };
     }
     try {
@@ -4145,6 +4145,9 @@ export async function saveReviewDetails(formData: FormData) {
     currentDesignation: String(formData.get("currentDesignation") ?? ""),
     currentCompany: String(formData.get("currentCompany") ?? ""),
     customDetails: values.map((value, index) => ({ label: labels[index] ?? "", value })),
+    // Only the CV box sends these; absent must stay absent so other forms cannot wipe them.
+    ...(formData.has("gender") ? { gender: String(formData.get("gender")) } : {}),
+    ...(formData.has("age") ? { age: String(formData.get("age")) } : {}),
   }, { ...OPENING_DEPS, invalidateCandidate, primeStore });
   if (!result.ok) await fail(result.message);
   return done(result.message);
@@ -5333,7 +5336,7 @@ async function emailEod(input: {
         const { boxContent } = await import("@/lib/preparedCv");
         const { boxOverrides, eodDetailChanges } = await import("@/lib/eod-format");
         const base = baseById.get(r.applicationId);
-        const annotation = { ...boxContent(app, c, opening), ...(base ? boxOverrides(eodDetailChanges(base, r)) : {}) };
+        const annotation = { ...boxContent(app, c, opening), ...(base ? boxOverrides(eodDetailChanges(base, r)) : {}), ...(base && r.age !== base.age ? { age: r.age } : {}) };
         const pdfBytes = (await preparedCvFile(app, c, opening, { annotation })).bytes;
 
         const base64 = Buffer.from(pdfBytes).toString("base64");

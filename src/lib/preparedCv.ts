@@ -27,6 +27,7 @@ export interface BoxContent {
   currentSalary: string | null;
   expectedSalary: string | null;
   noticePeriod: string | null;
+  age?: string | null;
   notes: string[];
 }
 
@@ -51,6 +52,7 @@ export function boxContent(
     noticePeriod?: string | null;
     currentTitle?: string | null;
     currentEmployer?: string | null;
+    age?: number | null;
   },
   opening: Pick<Opening, "followUpQuestions"> | null,
 ): BoxContent {
@@ -69,6 +71,7 @@ export function boxContent(
     currentSalary: c.currentSalary?.trim() || null,
     expectedSalary: c.expectedSalary?.trim() || null,
     noticePeriod: noticeText(c),
+    age: c.age ? String(c.age) : null,
     notes,
   };
 }
@@ -82,6 +85,7 @@ export function boxItems(b: BoxContent): string[] {
   if (b.currentSalary) items.push(`CURRENT SALARY - ${b.currentSalary}`);
   if (b.expectedSalary) items.push(`EXPECTED SALARY - ${b.expectedSalary}`);
   if (b.noticePeriod) items.push(`NOTICE PERIOD - ${b.noticePeriod}`);
+  if (b.age) items.push(`AGE - ${b.age}`);
   if (b.notes.length) {
     items.push("NOTE:-");
     for (const n of b.notes) items.push(`- ${n}`);

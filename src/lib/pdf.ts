@@ -24,6 +24,7 @@ export interface CvAnnotation {
   currentSalary?: string | null;
   expectedSalary?: string | null;
   noticePeriod?: string | number | null;
+  age?: string | null;
   notes: string[];
 }
 
@@ -184,6 +185,7 @@ export function annotationItems(a: CvAnnotation): string[] {
     currentSalary: a.currentSalary?.trim() || null,
     expectedSalary: a.expectedSalary?.trim() || null,
     noticePeriod: np ? noticeText({ noticePeriod: np, noticePeriodDays: null }) : null,
+    age: a.age?.trim() || null,
     notes: (a.notes || [])
       .map((n) => stripNoteFormatting(n.replace(/^[->•*]\s*/, "")))
       .filter((n) => n.length > 0 && !isSystemNote(n)),

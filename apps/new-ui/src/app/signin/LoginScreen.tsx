@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { LIVE, errorText, useDoorSignIn } from "@/lib/backend";
 import { gsap, motionOK, useSwap } from "@/lib/gsap";
 import Notch from "../openings/[id]/Notch";
+import { forgetDrafts } from "@/lib/useKept";
 
 // The sign-in screen (owner's design, 19 Nov 2026): the board with a "Sign in" tab, AURA's
 // card on the left and the welcome form on the right. Clerk does the signing in (the same
@@ -110,6 +111,7 @@ export default function LoginScreen() {
     try {
       localStorage.setItem("ta-ui:keep", keepOn.current ? "1" : "0");
       sessionStorage.setItem("ta-ui:here", "1");
+      forgetDrafts(); // whoever signs in sees none of the last person's drafts
     } catch {}
     await setActive!({ session });
   }

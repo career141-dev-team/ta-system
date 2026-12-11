@@ -14,13 +14,13 @@ export * from "./excelRules";
 const URL_LINKS = `${OLD_SERVER}/api/ui/links`;
 
 /** Post one old-table action; the answer is the TA System's own sentence. */
-export async function sendLink(body: Record<string, unknown>): Promise<{ ok: boolean; message: string; confirm?: { question: string; move: string } }> {
+export async function sendLink(body: Record<string, unknown>): Promise<{ ok: boolean; message: string; confirm?: { question: string; move: string; to: string } }> {
   const res = await fetch(URL_LINKS, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await cvHeaders(URL_LINKS)) },
     body: JSON.stringify(body),
   }).catch(() => null);
-  const got = (await res?.json().catch(() => null)) as { ok?: boolean; message?: string; confirm?: { question: string; move: string } } | null;
+  const got = (await res?.json().catch(() => null)) as { ok?: boolean; message?: string; confirm?: { question: string; move: string; to: string } } | null;
   return { ok: !!got?.ok, message: got?.message ?? "Could not reach the TA System. Check your connection and try again.", confirm: got?.confirm };
 }
 

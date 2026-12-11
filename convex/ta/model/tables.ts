@@ -340,6 +340,7 @@ export const TABLES: Record<string, TableModel> = {
         nationality: u(r.nationality as string | null),
         age: u(r.age as number | null),
         gender: u(r.gender as string | null),
+        genderSource: u(r.genderSource as string | null),
         currentEmployer: u(r.currentEmployer as string | null),
         currentJobTitle: u(r.currentTitle as string | null),
         totalExperienceYears: u(r.totalExperienceYears as number | null),

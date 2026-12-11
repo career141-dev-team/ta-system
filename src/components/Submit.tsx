@@ -4,6 +4,7 @@ import { startTransition, useActionState, useEffect, useRef, useState, type Form
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { ActionResult } from "@/lib/inlineResult";
+import { ask } from "@/lib/ask";
 
 /**
  * A submit button that shows it was pressed.
@@ -171,12 +172,15 @@ export function useInline(
 
   // A refusal that asks first (move to another location): Yes sends the same form again.
   useEffect(() => {
-    const ask = result?.confirm;
+    const confirm = result?.confirm;
     const form = sent.current;
     sent.current = null;
-    if (!ask || !form || !window.confirm(ask.question)) return;
-    form.set("move", ask.move);
-    run(form);
+    if (!confirm || !form) return;
+    void ask("This candidate is already on this job", confirm.question, `Move to ${confirm.to}`).then((yes) => {
+      if (!yes) return;
+      form.set("move", confirm.move);
+      run(form);
+    });
   }, [result]);
 
   return { result, pending, run };

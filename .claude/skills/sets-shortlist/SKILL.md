@@ -261,6 +261,8 @@ Pre-merge checklist:
 - 24 Oct `16f977e`, `ba4ef75`, `b53590c`, `5103067` catch-up hardened (two threads at a time, retries, 4-minute stop and continue, clients in the queue).
 - 26 Oct `2b9c52f` a person on the opening twice counts as on it (CVs not refiled); setCvs repair of set CVs not on the opening.
 
+- 2026-12-11 `writeCandidateReview` details also takes optional `gender` and `age` (CV box only; left out = unchanged); see /cv-extraction.
+
 <!-- skill-meta
 verified-commit: a68fa265
 verified-hash: 8259633d4d1b21f9a1b5b0ef8b781c99b8d44c6e

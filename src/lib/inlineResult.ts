@@ -22,7 +22,7 @@ export type ActionResult = {
   /** "warn" is a save that happened with a caveat — added, but not moved. */
   tone: "ok" | "warn" | "error";
   /** A refusal the person can lift: ask `question`, send again with `move`. */
-  confirm?: { question: string; move: string };
+  confirm?: { question: string; move: string; to: string };
   /** When it answered, so a form with two buttons shows the latest. */
   at: number;
 };
