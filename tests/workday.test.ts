@@ -883,9 +883,13 @@ try {
   await db.patch("exceptionJob", { jobDescription: "A newly supplied JD" });
   exceptionJob = (await run("dashboard", { actorId: "exceptionTa" })).active.jobs[0];
   assert.ok(emailBlockers([exceptionJob]).some(c => c.key === reasonArgs.key), "Changed evidence reopens the task");
-  for (const prefix of ["jd_review", "linkedin_post", "suggestions", "excel_profiles", "chatgpt"]) {
+  for (const prefix of ["jd_review", "linkedin_post", "suggestions", "excel_profiles"]) {
     await run("taskException", { ...reasonArgs, key: `${prefix}:exceptionJob`, reason: `${prefix} unavailable today` });
   }
+  // Scoop CVs only (owner, 17 Nov; QA 9 Dec): the unsaved ChatGPT check no longer blocks the send.
+  await assert.rejects(() => run("emailPreflight", { actorId: "exceptionTa", jobId: "exceptionJob", link: "", confirmed: false }), "Without scoops the link is still asked for");
+  assert.equal((await run("emailPreflight", { actorId: "exceptionTa", jobId: "exceptionJob", link: "", confirmed: false, scoopsOnly: true })).ok, true, "A scoop-only email is not held by the ChatGPT check");
+  await run("taskException", { ...reasonArgs, key: "chatgpt:exceptionJob", reason: "chatgpt unavailable today" });
   assert.equal(await run("researchExceptionAllowed", { actorId: "exceptionTa", jobId: "exceptionJob" }), true);
   assert.equal((await run("emailPreflight", { actorId: "exceptionTa", jobId: "exceptionJob", link: "", confirmed: false })).ok, true, "100% activity email requires no CV when other checks pass");
   const activityMail = await run("beginMail", { actorId: "exceptionTa", jobId: "exceptionJob", applicationIds: [], subject: "Synthetic", sentTo: "director@example.invalid" });
