@@ -70,3 +70,23 @@ assert.equal(repo.linkEntry(mRow)?.level, null);
 assert.equal(repo.linkEntry(dRow)?.level, 1, "Deleting Mumbai L1 cannot change Delhi L1");
 assert.equal(repo.addLinkLevel(opening.id, ta.id, "m"), 1, "Mumbai L1 is free again once its rows left it (22 Oct)");
 console.log("Location validation, identity, L-sheet isolation, application inheritance, drafts and scoped exports passed.");
+
+// On the job already at another location, or none (11 Dec): the refusal names the application,
+// and moving it lets the same row go through - what "Move them to <location>?" does.
+const other = repo.users().find(u => u.id !== ta.id)!;
+for (const [slug, from] of [["move-from-mumbai", "m"], ["move-from-none", undefined]] as const) {
+  const url = `https://www.linkedin.com/in/${slug}`;
+  const first = repo.addLink(opening.id, url, ta.id, slug, "shortlisted", from);
+  const held = repo.linkToApplication(first, ta.id);
+  assert.ok(held.ok);
+  const second = repo.addLink(opening.id, url, other.id, slug, "shortlisted", "d");
+  repo.linkEntry(second)!.candidateId = repo.linkEntry(first)!.candidateId; // as the CV match does
+  const refused = repo.linkToApplication(second, other.id);
+  assert.ok(!refused.ok);
+  assert.deepEqual(refused.move, { applicationId: held.applicationId, from });
+  repo.assignWorkLocation(opening.id, "d", second, held.applicationId);
+  const moved = repo.linkToApplication(second, other.id);
+  assert.ok(moved.ok && moved.applicationId === held.applicationId, "moved, not made twice");
+  assert.equal(repo.application(held.applicationId)?.workLocationId, "d");
+}
+console.log("A candidate on another location is offered a move, and moves once.");

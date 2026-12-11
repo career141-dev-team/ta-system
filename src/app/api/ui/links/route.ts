@@ -217,7 +217,7 @@ export async function POST(req: Request) {
   if (read.action === "add") form.set("matchLater", "1");
   try {
     const r = await inline(() => RUN[read.action](form));
-    return answer(req, { ok: r.ok, message: r.message });
+    return answer(req, { ok: r.ok, message: r.message, confirm: r.confirm });
   } catch (e) {
     const url = isRedirectError(e) ? redirectUrl((e as { digest?: unknown }).digest) : null;
     if (!url || url.startsWith("/signin")) return signIn(req);

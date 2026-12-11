@@ -163,7 +163,21 @@ export function useInline(
     }
   }, [result, router, options]);
 
-  const run = (formData: FormData) => startTransition(() => dispatch(formData));
+  const sent = useRef<FormData | null>(null);
+  const run = (formData: FormData) => {
+    sent.current = formData;
+    startTransition(() => dispatch(formData));
+  };
+
+  // A refusal that asks first (move to another location): Yes sends the same form again.
+  useEffect(() => {
+    const ask = result?.confirm;
+    const form = sent.current;
+    sent.current = null;
+    if (!ask || !form || !window.confirm(ask.question)) return;
+    form.set("move", ask.move);
+    run(form);
+  }, [result]);
 
   return { result, pending, run };
 }

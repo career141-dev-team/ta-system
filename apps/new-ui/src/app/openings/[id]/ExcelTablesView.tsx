@@ -366,8 +366,10 @@ export default function ExcelTablesView() {
     if (liveError) say(liveError, undefined, true);
   }
   // One old-table action; its sentence is said, then the table is read again.
-  const send = async (body: Record<string, unknown>) => {
-    const res = await sendLink(body);
+  const send = async (body: Record<string, unknown>, ask = true) => {
+    let res = await sendLink(body);
+    // Already on this job at another location: asked first, then sent again.
+    if (ask && res.confirm && window.confirm(res.confirm.question)) res = await sendLink({ ...body, move: res.confirm.move });
     say(res.message, undefined, !res.ok);
     void reload();
     return res.ok;
@@ -628,7 +630,7 @@ export default function ExcelTablesView() {
     }
     if (signedIn && job) {
       // Interested is the old table's Yes (it shortlists and claims them too).
-      void send(fromYes ? { do: "interest", openingId: job, entryId: x.id, interest: "interested" } : { do: "toPipeline", openingId: job, entryId: x.id });
+      void send(fromYes ? { do: "interest", openingId: job, entryId: x.id, interest: "interested" } : { do: "toPipeline", openingId: job, entryId: x.id }, !quiet); // bulk never asks: one box per row
       return true;
     }
     edit(x.id, { pipeline: "TA Follow-up", interest: "yes", why: undefined });
