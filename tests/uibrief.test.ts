@@ -5,7 +5,7 @@
  * Lanka Tiles, and Create would have added it.
  */
 import fs from "node:fs";
-import { briefTurn, cleanBrief, knownClient, named, type BriefFields } from "../convex/ui/briefRules";
+import { briefTurn, cleanBrief, knownClient, named, statedClient, type BriefFields } from "../convex/ui/briefRules";
 
 let pass = 0, fail = 0;
 const eq = (l: string, got: unknown, want: unknown) => {
@@ -74,6 +74,28 @@ eq("stops at the desk's daily AI allowance", src.includes("AI_DAY_LIMIT_USD"), t
 eq("every call is in the ledger as 'brief'", src.includes('feature: "brief"'), true);
 eq("has a time limit", /TIMEOUT_MS = 20_000/.test(src), true);
 eq("saves nothing (no mutation besides the ledger)", (src.match(/runMutation\(/g) ?? []).length, 1);
+
+// QA 11 Dec 2026: the client line, never an extra field; confidential switched on.
+const DESK = [...CLIENTS, "Test Client"];
+const north = cleanBrief({ role: "Senior Accountant", client: "", extra: [{ label: "Client", value: "NORTHGATE TRADING COMPANY" }] }, DESK, TEAM, "SENIOR ACCOUNTANT\n\nAbout the job\nClient NORTHGATE TRADING COMPANY · Location Colombo 03");
+eq("Client line read", north?.fields.client, "NORTHGATE TRADING COMPANY");
+eq("no Client extra field", (north?.fields.extra ?? []).some((e) => /client/i.test(e.label)), false);
+const sample = cleanBrief({ client: "" , extra: [{ label: "Company", value: "SAMPLE FOODS LANKA (PVT) LTD" }]}, DESK, TEAM, "Client SAMPLE FOODS LANKA (PVT) LTD · Location Colombo, Kandy, Galle · Package LKR 120,000");
+eq("Client with (PVT) LTD", sample?.fields.client, "SAMPLE FOODS LANKA (PVT) LTD");
+eq("no Company extra field", (sample?.fields.extra ?? []).length, 0);
+const driver = cleanBrief({ client: "" }, DESK, TEAM, "need a driver for our new site. company is Harbour Logistics Pvt Ltd. Trincomalee. 5 yrs min.");
+eq("company is X", driver?.fields.client, "Harbour Logistics Pvt Ltd");
+const holdings = cleanBrief({ client: "Test Client" }, DESK, TEAM, "Client: TEST CLIENT HOLDINGS (PVT) LTD\nNeed an accountant.");
+eq("full name, not the desk's shorter one", holdings?.fields.client, "TEST CLIENT HOLDINGS (PVT) LTD");
+eq("…and a new client", holdings?.fields.clientKnown, false);
+const same = cleanBrief({ client: "" }, DESK, TEAM, "Client: Test Client (Pvt) Ltd · Colombo");
+eq("only (Pvt) Ltd differs = the desk client", same?.fields.client, "Test Client");
+eq("'Client' label alone names no desk client", named("Test Client", "Client NORTHGATE TRADING"), false);
+const conf = cleanBrief({ client: "" }, DESK, TEAM, "HEAD OF DIGITAL\nClient CONFIDENTIAL - a leading private bank · Location Colombo 01\nStrictly confidential search.");
+eq("confidential switched on", conf?.fields.confidential, true);
+eq("confidential is no client name", conf?.fields.client, "");
+eq("plain JD not confidential", north?.fields.confidential, undefined);
+eq("statedClient stops at the dot", statedClient("company is Harbour Logistics Pvt Ltd. Trincomalee").name, "Harbour Logistics Pvt Ltd");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

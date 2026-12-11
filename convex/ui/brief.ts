@@ -40,6 +40,7 @@ const fields = v.object({
   nice: v.optional(v.string()),
   salary: v.optional(v.string()),
   extra: v.optional(v.array(v.object({ label: v.string(), value: v.string() }))),
+  confidential: v.optional(v.boolean()),
 });
 
 export const read = action({

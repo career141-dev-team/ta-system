@@ -1022,14 +1022,14 @@ function attach(f: File, setFile: (n: string) => void, setText: (fn: (x: string)
 type BriefFields = {
   role: string; client: string; clientKnown: boolean; locations: Loc[]; priority: number | null;
   team: string[]; musts: string; hiringFor: "Local" | "Expat"; gender: "Any" | "Female" | "Male";
-  nice?: string; salary?: string; extra?: { label: string; value: string }[];
+  nice?: string; salary?: string; extra?: { label: string; value: string }[]; confidential?: boolean;
 };
 type BriefReply = { ok: true; fields: BriefFields; read: string[]; reply: string } | { ok: false; message: string };
 
 const toFields = (x: Read): BriefFields => ({
   role: x.role, client: x.client, clientKnown: x.clientKnown, locations: x.locations.map((l) => ({ city: l.city, people: l.people })), priority: x.priority, team: x.team, musts: x.musts,
   hiringFor: x.hiringFor === "Expat" ? "Expat" : "Local", gender: x.gender === "Female" || x.gender === "Male" ? x.gender : "Any",
-  nice: x.nice, salary: x.salary, extra: x.extra.filter((e) => e.label.trim() && e.value.trim()),
+  nice: x.nice, salary: x.salary, extra: x.extra.filter((e) => e.label.trim() && e.value.trim()), confidential: x.confidential,
 });
 /** AURA's fields laid over the sheet's; switches the brief does not hold are kept. */
 const fromFields = (f: BriefFields, x: Read, read: string[]): Read => ({
@@ -1039,6 +1039,8 @@ const fromFields = (f: BriefFields, x: Read, read: string[]): Read => ({
   priority: f.priority && f.priority >= 1 && f.priority <= 5 ? (f.priority as Priority) : x.priority,
   team: f.team, musts: f.musts, hiringFor: f.hiringFor, gender: f.gender,
   nice: f.nice ?? x.nice, salary: f.salary ?? x.salary, extra: f.extra ?? x.extra,
+  // A JD that says confidential turns the switch on (QA 11 Dec 2026); it is never turned off by AURA.
+  confidential: x.confidential || !!f.confidential,
   read: [...new Set([...x.read, ...read])],
 });
 

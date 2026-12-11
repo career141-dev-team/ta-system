@@ -30,6 +30,9 @@ export interface RoutablePost {
   channel?: string;
   campaignCode?: string;
   externalUrl?: string | null;
+  /** The public job page (QA 11 Dec 2026): its job number routes too, so a post whose
+   *  Recruiter link is missing - or holds the public link - still gets its applicants. */
+  publicUrl?: string | null;
   postedAt?: number | null;
   status: string;
   /**
@@ -379,7 +382,7 @@ export function routeShared<P extends RoutablePost>(
 
   const jobNo = linkedinJobId(input.body) ?? linkedinJobId(input.subject);
   if (jobNo) {
-    const byUrl = live.filter((p) => linkedinJobId(p.externalUrl) === jobNo);
+    const byUrl = live.filter((p) => linkedinJobId(p.externalUrl) === jobNo || linkedinJobId(p.publicUrl) === jobNo);
     if (byUrl.length >= 1) {
       const [primary, ...rest] = [...byUrl].sort(newestLiveFirst);
       const others = new Map<string, P>();
