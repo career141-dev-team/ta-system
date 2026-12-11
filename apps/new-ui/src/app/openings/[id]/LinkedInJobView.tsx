@@ -1,7 +1,7 @@
 "use client";
 
 import { ViewSkeleton } from "@/app/Skeleton";
-import { door, jobFromAddress, useDoorMutation, useDoorQuery, useLive, type Answer, type DoorDone, cvUrl } from "@/lib/backend";
+import { door, jobFromAddress, useDoorMutation, useDoorQuery, useLive, type Answer, type DoorDone, cvUrl, candidateCall } from "@/lib/backend";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
@@ -22,6 +22,7 @@ import { STAGES } from "./pipelineRules";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import { useJdApproved } from "./jdState";
+import { nearTitle } from "./postTitle";
 import { FIELD_PILL, educationText, useAllPlaces } from "./filters";
 import WorkdayBlocked from "./WorkdayBlocked";
 import { useLiftMenu } from "./liftMenu";
@@ -93,6 +94,8 @@ type Post = {
   city: string;
   country: string;
   owner: string;
+  /** Signed in: the owner's user id (null = nobody), which decides who sees the post. */
+  ownerId?: string | null;
   channel: Channel;
   code?: string;
   recruiterLink: string;
@@ -200,13 +203,14 @@ const count = (p: Post & { waiting?: number }, t: Tab) => (t === "new" && p.wait
  *  posts') applicants on the right, each to be shortlisted or marked not a fit. */
 type DoorPosts = Answer<{
   me: string;
-  posts: { id: string; title: string; status: Status; channel: string; aliases: string[]; city: string; country: string; code: string | null; link: string; publicLink: string; referee?: boolean; owner: string; today: number; waiting?: number }[];
+  posts: { id: string; title: string; status: Status; channel: string; aliases: string[]; city: string; country: string; code: string | null; link: string; publicLink: string; referee?: boolean; owner: string; ownerId?: string | null; today: number; waiting?: number }[];
 }>;
 type DoorApps = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; postId?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
+type DoorPerson = Extract<DoorApps, { ok: true }>["people"][number];
 // A post's applicant by its stage: still to look at, shortlisted (any stage after), or turned down.
 const tabOf = (stage: string): Tab => (stage === "new_cvs" || stage === "matched_candidates" ? "new" : stage === "rejected" ? "notfit" : "shortlisted");
 const firstName = (n?: string) => n?.split(" ")[0];
@@ -240,7 +244,7 @@ export default function LinkedInJobView() {
     if (realPosts?.ok)
       setPosts((old) =>
         realPosts.posts.map((p) => ({
-          id: p.id, title: p.title, aliases: p.aliases, city: p.city, country: p.country, owner: p.owner,
+          id: p.id, title: p.title, aliases: p.aliases, city: p.city, country: p.country, owner: p.owner, ownerId: p.ownerId ?? null,
           channel: (["linkedin", "facebook", "email_campaign"].includes(p.channel) ? p.channel : "linkedin") as Channel,
           code: p.code ?? undefined, recruiterLink: p.link, publicLink: p.publicLink, referee: p.referee, status: p.status, today: p.today, waiting: p.waiting,
           more: ZERO(), applicants: old.find((o) => o.id === p.id)?.applicants ?? NONE(),
@@ -249,8 +253,12 @@ export default function LinkedInJobView() {
   }
   // The TA System's visibility: a lead sees every post, a TA only the posts they own
   // (plus the All posts pool of those). Other TAs' claimed people still show, locked.
-  const posts = allPosts.filter((p) => me.lead || p.owner === me.first);
-  const canEdit = (p: Post) => me.lead || p.owner === me.first;
+  // Signed in it is by the owner's id, not the first name (two people can share one), and a
+  // post nobody owns shows to the team (QA 9 Dec: TAs could not find their Recruiter applicants).
+  const meId = realPosts?.ok ? realPosts.me : null;
+  const ownsPost = (p: Post) => (meId ? !p.ownerId || p.ownerId === meId : p.owner === me.first);
+  const posts = allPosts.filter((p) => me.lead || ownsPost(p));
+  const canEdit = (p: Post) => me.lead || ownsPost(p);
   const [chosen, setChosen] = useState<string>(POSTS[0].id);
   // Eight rows a tab; "Show N more" opens the rest, until the post or tab changes.
   const [fullKey, setFullKey] = useState("");
@@ -318,13 +326,34 @@ export default function LinkedInJobView() {
   const post = all ? undefined : (posts.find((p) => p.id === chosen) ?? posts[0]);
   const listKey = `${chosen}-${tab}`;
   const realApps = useDoorQuery(door.postApplicants, job && post ? { openingId: job, postId: post.id, limit: 200 } : "skip") as DoorApps | undefined;
+  // All posts, signed in: one read of the whole pool, new CVs with no post included (as old AURA).
+  const realPool = useDoorQuery(door.postApplicants, job && all ? { openingId: job, limit: 400 } : "skip") as DoorApps | undefined;
   const [seenApps, setSeenApps] = useState<DoorApps | undefined>(undefined);
+  const [pool, setPool] = useState<{ a: Applicant; postId: string; postTitle: string; tab: Tab }[]>([]);
+  const [seenPool, setSeenPool] = useState<DoorApps | undefined>(undefined);
+  if (realPool !== seenPool) {
+    setSeenPool(realPool);
+    if (realPool?.ok)
+      setPool(
+        realPool.people.map((x) => ({
+          a: toApplicant(x, realPool),
+          postId: x.postId ?? "",
+          postTitle: allPosts.find((p) => p.id === x.postId)?.title ?? "No post",
+          tab: tabOf(x.stage),
+        })),
+      );
+  }
   if (realApps !== seenApps) {
     setSeenApps(realApps);
     if (realApps?.ok && post) {
       const by = NONE();
-      for (const x of realApps.people)
-        by[tabOf(x.stage)].push({
+      for (const x of realApps.people) by[tabOf(x.stage)].push(toApplicant(x, realApps));
+      const pid = post.id;
+      setPosts((l) => l.map((p) => (p.id === pid ? { ...p, applicants: by } : p)));
+    }
+  }
+  function toApplicant(x: DoorPerson, d: { me: string; names: Record<string, string> }): Applicant {
+    return {
           id: x.id, candidateId: x.candidateId, cv: cvUrl({ app: x.id }), name: x.name, title: x.title ?? "", location: x.location ?? "", company: x.company ?? "", applied: ago(x.addedAt),
           // fit 0 = not scored yet; the row and filters treat it so.
           linkedin: x.linkedinUrl ?? undefined,
@@ -332,12 +361,9 @@ export default function LinkedInJobView() {
           age: x.age, gender: x.gender, qualification: x.qualification, education: x.education, certifications: x.certifications,
           industries: x.industries, school: x.school ?? undefined, nationality: x.nationality ?? undefined, country: x.country ?? undefined,
           career: x.jobs?.length ? x.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
-          lockedBy: x.ownerId && x.ownerId !== realApps.me ? firstName(realApps.names[x.ownerId]) ?? "another TA" : undefined,
+          lockedBy: x.ownerId && x.ownerId !== d.me ? firstName(d.names[x.ownerId]) ?? "another TA" : undefined,
           movedFrom: x.movedFrom,
-        });
-      const pid = post.id;
-      setPosts((l) => l.map((p) => (p.id === pid ? { ...p, applicants: by } : p)));
-    }
+    };
   }
   // One backend answer: a refusal in words, or nothing (the lists re-read themselves).
   const saved = async (call: Promise<unknown>, bold: string, rest: string) => {
@@ -363,9 +389,10 @@ export default function LinkedInJobView() {
   };
   const live = posts.filter((p) => p.status === "live");
   // The applicants on show: one post's, or every post's together (one pool).
-  const rows: { a: Applicant; postId: string; postTitle: string }[] = (all ? posts : post ? [post] : []).flatMap((p) =>
-    p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })),
-  );
+  const rows: { a: Applicant; postId: string; postTitle: string }[] =
+    all && job
+      ? pool.filter((r) => r.tab === tab)
+      : (all ? posts : post ? [post] : []).flatMap((p) => p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })));
   const people = rows.map(({ a }) => toPerson(a));
   const facts = useChipFacts(job, people.map((p) => p.candidateId ?? p.id));
   // "Local" for this list means the post's country (Sri Lanka until the post says otherwise).
@@ -582,7 +609,8 @@ export default function LinkedInJobView() {
                 </button>
               </li>
             )}
-            {posts.length > 1 && (
+            {/* Signed in, All posts also holds new CVs with no post, so it is there with one post too. */}
+            {(posts.length > 1 || (!!job && posts.length > 0)) && (
               <li>
                 <PostCard on={all} onClick={() => choose(ALL)} dot="bg-ink" title="All posts" sub="Every applicant, one pool" chip={`${waiting} new applicants`} chipClass="bg-info-soft text-info" />
               </li>
@@ -608,6 +636,8 @@ export default function LinkedInJobView() {
               </li>
             ))}
           </ul>
+          {job && <SubjectTest openingId={job} />}
+          {job && <Unmatched openingId={job} posts={allPosts.map((p) => ({ id: p.id, title: p.title }))} />}
         </aside>
 
         {/* The chosen post (or all posts). Its left border is the design's divider. */}
@@ -887,7 +917,7 @@ export default function LinkedInJobView() {
 
       {notice && <Toast key={notice.n} bold={notice.bold} rest={notice.rest} warn={notice.warn} />}
       {readingShown && reading && <CvPreview key={cvN} ref={cvBox} from={cvFrom} name={reading.name} title={reading.title} src={reading.cv} appId={job ? reading.id : undefined} openingId={job ?? undefined} onClose={() => setReadingOpen(false)} />}
-      {dialogShown && editing && <PostDialog ref={dialog} post={editing === "new" ? null : editing} titles={allPosts.filter((p) => editing === "new" || p.id !== editing.id).map((p) => p.title.toLowerCase())} onClose={() => setDialogOpen(false)} onSave={savePost} />}
+      {dialogShown && editing && <PostDialog ref={dialog} post={editing === "new" ? null : editing} others={allPosts.filter((p) => editing === "new" || p.id !== editing.id)} onClose={() => setDialogOpen(false)} onSave={savePost} onOpen={(id) => (setDialogOpen(false), choose(id))} />}
       {moveShown && moving && post && (
         <MoveDialog
           ref={moveBox}
@@ -964,8 +994,11 @@ function PostHeader({
   const postWhy = emptyWhy || (!targets.length ? "There is no live post to move them to" : "");
   const toLive = post.status !== "live";
   const JD_APPROVED = useJdApproved();
-  const liveWhy = toLive && !JD_APPROVED ? "The job description is not approved yet" : "";
+  // A LinkedIn post goes live only with its Recruiter link (11 Dec 2026, ui/posts NO_LINK).
+  const noLink = post.channel === "linkedin" && !post.recruiterLink;
+  const liveWhy = !toLive ? "" : !JD_APPROVED ? "The job description is not approved yet" : noLink ? "Paste the Recruiter link first (⋯ › Edit post)" : "";
   const statusWhy = noRights || liveWhy;
+  const [sure, setSure] = useState(false);
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
@@ -992,6 +1025,19 @@ function PostHeader({
         <p className="-mt-1 text-small text-ink-3">{noRights}.</p>
       ) : (
         liveWhy && <p className="-mt-1 text-small text-warn">{liveWhy}, so this post cannot go live.</p>
+      )}
+      {/* A draft left behind after the JD was approved still collects applicants
+          (11 Dec 2026): say so, and offer both ways out. */}
+      {canEdit && post.status === "draft" && JD_APPROVED && (
+        <p role="status" className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm bg-warn-soft px-3 py-2 text-small text-warn">
+          JD approved — set this post live, or delete it if it is a copy{applicants ? " (move its CVs to the live post first)" : ""}.
+          <button type="button" disabled={!!liveWhy} title={liveWhy || undefined} onClick={() => onStatus("live")} className="font-medium underline disabled:no-underline disabled:opacity-50">
+            Go live
+          </button>
+          <button type="button" onClick={() => (sure ? onDelete() : setSure(true))} onBlur={() => setSure(false)} className="font-medium underline">
+            {sure ? "Press again to delete" : "Delete"}
+          </button>
+        </p>
       )}
 
       <dl className="flex flex-wrap gap-3.5">
@@ -1165,10 +1211,93 @@ function PostMenu({ post, reopenWhy, onEdit, onClose, onReopen, onDelete }: { po
   );
 }
 
+/** "Test an application subject" (the old post manager's check, 11 Dec 2026): where an
+ *  application email with this subject would be filed - the mail reader's own rule. */
+function SubjectTest({ openingId }: { openingId: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [asked, setAsked] = useState("");
+  const got = useDoorQuery(door.postSubject, asked ? { openingId, subject: asked } : "skip") as Answer<{ message: string; here: boolean }> | undefined;
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-3 text-caption font-medium text-brand hover:underline">
+        Test an application subject
+      </button>
+    );
+  return (
+    <form
+      className="mt-3 flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setAsked(text.trim());
+      }}
+    >
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste an application email's subject" aria-label="Application email subject" className={FIELD} autoFocus />
+      <div className="flex gap-2">
+        <button type="submit" disabled={!text.trim()} className={BTN + " bg-ink text-white hover:bg-marker disabled:opacity-40"}>Test</button>
+        <button type="button" onClick={() => { setOpen(false); setAsked(""); setText(""); }} className={GHOST}>Close</button>
+      </div>
+      {asked && (
+        <p role="status" className={"text-caption " + (!got ? "text-ink-3" : got.ok ? (got.here ? "text-success" : "text-ink-2") : "text-danger")}>
+          {!got ? "Checking…" : got.message}
+        </p>
+      )}
+    </form>
+  );
+}
+
+type UnmatchedRow = { candidateId: string; name: string | null; subject: string | null; receivedAt: number; hasCv: boolean; postId: string | null };
+
+/** Applicants of the last 14 days whose email matched no post but whose subject names
+ *  this job (ui/posts:unmatched; 11 Dec 2026). Add = the old /intake "Place": into New
+ *  CVs on the post, exactly as if the email had routed. */
+function Unmatched({ openingId, posts }: { openingId: string; posts: { id: string; title: string }[] }) {
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState("");
+  const got = useDoorQuery(door.postUnmatched, { openingId }) as Answer<{ rows: UnmatchedRow[] }> | undefined;
+  const rows = got?.ok ? got.rows : [];
+  if (!rows.length) return null;
+  const add = async (r: UnmatchedRow, postId: string | null) => {
+    setBusy(r.candidateId);
+    const res = await candidateCall({ do: "placeUnmatched", candidateId: r.candidateId, openingId, target: postId ? `${openingId}:${postId}` : openingId });
+    setBusy("");
+    setDone((d) => ({ ...d, [r.candidateId]: res.message }));
+  };
+  return (
+    <div className="mt-3">
+      <button type="button" onClick={() => setOpen(!open)} className="text-caption font-medium text-warn hover:underline">
+        {rows.length} {rows.length === 1 ? "applicant" : "applicants"} matched no post {open ? "▴" : "▾"}
+      </button>
+      {open && (
+        <ul className="mt-2 max-h-[14rem] space-y-2 overflow-y-auto">
+          {rows.map((r) => {
+            const post = posts.find((p) => p.id === r.postId) ?? posts[0] ?? null;
+            return (
+              <li key={r.candidateId} className="rounded-sm border border-border bg-surface px-3 py-2">
+                <p className="text-small font-medium text-ink">{r.name ?? "Name not readable"}{r.hasCv ? "" : " · no CV"}</p>
+                <p className="truncate text-caption text-ink-3" title={r.subject ?? ""}>{r.subject ?? "No subject kept"}</p>
+                {done[r.candidateId] ? (
+                  <p role="status" className="mt-1 text-caption text-ink-2">{done[r.candidateId]}</p>
+                ) : (
+                  <button type="button" disabled={busy === r.candidateId} onClick={() => add(r, post?.id ?? null)} className={GHOST + " mt-1"}>
+                    {busy === r.candidateId ? "Adding…" : `Add to ${post ? post.title : "this opening"}`}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Add a post (the design's popup, Figma 789:6080) and Edit post, one window: the
  *  title candidates see, where it is posted and whether it is live now (new posts),
  *  the two links, other names, city, country and the recruiter. */
-function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObject<HTMLDivElement | null>; post: Post | null; titles: string[]; onClose: () => void; onSave: (p: Post, isNew: boolean) => void }) {
+function PostDialog({ ref: root, post, others, onClose, onSave, onOpen }: { ref: RefObject<HTMLDivElement | null>; post: Post | null; others: Post[]; onClose: () => void; onSave: (p: Post, isNew: boolean) => void; onOpen: (id: string) => void }) {
+  const titles = others.map((p) => p.title.toLowerCase());
   const isNew = !post;
   const me = useMe();
   const JD_APPROVED = useJdApproved();
@@ -1176,6 +1305,9 @@ function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObje
   const [referee, setReferee] = useState(post?.referee ?? false);
   const channel: Channel = post?.channel ?? "linkedin";
   const liveNow = JD_APPROVED;
+  // The same job written a little differently (11 Dec 2026: one opening held "Assistant
+  // Manager – Strategic Planning & Insights" three times, so its applicants split).
+  const twin = isNew && title.trim().length > 3 ? others.find((p) => nearTitle(p.title, title)) : undefined;
   useGSAP(
     () => {
       gsap.from("[data-veil]", { opacity: 0, duration: DUR.fast });
@@ -1205,7 +1337,14 @@ function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObje
       }
     };
     check("title", titles.includes(title.trim().toLowerCase()) ? "This opening already has a post with this title" : "");
-    check("recruiterLink", v("recruiterLink") && !isUrl(v("recruiterLink")) ? "That is not a link" : "");
+    check(
+      "recruiterLink",
+      channel === "linkedin" && !v("recruiterLink")
+        ? "Paste the Recruiter link first, so every applicant reaches this post"
+        : v("recruiterLink") && !isUrl(v("recruiterLink"))
+          ? "That is not a link"
+          : "",
+    );
     check("publicLink", v("publicLink") && !/^(https?:\/\/)?(www\.)?linkedin\.com\/jobs\/view\/\S+/i.test(v("publicLink")) ? "A public link looks like linkedin.com/jobs/view/…" : "");
     if (!form.reportValidity()) return;
     const base: Post = post ?? {
@@ -1263,9 +1402,17 @@ function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObje
             <span className={CAPTION + " mb-1 block pl-3 text-ink-3"}>Title candidates will see</span>
             <input autoFocus name="title" value={title} onChange={(e) => (e.target.setCustomValidity(""), setTitle(e.target.value))} placeholder="Job Name" aria-label="Job Name" className={FIELD} />
           </label>
+          {twin && (
+            <p role="status" className="-mt-1 flex flex-wrap items-center gap-x-2 rounded-sm bg-warn-soft px-3 py-2 text-caption text-warn">
+              This opening already has &ldquo;{twin.title}&rdquo;{twin.owner ? ` by ${twin.owner}` : ""}. Edit that one instead?
+              <button type="button" onClick={() => onOpen(twin.id)} className="font-medium underline">
+                Open it
+              </button>
+            </p>
+          )}
           {channel === "linkedin" ? (
             <>
-              {field("recruiterLink", "Recruiter link · files applications to this post", post?.recruiterLink, "linkedin.com/talent/hire/…")}
+              {field("recruiterLink", "Recruiter link · needed · files applications to this post", post?.recruiterLink, "linkedin.com/talent/hire/…")}
               {field("publicLink", "Public link · sent to candidates", post?.publicLink, "linkedin.com/jobs/view/…")}
             </>
           ) : (

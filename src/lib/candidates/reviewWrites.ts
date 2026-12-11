@@ -1,6 +1,7 @@
 import { repo } from "@/data/store";
 import type { User } from "@/data/types";
 import { noticePeriodToDays } from "@/lib/answered";
+import { detailsRefusal } from "@/lib/uiCvBox";
 import { decideOn, type OpeningWriteDeps } from "@/lib/openings/writes";
 
 const REVIEW_NOTE_MAX = 2000;
@@ -21,6 +22,9 @@ export type CandidateReviewWrite =
       currentDesignation: string;
       currentCompany: string;
       customDetails: CandidateReviewDetail[];
+      /** Left out = unchanged; "" = cleared. */
+      gender?: string;
+      age?: string;
     }
   | { action: "add_note"; note: string }
   | { action: "remove_note"; noteId: string };
@@ -88,6 +92,9 @@ export async function writeCandidateReview(
     return { ok: true, message: "Note removed." };
   }
 
+  const refusal = detailsRefusal(input.gender, input.age);
+  if (refusal) return { ok: false, status: 400, message: refusal };
+
   const candidate = repo.candidate(app.candidateId);
   if (!candidate) return { ok: false, status: 404, message: "That candidate no longer exists." };
   deps.invalidateCandidate(candidate.id);
@@ -123,6 +130,15 @@ export async function writeCandidateReview(
   const company = input.currentCompany.trim() || null;
   if (designation !== ((freshCandidate.currentTitle ?? "").trim() || null)) patch.currentTitle = designation;
   if (company !== ((freshCandidate.currentEmployer ?? "").trim() || null)) patch.currentEmployer = company;
+
+  if (input.gender !== undefined && (input.gender || null) !== (freshCandidate.gender ?? null)) {
+    patch.gender = input.gender || null;
+    patch.genderSource = input.gender ? "desk" : null;
+  }
+  // An age from the birth date is worked out each day; a typed one would never show.
+  if (input.age !== undefined && (!freshCandidate.ageSource || freshCandidate.ageSource === "entered")) {
+    patch.age = input.age ? Number(input.age) : null;
+  }
 
   try {
     repo.saveReviewDetails(app.id, app.candidateId, customNotes, patch);

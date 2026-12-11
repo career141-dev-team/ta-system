@@ -1,7 +1,7 @@
 /**
  * The new UI's Prepared CV (D6, 19 Nov): the CV with the CAREER141 box stamped,
  * by application (?app=), with the same one-off box details and position the old
- * route takes (designation, company, current, expected, notice, notes, x, y,
+ * route takes (designation, company, current, expected, notice, age, notes, x, y,
  * width; ?layout=1 for where the box sits). It runs the old route itself.
  */
 import { NextResponse } from "next/server";

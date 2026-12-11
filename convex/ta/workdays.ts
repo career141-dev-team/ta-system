@@ -32,6 +32,7 @@ import {
   checksForWorkType,
   validateCarry,
   workdayDate,
+  workdayEnd,
   type WorkdayCheck,
   type WorkdayJobView,
   type WorkdayView,
@@ -989,8 +990,8 @@ async function staleDaysOf(ctx: MutationCtx, userId: Id<"users">) {
 async function recoverStaleDay(ctx: MutationCtx, day: Doc<"taWorkdays">) {
   await autoCompleteWorkday(ctx, day._id);
   if ((await ctx.db.get(day._id))?.finishedAt === undefined) {
-    const midnight = Date.parse(`${day.date}T00:00:00+05:30`) + 86400000;
-    await closeWorkday(ctx, day, midnight, "expired");
+    // Closed when the day ended: 5 AM the next morning (owner, 11 Dec 2026), not midnight.
+    await closeWorkday(ctx, day, workdayEnd(day.date), "expired");
   }
 }
 
@@ -1303,7 +1304,10 @@ export const emailPreflight = internalMutation({
     await refreshWorkdayChecks(ctx, args.jobId, user._id);
     const result = await jobView(ctx, day, entry, Date.now());
     const location = requireWorkLocation((await ctx.db.get(args.jobId))!, args.workLocationId);
-    const blockers = emailBlockers([result]).filter(c => !location || !["director_cv", "midday_email", "mail"].includes(c.key.split(":")[0]));
+    // A scoop-only email needs no ChatGPT link (17 Nov), so its unsaved check must not hold it either:
+    // the send waived the link but the check still blocked, so scoop EODs could not go (QA 9 Dec).
+    const blockers = emailBlockers([result]).filter(c => !location || !["director_cv", "midday_email", "mail"].includes(c.key.split(":")[0]))
+      .filter(c => !(args.scoopsOnly && c.key.startsWith("chatgpt:")));
     const reasons = blockers.map(c => `${c.label}: ${c.progress ?? "needs action"}`);
     if (location) {
       const emails = (await dailyEmailsFor(ctx, user._id, args.jobId, day.date)).filter(e => inWorkLocation(e, location.id));

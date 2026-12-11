@@ -16,6 +16,8 @@ export type BoxContent = {
   expectedSalary?: string;
   notice?: string;
   age?: string;
+  /** Kept with the details; never printed in the box (owner, 11 Dec 2026). */
+  gender?: string;
   /** Fields the TA adds by name on a card with no CV ("Visa status"...). */
   extra?: { name: string; value: string }[];
   notes: string[];
@@ -55,6 +57,56 @@ export function boxLines(c: BoxContent): string[] {
   return l;
 }
 
+/** One note as typed, made into the notes it holds (QA 11 Dec 2026: "note x / y", or two
+ *  lines, or two details with a gap, went in as one note). A new line, a slash with a
+ *  space beside it, a bullet or a gap of two spaces starts a new note; "- " in front goes. */
+export function splitNote(s: string): string[] {
+  return s
+    .split(/\n|\s\/|\/\s|\s*[•·]\s*|\s{2,}/)
+    .map((n) => n.replace(/^\s*(?:[-*–>]+|\d+[.)])\s*/, "").trim())
+    .filter(Boolean);
+}
+export const tidyNotes = (c: BoxContent): BoxContent => ({ ...c, notes: c.notes.flatMap(splitNote) });
+
+const LINE_KEYS: [string, keyof Omit<BoxContent, "notes" | "extra">][] = [
+  ["CURRENT DESIGNATION", "designation"],
+  ["CURRENT COMPANY", "company"],
+  ["CURRENT SALARY", "currentSalary"],
+  ["EXPECTED SALARY", "expectedSalary"],
+  ["NOTICE PERIOD", "notice"],
+  ["AGE", "age"],
+];
+/** The box as the TA typed it in place, read back into its details: "LABEL - value"
+ *  lines, and everything under "NOTE:-" a note each. A line taken out empties its detail. */
+export function fromLines(text: string, was: BoxContent): BoxContent {
+  const out: BoxContent = { notes: [], ...(was.gender ? { gender: was.gender } : {}) };
+  const extra: { name: string; value: string }[] = [];
+  let inNotes = false;
+  for (const raw of text.split("\n")) {
+    const l = raw.trim();
+    if (!l || /^CAREER141 CANDIDATE$/i.test(l)) continue;
+    if (/^NOTES?\s*:?-?$/i.test(l)) {
+      inNotes = true;
+      continue;
+    }
+    if (inNotes) {
+      out.notes.push(...splitNote(l));
+      continue;
+    }
+    const m = l.match(/^([^-:]+?)\s*[-:]\s*(.*)$/);
+    const key = m && LINE_KEYS.find(([label]) => label === m[1].trim().toUpperCase());
+    if (m && key) out[key[1]] = m[2].trim() || undefined;
+    else if (m) {
+      const name = (was.extra ?? []).find((e) => e.name.toUpperCase() === m[1].trim().toUpperCase())?.name ?? m[1].trim();
+      extra.push({ name, value: m[2].trim() });
+    } else out.notes.push(...splitNote(l));
+  }
+  // Fields added by name and left empty are kept, as the details below the CV show them.
+  for (const e of was.extra ?? []) if (!e.value && !extra.some((x) => x.name === e.name)) extra.push(e);
+  if (extra.length) out.extra = extra;
+  return out;
+}
+
 // The details a TA names in a sentence: "expected salary 600k, notice 1 month".
 const FIELDS: [keyof Omit<BoxContent, "notes">, RegExp][] = [
   ["currentSalary", /current\s+(?:salary|pay|package)/],
@@ -75,12 +127,14 @@ const LABEL: Record<string, string> = {
 
 function readDetails(text: string): Partial<BoxContent> {
   const out: Partial<BoxContent> = {};
+  let inNotes = false;
   for (const part of text.split(/,|;|\n|\band\b(?=\s+(?:current|expected|notice|designation|company|title|note))/i)) {
     const p = part.trim();
     const low = p.toLowerCase();
     const note = low.match(/\bnote[s]?\s*(?:[:=-]|to say|that|is)?\s*(.+)/i);
     if (note) {
-      out.notes = [...(out.notes ?? []), p.slice(p.length - note[1].length).trim()];
+      inNotes = true;
+      out.notes = [...(out.notes ?? []), ...splitNote(p.slice(p.length - note[1].length))];
       continue;
     }
     for (const [key, re] of FIELDS) {
@@ -91,14 +145,19 @@ function readDetails(text: string): Partial<BoxContent> {
         .replace(/^\s*(?:is|=|:|-|to|as|of|at)\s*/i, "")
         .trim();
       if (v) (out as Record<string, string>)[key] = v;
+      inNotes = false;
       break;
     }
+    // After "note ...", the next lines that name no detail are more notes (QA 11 Dec 2026).
+    if (inNotes && p && !FIELDS.some(([, re]) => re.test(low))) out.notes = [...(out.notes ?? []), ...splitNote(p)];
   }
   return out;
 }
 
 /** `asked`: no command was read, so the reply is only a guess off the CV's text -
  *  signed in, AURA (Haiku) answers instead (D11 item 4). */
+const ORDINAL: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5 };
+
 export type AgentResult = { box: Box | null; reply: string; asked?: true };
 
 export function runAgent(input: string, box: Box | null, start: BoxContent, cvText: string): AgentResult {
@@ -108,8 +167,8 @@ export function runAgent(input: string, box: Box | null, start: BoxContent, cvTe
   const nudge = /\bbit|little|slightly\b/.test(q) ? 3 : 0;
 
   // Take it off.
-  if (isBox && /\b(remove|delete|take (?:it )?off|clear|hide)\b/.test(q) && !/note/.test(q)) {
-    return box ? { box: null, reply: "Took the green box off the CV." } : { box: null, reply: "There is no green box on this CV yet." };
+  if ((isBox || /^(remove|delete|clear|hide)\s+(it|this)$/.test(q)) && /\b(remove|delete|take (?:it )?off|clear|hide|get rid of)\b/.test(q) && !/note/.test(q)) {
+    return box ? { box: null, reply: "Took the green box off the CV. Say “undo” to bring it back." } : { box: null, reply: "There is no green box on this CV yet." };
   }
 
   // Put it on, with what the desk holds plus anything said.
@@ -164,8 +223,21 @@ export function runAgent(input: string, box: Box | null, start: BoxContent, cvTe
       return { box: clampXY({ ...box, w }), reply: w === box.w ? "It is already as narrow as it goes (180 points)." : "Made the green box narrower." };
     }
     // Notes.
-    if (/\b(clear|remove|delete)\b.*\bnotes?\b/.test(q)) {
-      return { box: { ...box, content: { ...box.content, notes: [] } }, reply: "Took the notes out of the box." };
+    if (/\b(clear|remove|delete|take out|drop)\b.*\bnotes?\b/.test(q)) {
+      // One note when the words name it (QA 11 Dec 2026: "remove the notes" took them
+      // all when one was meant): the last / first / second note, note 2, or its words.
+      const notes = box.content.notes;
+      const nth = q.match(/\b(last|first|second|third|fourth|fifth|\d+)(?:st|nd|rd|th)?\s+notes?\b|\bnotes?\s+(?:no\.?\s*)?(\d+)\b/);
+      const words = ORDINAL[nth?.[1] ?? ""] ?? (nth?.[2] ? Number(nth[2]) : nth?.[1] && /^\d+$/.test(nth[1]) ? Number(nth[1]) : undefined);
+      const at = nth?.[1] === "last" ? notes.length - 1 : words !== undefined ? words - 1 : -1;
+      const named = q.match(/\bnotes?\s*(?:that says|saying|about|:|-)?\s*["“]?([^"”]{3,})["”]?$/)?.[1]?.trim();
+      const byText = at < 0 && named && !/^(all|the|them|everything)$/.test(named) ? notes.findIndex((n) => n.toLowerCase().includes(named)) : -1;
+      const one = at >= 0 && at < notes.length ? at : byText;
+      if (one >= 0)
+        return { box: { ...box, content: { ...box.content, notes: notes.filter((_, i) => i !== one) } }, reply: `Took the note “${notes[one]}” out. Say “undo” to bring it back.` };
+      if (!/\b(all|every|the notes|notes)\b/.test(q) && notes.length > 1)
+        return { box, reply: `Which note? Say “remove the last note”, “remove note 2”, or “remove all notes”.` };
+      return { box: { ...box, content: { ...box.content, notes: [] } }, reply: "Took the notes out of the box. Say “undo” to bring them back." };
     }
     // A detail named: change it, or add it. Plain details with no verb count too
     // ("expected salary 550k, notice 1 month" - 10 Dec 2026, a card with no CV is

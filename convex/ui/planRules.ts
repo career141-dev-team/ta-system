@@ -144,9 +144,12 @@ export function momentsOf(t: RemTask, dayStart: number): { moment: Moment; at: n
   const start = dayStart + t.startMin * MIN;
   const end = start + t.minutes * MIN;
   const out: { moment: Moment; at: number }[] = [];
-  // 3 Dec 2026 (owner): only what needs the TA - a task that ran over, and one still open
-  // 35 minutes later. "Starting" stays only for the Midday and EOD emails; no "nearly due".
-  if (t.state === "planned" && (t.kind === "midday_email" || t.kind === "eod_email")) out.push({ moment: "start", at: start });
+  // 11 Dec 2026 (owner: "every approved plan time, the pet shakes and says you should
+  // complete this, hurry"): a word when a task starts, 10 minutes before it ends (tasks of
+  // 20 minutes or more), when it ran over, and once more if still open 35 minutes later.
+  // (3 Dec had cut it to ran-over only; the owner wants AURA keeping the TA on time.)
+  if (t.state === "planned") out.push({ moment: "start", at: start });
+  if (t.minutes >= 20) out.push({ moment: "near", at: end - 10 * MIN });
   out.push({ moment: "over", at: end + 5 * MIN }, { moment: "still", at: end + 35 * MIN });
   return out;
 }
@@ -157,11 +160,11 @@ export function reminderText(t: RemTask, moment: Moment, now: number, dayStart: 
   if (moment === "start") {
     if (t.kind === "midday_email") return "Time for the Midday email.";
     if (t.kind === "eod_email") return "Time to prepare your end-of-day email.";
-    return `Next: ${t.title} (${t.minutes} min).`;
+    return `Time for ${t.title} - ${t.minutes} min. Let's go!`;
   }
-  if (moment === "near") return `${left} minutes left on ${t.title}.`;
-  if (moment === "over") return `${t.title} ran over. Need more time, or move it?`;
-  return `${t.title} is still open.`;
+  if (moment === "near") return `${left} min left on ${t.title}. You're on it - hurry!`;
+  if (moment === "over") return `${t.title} ran over. Done, or need more time?`;
+  return `${t.title} is still open. Finish it, or move it?`;
 }
 
 const id = (key: string, m: Moment) => `${key}:${m}`;
@@ -378,7 +381,13 @@ export function readChange(text: string, tasks: TalkTask[], nowMin: number): Rea
   if (/\b(pending|remaining|rest of|all my)\b/.test(low) && /\b(afternoon|after lunch)\b/.test(low)) return { change: { op: "shift_pending", atMin: 13 * 60 } };
   if (/\b(pending|remaining|rest of)\b/.test(low) && at !== null) return { change: { op: "shift_pending", atMin: at } };
   if ((/\b(another|more|extra|additional)\b/.test(low) || /\bneed\b.*\bmore\b/.test(low)) && mins) return withTask((task) => ({ op: "extend", key: task.key, minutes: mins }));
-  if (/\btomorrow\b/.test(low)) return withTask((task) => ({ op: "tomorrow", key: task.key }));
+  // "Push LinkedIn to tomorrow" moves that task; "plan tomorrow" is not a change to today
+  // (11 Dec 2026: it used to push the task in hand to tomorrow). Only a named task, or
+  // "this/it", moves; anything else goes to AURA.
+  if (/\btomorrow\b/.test(low) && !/\bplan\b/.test(low)) {
+    const task = named(t, tasks) ?? (/\b(this|it|current)\b/.test(low) ? (() => { const p = pickTask("", tasks, nowMin); return p && "task" in p ? p.task : null; })() : null);
+    if (task) return { change: { op: "tomorrow", key: task.key } };
+  }
   if (/\b(skip|drop|cancel)\b|\bwon.?t do\b/.test(low)) {
     const reason = t.match(/\b(?:because|as|since)\b\s*(.+)$/i)?.[1]?.trim();
     return withTask((task) => ({ op: "skip", key: task.key, reason: reason || "Changed in chat" }));
@@ -682,4 +691,29 @@ export function preview(tasks: TalkTask[], changes: Change[], finishMin: number,
     finish = r.finishMin;
   }
   return { lines, tasks: list, finishMin: finish };
+}
+
+const OPS: ChangeOp[] = ["extend", "move", "set_end", "snooze", "shift_pending", "add", "skip", "set_finish", "done", "swap", "tomorrow", "undo"];
+/** A change named by the model, checked: only a known op, a real open task key, sane numbers.
+ *  null = not a change; { ask } = the model asked which task. */
+export function checkChange(raw: unknown, keys: Set<string>): Change | { ask: string } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.ask === "string" && r.ask.trim()) return { ask: r.ask.trim().slice(0, 200) };
+  if (!OPS.includes(r.op as ChangeOp)) return null;
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? Math.round(x) : undefined);
+  const key = typeof r.key === "string" && keys.has(r.key) ? r.key : undefined;
+  if (typeof r.key === "string" && !key) return null;
+  const other = typeof r.with === "string" && keys.has(r.with) ? r.with : undefined;
+  if (typeof r.with === "string" && !other) return null;
+  return {
+    op: r.op as ChangeOp,
+    key,
+    minutes: num(r.minutes),
+    atMin: num(r.atMin),
+    title: typeof r.title === "string" ? r.title.slice(0, 120) : undefined,
+    reason: typeof r.reason === "string" ? r.reason.slice(0, 300) : undefined,
+    all: r.all === true ? true : undefined,
+    with: other,
+  };
 }

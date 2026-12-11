@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { DUR, EASE, gsap, motionOK, swapIn, useGSAP, useSwap } from "@/lib/gsap";
 import { useMe } from "@/lib/role";
+import { useKept } from "@/lib/useKept";
 import { useSpeech } from "@/lib/useSpeech";
 import { door, useDoorAction } from "@/lib/backend";
 import { useLiftMenu } from "./[id]/liftMenu";
@@ -55,7 +56,7 @@ export default function NewOpening({
   const CLIENT_LIST = clients ?? CLIENTS;
   const TEAM_LIST = team ?? TEAM;
   const [step, setStep] = useState<"write" | "check">("write");
-  const [text, setText] = useState(start);
+  const [text, setText, forgetText] = useKept(`new-opening:${start}`, start);
   const [file, setFile] = useState("");
   const [reading, setReading] = useState(false);
   const [r, setR] = useState<Read>(EMPTY);
@@ -183,6 +184,7 @@ export default function NewOpening({
       confidential: r.confidential,
       website: r.website,
     }, R, text);
+    forgetText();
   };
   const set = (p: Partial<Read>) => setR((x) => ({ ...x, ...p }));
   // A correction in the person's own words, applied by AURA to the fields so far.

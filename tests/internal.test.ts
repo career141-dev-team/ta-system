@@ -100,6 +100,7 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/followUp:act",
   // The opening page rings (21 Nov, R5): the old Overview targets, read only.
   "ui/opening:targets",
+  "ui/opening:setTargets",
   "ui/access:available",
   "ui/access:request",
   "ui/access:pending",
@@ -111,6 +112,8 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/posts:moveCvs",
   "ui/posts:moveToOpening",
   "ui/posts:list",
+  "ui/posts:testSubject",
+  "ui/posts:unmatched",
   "ui/day:today",
   // AURA on Today (19 Nov, E5 group 1): the desk it reads and the one AI ask.
   "ui/desk:desk",
@@ -178,6 +181,7 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/email:settle",
   "ui/email:compose",
   "ui/emailSend:sendMidday",
+  "ui/emailSend:openMidday",
 ]);
 
 const PUBLIC = /export\s+(?:const\s+(\w+)\s*=|(default))\s*(query|mutation|action)\s*\(/g;

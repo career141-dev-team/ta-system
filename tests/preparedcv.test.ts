@@ -35,6 +35,7 @@ const who = boxContent(
   null,
 );
 eq("designation and company first, then the money (9 Oct)", boxItems(who).slice(1, 4), ["CURRENT DESIGNATION - Brand Manager", "CURRENT COMPANY - Hayleys PLC", "CURRENT SALARY - LKR 250,000"]);
+eq("age prints when held (11 Dec)", boxItems(boxContent({ notes: [], answers: {} }, { currentSalary: null, expectedSalary: null, noticePeriodDays: null, age: 34 }, null))[1], "AGE - 34");
 eq("a box with none still prints no empty lines", boxItems(empty).some((l) => /DESIGNATION|COMPANY/.test(l)), false);
 eq("notice from days", noticeText({ noticePeriodDays: 30 }), "30 Days");
 eq("zero days is Immediate", noticeText({ noticePeriodDays: 0 }), "Immediate");

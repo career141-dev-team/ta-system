@@ -19,15 +19,23 @@ import { makeCampaignCode } from "../../src/lib/routing";
 import { linkedinPostUrl } from "../../src/lib/workdayRequirements";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { adjustJobStageStat } from "../jobs/stats";
-import { linkedinJobId } from "../lib/postRouting";
+import { linkedinJobId, routeShared, scorePost, titleCandidates, wholeTitles } from "../lib/postRouting";
+import { unmatchedRows } from "../ta/unmatched";
 import { refreshWorkdayChecks } from "../ta/workdays";
 import { mayReadOpening, NotSignedIn, uiUser } from "./me";
+import { isDeskWideUser } from "../ta/guard";
 
 type Refused = { ok: false; message: string };
 type Done = Refused | { ok: true; message: string };
 const refused = (message: string): Refused => ({ ok: false, message });
 
 const JD_NOT_APPROVED = "This job cannot go live until its JD is approved. Approve the JD first, then set the advert live.";
+// 11 Dec 2026 (owner: "no post can be created without the link"): a LinkedIn post needs
+// its Recruiter link to be added at all, draft or live, so every applicant is filed by the
+// job number, not guessed from the title. Older posts without one cannot go live until
+// it is pasted in.
+const NO_LINK = "Paste the Recruiter link first, so every applicant reaches this post.";
+const needsLink = (channel: string | undefined, link: string | null | undefined) => (channel ?? "linkedin") === "linkedin" && !link;
 const BAD_LINK = "Paste a valid LinkedIn job, Recruiter project, or job post link.";
 const BAD_PUBLIC = "The public job link must be the job's own page, like https://www.linkedin.com/jobs/view/4123456789 (not a Recruiter link).";
 
@@ -112,6 +120,7 @@ export const addPost = mutation({
     if (publicLink && !isPublicJobPage(publicLink)) return refused(BAD_PUBLIC);
     if (args.live && !isApproved(m.job)) return refused(JD_NOT_APPROVED);
     const channel = (["linkedin", "facebook", "email_campaign"] as const).find((c) => c === args.channel) ?? "linkedin";
+    if (needsLink(channel, link)) return refused(NO_LINK);
 
     const opening = (await ctx.runQuery(internal.ta.openings.get, { actorId: m.user._id, openingId: jobId })) as
       | { assignedTaIds?: string[]; locations?: string[]; clientName?: string | null }
@@ -185,6 +194,7 @@ export const updatePost = mutation({
     if (args.link !== undefined) {
       const url = args.link.trim();
       if (url && !linkedinPostUrl(url)) return refused(BAD_LINK);
+      if (needsLink(p.post.channel, url)) return refused("A LinkedIn post keeps its Recruiter link. Paste the new one instead of clearing it.");
       patch.externalUrl = url || null;
     }
     if (args.publicLink !== undefined) {
@@ -206,6 +216,7 @@ export const setPostStatus = mutation({
     const p = await postFor(ctx, args.postId);
     if (!p.ok) return p;
     if (args.status === "live" && p.post.status !== "live" && !isApproved(p.job)) return refused(JD_NOT_APPROVED);
+    if (args.status === "live" && p.post.status !== "live" && needsLink(p.post.channel, p.post.externalUrl)) return refused(NO_LINK);
     await ctx.db.patch(p.postId, { status: args.status, ...(args.status === "live" && !p.post.postedAt ? { postedAt: Date.now() } : {}) } as never);
     await refreshWorkdayChecks(ctx, p.post.openingId, p.user._id);
     const word = { draft: "a draft", live: "live", paused: "paused", closed: "closed" }[args.status];
@@ -383,5 +394,81 @@ export const list = query({
         waiting: waiting.get(p._id) ?? 0,
       })),
     };
+  },
+});
+
+/**
+ * "Test an application subject" (old PostManager / testPostRoute; 11 Dec 2026): where an
+ * application email with this subject would be filed, by the same rule and the same posts
+ * the mail reader uses (mailIntake/model:livePosts + routeShared). Reads only.
+ */
+export const testSubject = query({
+  args: { openingId: v.string(), subject: v.string() },
+  handler: async (ctx, args): Promise<{ ok: false; message: string } | { ok: true; message: string; here: boolean }> => {
+    let user: Doc<"users">;
+    try {
+      user = await uiUser(ctx);
+    } catch (error) {
+      return refused(error instanceof NotSignedIn ? error.message : "Could not check who you are.");
+    }
+    const jobId = ctx.db.normalizeId("jobs", args.openingId);
+    if (!jobId || !(await mayReadOpening(ctx, user, jobId))) return refused("That opening is not one of yours.");
+    const subject = args.subject.trim().slice(0, 500);
+    if (!subject) return refused("Paste an application email's subject first.");
+    const live = await ctx.runQuery(internal.mailIntake.model.livePosts, { withLinkOnly: true });
+    const pick = routeShared({ subject, linkedinOnly: true }, live);
+    if (!pick) return { ok: true, here: false, message: "No post matches this subject, so the CV would go to the database only. Add the title as another name on the right post." };
+    const name = async (openingId: string, postId: string) => {
+      const o = await ctx.db.get(openingId as Id<"jobs">);
+      const post = live.find((x) => x.id === postId);
+      return `${post?.title ?? o?.title ?? "a post"}${o ? ` - ${(o as { clientName?: string }).clientName ?? o.title}` : ""}`;
+    };
+    const how =
+      pick.how === "linkedin_job" ? "the LinkedIn job link" : pick.how === "linkedin_project" ? "the LinkedIn project in the View applicant link" : pick.how === "campaign_code" ? "the campaign code" : pick.confidence === "keyword" ? `the other name "${pick.matchedOn}"` : `the title "${pick.matchedOn}"`;
+    const also = pick.alsoTo.length ? ` Also filed to: ${(await Promise.all(pick.alsoTo.map((a) => name(a.openingId, a.postId)))).join("; ")}.` : "";
+    const here = pick.openingId === (jobId as string);
+    return { ok: true, here, message: `Would go to ${await name(pick.openingId, pick.postId)}${here ? "" : " (another opening)"}, by ${how}.${also}` };
+  },
+});
+
+/**
+ * LinkedIn and mailbox applicants of the last 14 days that matched no post and are on
+ * no opening (ta/unmatched; 11 Dec 2026, owner: "LinkedIn applicants missed"). On an
+ * opening it lists the ones whose subject names this job's title - even loosely, the
+ * way the mail reader may not file on its own - with the post it fits best, so the
+ * job's TA can add them. `all` = every unmatched one, for desk-wide people only (the
+ * old /intake list).
+ */
+export const unmatched = query({
+  args: { openingId: v.string(), all: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
+    let user: Doc<"users">;
+    try {
+      user = await uiUser(ctx);
+    } catch (error) {
+      return refused(error instanceof NotSignedIn ? error.message : "Could not check who you are.");
+    }
+    const jobId = ctx.db.normalizeId("jobs", args.openingId);
+    if (!jobId || !(await mayReadOpening(ctx, user, jobId))) return refused("That opening is not one of yours.");
+    const job = await ctx.db.get(jobId);
+    if (!job) return refused("That opening no longer exists.");
+    const deskWide = isDeskWideUser(user);
+    const all = !!args.all && deskWide;
+    const posts = (await ctx.db.query("jobPosts").withIndex("by_opening", (q) => q.eq("openingId", jobId)).take(200))
+      .map((p) => ({ id: p._id as string, openingId: jobId as string, title: p.title, previousTitles: p.previousTitles ?? [], aliasKeywords: p.aliasKeywords ?? [], status: p.status }));
+    // The opening's own title as a post, for an opening with no advert yet.
+    const titles = [...posts, { id: "", openingId: jobId as string, title: job.title, previousTitles: [], aliasKeywords: [], status: "live" }];
+    const rows = await unmatchedRows(ctx, 14);
+    const out = rows.flatMap((r) => {
+      const cands = titleCandidates(r.subject ?? "");
+      const whole = wholeTitles(r.subject ?? "");
+      const best = titles
+        .map((p) => scorePost(p, cands, whole))
+        .filter((x): x is NonNullable<typeof x> => !!x && x.score >= 40)
+        .sort((a, b) => b.score - a.score)[0];
+      if (!best && !all) return [];
+      return [{ ...r, postId: best?.post.id || null, fits: best ? best.score >= 60 ? "title" : "close" : null }];
+    });
+    return { ok: true as const, deskWide, rows: out };
   },
 });

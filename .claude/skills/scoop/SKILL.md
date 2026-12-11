@@ -225,6 +225,9 @@ Pre-merge checklist:
 Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex import`/`convex env set` or touch api.career141.com / the VPS from a laptop (live changes go through `.github/workflows/deploy-production.yml`); work on a branch and merge through a PR; backfills of scoop flags are migrations (an internal function with a `dryRun` arg, run by the pipeline) - never ad-hoc scripts; outbound only through `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`; no secrets in code or docs.
 
 ## History
+- 2026-12-11 `hdbinath/dev`: (1) `findSameCandidate` no longer merges on a LinkedIn link alone (see /cv-extraction). (2) `fileScoop` sets `routeNote` "Already on this opening as <name> - no second card was added." when the application existed before this upload. (3) The new UI's Scoops reading view has Candidate details (`CandidateDetails` in `CvPreview.tsx`): designation, company, salaries, notice, saved through `/api/ui/cv-box`. Phone, email and age are not editable there. Cause of the desk's report not confirmed on live data.
+- 2026-12-11 Scoops Candidate details also has Age, Gender and Notes (supersedes "age is not editable there"); see /cv-extraction for the save rules.
+- 2026-12-11 `sanjeev200009/new-ui-cvs` (QA 9 Dec): new UI Scoops - files left out (type, over 10 MB, past 10) are named signed in too; Try again on a file that never reached the server re-sends it (it ran the sample timer and added a fake row); "Sent by" lists real senders (`ui/opening:scoops` returns `senders` by `isScoopSender`) and passes `fromUserId`; the list asks for 200. `ui/manage:removeFromOpening` takes a scoop off with `opening.act` + the collision lock (old `removeScoop`), and `forOpening` counts a TA listed in `assignedTaIds` with no jobAssignments row.
 - 2026-12-02 `sanjeev200009/chip-match-live`: schema only - optional `deskFlag` on jobs.reverseMatchResults rows (Database matches warning). Nothing in this feature changed.
 - 2026-12-02 `sanjeev200009/referee-reading`: touches the shared CV reader only (`cvExtraction.ts`: a long CV also sends its last 4,000 characters; referees in two columns are split). Nothing in scoops changes; see the cv-extraction skill.
 - 2026-12-02 profile-feedback-merge PR: touches shared files only - `refereeCalls.linkVaultId` (optional, the Excel Tables row a call was written on; schema, types, model/tables) and `saveLinkCall` / `repo.saveLinkCall` (a referee call logged from an Excel row). Nothing in this feature changes; see the excel-tables skill.
@@ -253,9 +256,9 @@ Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex impor
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: dacbabd1
-verified-hash: 9ce0983d33f1ad2b728ea6cb2bb2f0da602a94c3
-verified-date: 2026-12-03
+verified-commit: 78ef8bd4
+verified-hash: f98f0608b0b8836543dfa0eb1fc2d5e5b1dfc54a
+verified-date: 2026-12-11
 sources:
   convex/ta/scoopUpload.ts
   convex/lib/scoopMail.ts

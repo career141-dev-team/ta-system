@@ -52,9 +52,10 @@ export const attach = internalMutation({
       source: "Manual",
       uploadedBy: user._id as string,
       status: "uploaded",
-      // Only the file is replaced (29 Sep). Naming the candidate stops the
+      // The file is replaced (29 Sep). Naming the candidate stops the
       // extraction making a new one and merging it over this person; the flag
-      // makes it fill only what is empty (convex/lib/fillBlanks.ts).
+      // makes extraction treat it as this person's new CV: its details overwrite the held
+      // ones (owner, 11 Dec 2026; was fill-blanks-only since 29 Sep).
       candidateId: candidate._id,
       replaceKeepDetails: true,
     });

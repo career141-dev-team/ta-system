@@ -8,10 +8,10 @@ const MAX_MB = 10; // same limit the offer-letter upload in MoveForm uses
 const OK = /\.(pdf|docx?)$/i;
 
 /**
- * "Add candidate": the person picks or drops a CV. Sample data: nothing is stored
- * or read; the name of the file is handed back. With the backend, `onAdd` posts it.
+ * "Add candidate": the person picks or drops a CV and `onAdd` gets the file. Signed in
+ * the board posts it to the CV reader (the old HhUpload route); the sample only says so.
  */
-export default function AddCandidate({ onClose, onAdd }: { onClose: () => void; onAdd: (file: string) => void }) {
+export default function AddCandidate({ onClose, onAdd }: { onClose: () => void; onAdd: (file: File) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [over, setOver] = useState(false);
@@ -41,7 +41,7 @@ export default function AddCandidate({ onClose, onAdd }: { onClose: () => void; 
         aria-labelledby="add-title"
         onSubmit={(e) => {
           e.preventDefault();
-          if (file && !error) onAdd(file.name);
+          if (file && !error) onAdd(file);
         }}
         className="relative w-[max(28rem,330px)] max-w-[calc(100vw-24px)] rounded-lg bg-white p-[max(1.6rem,20px)] shadow-float"
       >
