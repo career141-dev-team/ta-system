@@ -82,6 +82,8 @@ Interest is derived, never stored: `interestOf(row, app)` in src/lib/linkViews.t
 5. Convex: `backend.shortlist` (claim + set number) then `backend.moveStage(..., "director_review")`. Claim failure -> note "Added to TA Follow-up, but they were not claimed..."; claimed by someone else -> error; move failure -> note "Shortlisted - in TA Follow-up. Director review needs their CV, current and expected salary and notice period...". Success: "Added to the pipeline and moved to Director review."
 6. Way back: `moveBackToTables` (opening.act with collision lock) moves to `dropped_out` with `BACK_TO_TABLES_REASON`; refused if offers/placements exist; upcoming interviews are cancelled; re-adding reuses the same application (29 Sep).
 
+**On the job already at another location, or with none (11 Dec):** `linkToApplication` still refuses but returns `move {applicationId, from}`. `pipelineFromLink` tells the TA where the person is (location, stage, owner) and answers with `confirm {question, move}`; both screens ask with `window.confirm` (old: `useInline` in `Submit.tsx`; new: `send` in `ExcelTablesView.tsx`) and send the same action again with `move`. Then `ta/workLocations:assign` moves them (its own refusals stand: sent for review, email still going out, another TA's rows) and the pipeline add carries on. Another TA's application: no question, "Ask your TA Lead to move them to <location>." Bulk add never asks. A stale `move` (they were moved meanwhile) asks again.
+
 ### Flow 7 - L-sheets
 Storage: not a table; a JSON array in `taSettings` key `link_levels:<openingId>:<userId>[:<workLocationId>]` (`repo.allLinkLevels/saveLinkLevels`, entries `{at, name?, deleted?, deletedAt?, movedRows?, importedFrom?}`; `n` is the array index + 1). Each TA numbers their own.
 - `addLinkLevel` (sidebar "+" in ProjectSidebar, or "+ Add L-sheet" in the table when the job has work locations; the sidebar + is hidden when `locationSheets`): `nextLinkLevel` = lowest deleted number no row of this TA still holds, else length+1 (22 Oct). Redirects to `?level=n[&location=][&by=]`.
@@ -284,9 +286,9 @@ Pre-merge checklist:
 - 2026-11-18 Similar designation feeds Suggestions: Research's other names for the job are searched first (src/lib/similarTitles.ts, sourcing + claudeSourcing prompts), no extra queries.
 
 <!-- skill-meta
-verified-commit: 71851ba9
-verified-hash: f38ea4a3ca5d697d21f17ef3389f972e6546a377
-verified-date: 2026-12-09
+verified-commit: e227a399
+verified-hash: c6dbf819a92a0ce0a8c38e8f3e8525d027fbdf76
+verified-date: 2026-12-11
 sources:
   src/app/openings/[id]/hh/**
   src/app/openings/[id]/sourcingGate.ts

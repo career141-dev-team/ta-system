@@ -2420,7 +2420,8 @@ const rawRepo = {
    */
   linkToApplication(entryId: Id, byUserId: Id, opts: { rejected?: string } = {}):
     | { ok: true; applicationId: Id; stage: Stage }
-    | { ok: false; message: string } {
+    // `move` is the one refusal the TA can lift: on this job already, at another location.
+    | { ok: false; message: string; move?: { applicationId: Id; from?: string } } {
     const db = load();
     const e = db.linkVault.find((l) => l.id === entryId);
     if (!e) return { ok: false, message: "That row no longer exists." };
@@ -2465,7 +2466,7 @@ const rawRepo = {
     }
     const onOpening = db.applications.find((a) => a.candidateId === candidateId && a.openingId === e.openingId);
     if (onOpening) {
-      if (e.workLocationId && onOpening.workLocationId !== e.workLocationId) return { ok: false, message: "This candidate already exists on the job under another location or Location not assigned. Review their existing application first." };
+      if (e.workLocationId && onOpening.workLocationId !== e.workLocationId) return { ok: false, message: "This candidate already exists on the job under another location or Location not assigned. Review their existing application first.", move: { applicationId: onOpening.id, from: onOpening.workLocationId } };
       if (e.candidateId !== candidateId) mutate((d) => { const row = d.linkVault.find((l) => l.id === entryId); if (row) row.candidateId = candidateId; });
       return { ok: true, applicationId: onOpening.id, stage: onOpening.stage };
     }
