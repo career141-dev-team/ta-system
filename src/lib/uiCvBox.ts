@@ -1,6 +1,8 @@
 // The green box's body for /api/ui/cv-box (D11 item 4, 20 Nov 2026) - pure, so
 // tests/uicvbox.test.ts holds every rule.
 
+import { MAX_AGE, MIN_AGE } from "../../convex/lib/candidateAge";
+
 export type BoxBody = {
   appId: string;
   openingId: string;
@@ -11,7 +13,19 @@ export type BoxBody = {
   notice: string;
   /** Absent = the application's notes are left as they are. */
   notes: string[] | null;
+  /** Absent = left as it is; "" = cleared. */
+  gender?: string;
+  age?: string;
 };
+
+/** Why a gender or age cannot be saved; null = fine. Left out and "" are both fine. */
+export function detailsRefusal(gender: unknown, age: unknown): string | null {
+  if (gender !== undefined && gender !== "" && gender !== "Male" && gender !== "Female") return "Choose Male or Female.";
+  if (age !== undefined && age !== "" && !(typeof age === "string" && /^\d{2}$/.test(age) && +age >= MIN_AGE && +age <= MAX_AGE)) {
+    return `Age has to be a number from ${MIN_AGE} to ${MAX_AGE}.`;
+  }
+  return null;
+}
 
 const str = (x: unknown, n: number) => (typeof x === "string" ? x.trim().slice(0, n) : "");
 
@@ -27,9 +41,14 @@ export function readBoxBody(raw: unknown): { ok: true; body: BoxBody } | { ok: f
     if (!Array.isArray(r.notes)) return { ok: false, message: "The notes could not be read." };
     notes = r.notes.map((n) => str(n, 300)).filter(Boolean).slice(0, 20);
   }
+  const { gender, age } = r;
+  const refusal = detailsRefusal(gender, age);
+  if (refusal) return { ok: false, message: refusal };
   return {
     ok: true,
     body: {
+      ...(typeof gender === "string" ? { gender } : {}),
+      ...(typeof age === "string" ? { age } : {}),
       appId,
       openingId,
       designation: str(r.designation, 120),

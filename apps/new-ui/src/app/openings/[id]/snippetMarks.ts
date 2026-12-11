@@ -97,42 +97,32 @@ export function replace(s: string, phrase: string, by: string): string {
   return unchars(cs).replace(/\s{2,}/g, " ").trim();
 }
 
-// ---- The typing box on the card is a little rich-text box (contentEditable): HTML in, marks out.
+// ---- The card's text boxes: what each letter wears, to marked lines and back.
 
-const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-/** One or more card texts as the box's HTML, one per line. */
-export function toHtml(lines: string[]): string {
-  return lines
-    .map((l) => runs(l).map((r) => {
-      let h = esc(r.t);
-      if (r.u) h = `<u>${h}</u>`;
-      if (r.b) h = `<b>${h}</b>`;
-      return h;
-    }).join("") || "<br>")
-    .join("<br>");
+/** One text box's words as marked lines (**bold**, __underline__), from what each letter wears. */
+export function toMarked(text: string, at: (i: number) => { b: boolean; u: boolean }): string[] {
+  const lines: Ch[][] = [[]];
+  let i = 0;
+  for (const c of text) {
+    if (c === "\n") lines.push([]);
+    else lines.at(-1)!.push({ c, ...at(i) });
+    i++;
+  }
+  return lines.map(unchars);
 }
 
-/** The box's HTML back as card texts, one per line, with their marks. */
-export function fromHtml(root: Node): string[] {
-  const lines: Ch[][] = [[]];
-  const walk = (n: Node, b: boolean, u: boolean) => {
-    if (n.nodeType === 3) {
-      for (const c of (n.textContent ?? "").replace(/ /g, " ")) lines.at(-1)!.push({ c, b, u });
-      return;
-    }
-    if (n.nodeType !== 1) return;
-    const el = n as HTMLElement;
-    const tag = el.tagName;
-    if (tag === "BR") return void lines.push([]);
-    const weight = el.style?.fontWeight;
-    const nb = b || tag === "B" || tag === "STRONG" || weight === "bold" || Number(weight) >= 600;
-    const nu = u || tag === "U" || /underline/.test(el.style?.textDecoration ?? "");
-    // A new block (Chrome's Enter makes a <div>) starts a new line.
-    const block = tag === "DIV" || tag === "P";
-    if (block && lines.at(-1)!.length) lines.push([]);
-    el.childNodes.forEach((c) => walk(c, nb, nu));
-  };
-  root.childNodes.forEach((c) => walk(c, false, false));
-  return lines.map((l) => unchars(l).trim()).filter((l, i, all) => l || i < all.length - 1);
+/** The bold and underlined stretches of marked lines, as positions in the joined text. */
+export function marksOf(lines: string[]) {
+  const text: string[] = [];
+  const marks: { at: number; b: boolean; u: boolean }[] = [];
+  let at = 0;
+  for (const line of lines) {
+    const cs = chars(line);
+    cs.forEach((x, i) => {
+      if (x.b || x.u) marks.push({ at: at + i, b: x.b, u: x.u });
+    });
+    text.push(cs.map((x) => x.c).join(""));
+    at += cs.length + 1;
+  }
+  return { text: text.join("\n"), marks };
 }

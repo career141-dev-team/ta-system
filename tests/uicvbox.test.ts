@@ -26,6 +26,12 @@ eq("the system's own notes stay out of the box", ownNotes(["Matched from the dat
 eq("box unchanged: the held notes go back with their marks", boxNotesToSend(null, ["**Strong** in audit"]), ["**Strong** in audit"]);
 eq("box changed: its notes go", boxNotesToSend(["Strong in audit", "Speaks Tamil"], ["**Strong** in audit"]), ["Strong in audit", "Speaks Tamil"]);
 
+// Gender and age (11 Dec 2026)
+const body = (x: object) => readBoxBody({ appId: "a", openingId: "o", ...x }) as { ok: boolean; body: { gender?: string; age?: string } };
+eq("not sent = not in the body, so nothing is cleared", ["gender" in body({}).body, "age" in body({}).body], [false, false]);
+eq("gender and age pass, and an empty one clears", [body({ gender: "Female", age: "34" }).body.gender, body({ age: "34" }).body.age, body({ gender: "" }).body.gender], ["Female", "34", ""]);
+eq("other values are refused", [body({ gender: "x" }).ok, body({ age: "3" }).ok, body({ age: "99" }).ok, body({ age: "34 yrs" }).ok], [false, false, false, false]);
+
 // ── Haiku's answer ──
 const box: BoxText = { designation: "Accountant", company: "Hayleys", currentSalary: "LKR 300k", expectedSalary: "", notice: "1 month", notes: ["ACCA part qualified"] };
 eq("an answer from the CV", cleanCvAnswer({ kind: "answer", say: "  Eight years in audit. " }, box), { kind: "answer", say: "Eight years in audit." });

@@ -74,7 +74,11 @@ const begin = (ids: string[], draftId?: string, extra: Row = {}) => run("begin",
 try {
   assert.match(dailySendProblem([], "eod", true)!, /midday/);
   assert.equal(sameCandidateList(["a", "a"], ["a", "b"]), false);
-  assert.equal(workdayDate(Date.parse("2026-10-16T18:30:00Z")), "2026-10-17");
+  // The work day starts at 5 AM Colombo (owner, 11 Dec 2026): 00:00 and 04:59 still belong to
+  // the evening before, 05:00 is the new day.
+  assert.equal(workdayDate(Date.parse("2026-10-16T18:30:00Z")), "2026-10-16", "Midnight Colombo is still the evening's day");
+  assert.equal(workdayDate(Date.parse("2026-10-16T23:29:00Z")), "2026-10-16", "04:59 Colombo is still the evening's day");
+  assert.equal(workdayDate(Date.parse("2026-10-16T23:30:00Z")), "2026-10-17", "05:00 Colombo starts the next day");
   await assert.rejects(() => begin([]), /midday/);
   const first = await run("createDraft", { actorId: "ta", jobId: "job" });
   assert.equal(rows("dailyEmails")[0].number, 1);

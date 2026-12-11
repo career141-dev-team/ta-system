@@ -32,6 +32,7 @@ import {
   checksForWorkType,
   validateCarry,
   workdayDate,
+  workdayEnd,
   type WorkdayCheck,
   type WorkdayJobView,
   type WorkdayView,
@@ -989,8 +990,8 @@ async function staleDaysOf(ctx: MutationCtx, userId: Id<"users">) {
 async function recoverStaleDay(ctx: MutationCtx, day: Doc<"taWorkdays">) {
   await autoCompleteWorkday(ctx, day._id);
   if ((await ctx.db.get(day._id))?.finishedAt === undefined) {
-    const midnight = Date.parse(`${day.date}T00:00:00+05:30`) + 86400000;
-    await closeWorkday(ctx, day, midnight, "expired");
+    // Closed when the day ended: 5 AM the next morning (owner, 11 Dec 2026), not midnight.
+    await closeWorkday(ctx, day, workdayEnd(day.date), "expired");
   }
 }
 

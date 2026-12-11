@@ -2075,6 +2075,8 @@ export default defineSchema({
     batchId: v.optional(v.union(v.id("ingestionBatches"), v.string())),
     stage: v.optional(v.string()),
     candidateName: v.optional(v.string()),
+    /** The application email's subject, for a no-CV LinkedIn applicant (11 Dec 2026). */
+    subject: v.optional(v.string()),
   })
     .index("by_job", ["jobId"])
     .index("by_channel", ["channelType"])

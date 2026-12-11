@@ -82,6 +82,10 @@ Interest is derived, never stored: `interestOf(row, app)` in src/lib/linkViews.t
 5. Convex: `backend.shortlist` (claim + set number) then `backend.moveStage(..., "director_review")`. Claim failure -> note "Added to TA Follow-up, but they were not claimed..."; claimed by someone else -> error; move failure -> note "Shortlisted - in TA Follow-up. Director review needs their CV, current and expected salary and notice period...". Success: "Added to the pipeline and moved to Director review."
 6. Way back: `moveBackToTables` (opening.act with collision lock) moves to `dropped_out` with `BACK_TO_TABLES_REASON`; refused if offers/placements exist; upcoming interviews are cancelled; re-adding reuses the same application (29 Sep).
 
+**On the job already at another location, or with none (11 Dec):** `linkToApplication` still refuses but returns `move {applicationId, from}`. `pipelineFromLink` tells the TA where the person is (location, stage, owner) and answers with `confirm {question, move}`; both screens ask with our own pop-up, `ask()` in `lib/ask.ts` of each app (old: `useInline` in `Submit.tsx`; new: `send` in `ExcelTablesView.tsx`) and send the same action again with `move`. Then `ta/workLocations:assign` moves them (its own refusals stand: sent for review, email still going out, another TA's rows) and the pipeline add carries on. Another TA's application: no question, "Ask your TA Lead to move them to <location>." Bulk add never asks. A stale `move` (they were moved meanwhile) asks again.
+
+**Drafts in the new UI (11 Dec):** what is typed and not saved on a row (note, approach, lead note, phone, not-interested reason, referee call, name/company) and in the paste bar is kept in `sessionStorage` (`ta-ui:draft:*`, `useKept` in `apps/new-ui/src/lib/useKept.ts`), so a refresh or leaving the page does not lose it; the button then reads "Continue note" and the like. Save or Cancel forgets it (the not-interested box has no Cancel, and closing the New opening sheet keeps the brief); signing in clears all. Same hook on the New opening brief. Old UI has no drafts.
+
 ### Flow 7 - L-sheets
 Storage: not a table; a JSON array in `taSettings` key `link_levels:<openingId>:<userId>[:<workLocationId>]` (`repo.allLinkLevels/saveLinkLevels`, entries `{at, name?, deleted?, deletedAt?, movedRows?, importedFrom?}`; `n` is the array index + 1). Each TA numbers their own.
 - `addLinkLevel` (sidebar "+" in ProjectSidebar, or "+ Add L-sheet" in the table when the job has work locations; the sidebar + is hidden when `locationSheets`): `nextLinkLevel` = lowest deleted number no row of this TA still holds, else length+1 (22 Oct). Redirects to `?level=n[&location=][&by=]`.
@@ -284,9 +288,9 @@ Pre-merge checklist:
 - 2026-11-18 Similar designation feeds Suggestions: Research's other names for the job are searched first (src/lib/similarTitles.ts, sourcing + claudeSourcing prompts), no extra queries.
 
 <!-- skill-meta
-verified-commit: 71851ba9
-verified-hash: f38ea4a3ca5d697d21f17ef3389f972e6546a377
-verified-date: 2026-12-09
+verified-commit: 779cec97
+verified-hash: 94d2ce2dbc40c7d2e5946e15e05ae2321e913e28
+verified-date: 2026-12-11
 sources:
   src/app/openings/[id]/hh/**
   src/app/openings/[id]/sourcingGate.ts

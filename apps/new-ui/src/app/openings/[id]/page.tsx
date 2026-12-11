@@ -1,4 +1,4 @@
-import OpeningCards from "./OpeningCards";
+import OpeningCards, { TargetsHint } from "./OpeningCards";
 import LiveName from "./LiveName";
 import { EditDetails, StagePill, StatusPill } from "./LivePills";
 import { TeamPill } from "./TeamPill";
@@ -132,6 +132,7 @@ export default async function OpeningPage({ params }: PageProps<"/openings/[id]"
       <div className="mt-6.5 flex flex-col md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain md:pt-6 md:[mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)] md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden">
       <div className="relative grid rounded-lg bg-white max-md:flex-none md:h-full md:max-h-[52rem] md:min-h-[36rem] md:flex-none md:grid-cols-2">
         <Column name="ATS" items={ATS} base={base} first inPlace />
+        <TargetsHint />
         {CAN_SOURCE && <Column name="Headhunting" items={HEADHUNTING} base={base} inPlace />}
         {CAN_SOURCE && (
           <span

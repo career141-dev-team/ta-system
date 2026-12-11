@@ -55,3 +55,39 @@ assert.deepEqual([back.x, back.y, back.w].map((n) => Math.round(n * 100) / 100),
 // Lines typed with Shift+Enter are separate details.
 const two = runAgent("add the green box with expected salary 200k" + String.fromCharCode(10) + "notice 1 month", null, { notes: [] }, cv).box!;
 assert.deepEqual([two.content.expectedSalary, two.content.notice], ["200k", "1 month"]);
+
+// QA 11 Dec 2026: two notes typed together are two notes.
+import { fromLines, splitNote, tidyNotes } from "./cvAgent.ts";
+assert.deepEqual(splitNote("not sanjeev / second line"), ["not sanjeev", "second line"]);
+assert.deepEqual(splitNote("- first\n- second"), ["first", "second"]);
+assert.deepEqual(splitNote("salary 550k - 600k"), ["salary 550k - 600k"]);
+assert.deepEqual(splitNote("came via 12/03 referral"), ["came via 12/03 referral"]);
+assert.deepEqual(splitNote("ready now  open to travel"), ["ready now", "open to travel"]);
+r = runAgent("add the green box, note: not sanjeev\nsecond line\nsanjeev test", null, start, cv);
+assert.deepEqual(r.box!.content.notes, ["not sanjeev", "second line", "sanjeev test"]);
+assert.deepEqual(tidyNotes({ notes: ["a / b"] }).notes, ["a", "b"]);
+const edited = fromLines("CAREER141 CANDIDATE\nCURRENT DESIGNATION - Lead\nCURRENT COMPANY - \nNOTE:-\n- one\n- two / three", start);
+assert.equal(edited.designation, "Lead");
+assert.equal(edited.company, undefined);
+assert.equal(edited.notice, undefined);
+assert.deepEqual(edited.notes, ["one", "two", "three"]);
+console.log("notes ok");
+
+// QA 11 Dec 2026: one note, not all; delete the box.
+{
+  const b3 = runAgent("add the green box, note: alpha\nbeta\ngamma", null, start, cv).box!;
+  assert.deepEqual(runAgent("remove the last note", b3, start, cv).box!.content.notes, ["alpha", "beta"]);
+  assert.deepEqual(runAgent("remove note 1", b3, start, cv).box!.content.notes, ["beta", "gamma"]);
+  assert.deepEqual(runAgent("delete the second note", b3, start, cv).box!.content.notes, ["alpha", "gamma"]);
+  assert.deepEqual(runAgent("remove the note beta", b3, start, cv).box!.content.notes, ["alpha", "gamma"]);
+  assert.deepEqual(runAgent("remove all notes", b3, start, cv).box!.content.notes, []);
+  assert.equal(runAgent("delete the box", b3, start, cv).box, null);
+  assert.equal(runAgent("delete it", b3, start, cv).box, null);
+  console.log("remove ok");
+}
+
+// Gender (11 Dec 2026): kept through an edit in the box, never printed in it.
+const g = fromLines("NOTE:-\n- x", { notes: [], gender: "Male" });
+assert.equal(g.gender, "Male");
+assert.ok(!boxLines(g).join("\n").includes("Male"));
+console.log("gender ok");

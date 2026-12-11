@@ -45,14 +45,15 @@ Targets are whole numbers 0-1000 (`cleanTarget`). `set` refuses a TA not on the 
 Keep counting rules in sync with `convex/ta/workdays.ts`. Schema change reaches live only through the release pipeline.
 
 ## History
+- 2026-12-11 `sanjeev200009/opening-targets`: the new UI's opening page shows targets. Under the ATS / Headhunting lists the rings read today's totals of every TA's daily target (`ui/opening:targets`, now also `canSet` = `maySetTargets`), one card per TA with CVs and LinkedIn done / target. A green "Targets today · scroll down" pill at the foot of the lists scrolls there (arrow bobs until the person has reached them once, `ta-ui:targets-seen`; hidden while they are on screen). A TA Lead / admin presses Set targets and types CVs per day + LinkedIn per day per TA; saved through new `ui/opening:setTargets`, which calls `ta/targets:set` for each row (its own rules: lead/admin, 0-1000, TA on the team). A TA sees only their own card.
 - 2026-12-01 `sanjeev200009/ai-cost-cap`: $5 a day on the Anthropic API (owner). One stored total per Colombo day (table `apiSpend`, `convex/aiSpend.ts`; rule and Haiku price in `convex/lib/aiSpend.ts`). The app (`src/lib/apiSpend.ts`, admin key), the backend's Haiku client (`convex/lib/llm.ts`, through POST `/ai-spend` with `C141_CLAUDE_BRIDGE_SECRET`) and the new UI's LinkedIn web search read it before each call and add the cost after. Over $5, or when the total cannot be read, text calls answer with DeepSeek through OpenRouter and searches with SearXNG. `C141_AI_DAILY_USD` may lower the cap, never raise it. Haiku only: the old `callAnthropic` research path no longer reads `C141_MODEL`. Not counted: the Database chat service (its own $10 a day).
 
 3 Nov: added.
 
 <!-- skill-meta
-verified-commit: 04d75faa
+verified-commit: 674db1c3
 verified-hash: 73ca5543638b65d2e2787bcdd606942abee8456c
-verified-date: 2026-12-02
+verified-date: 2026-12-11
 sources:
   convex/ta/targets.ts
   convex/lib/targetsAccess.ts

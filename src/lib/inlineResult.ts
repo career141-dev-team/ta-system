@@ -21,6 +21,8 @@ export type ActionResult = {
   message: string;
   /** "warn" is a save that happened with a caveat — added, but not moved. */
   tone: "ok" | "warn" | "error";
+  /** A refusal the person can lift: ask `question`, send again with `move`. */
+  confirm?: { question: string; move: string; to: string };
   /** When it answered, so a form with two buttons shows the latest. */
   at: number;
 };
@@ -42,8 +44,8 @@ export function isInline(): boolean {
 }
 
 /** Stop an inline action with this answer. */
-export function answer(message: string, tone: ActionResult["tone"]): never {
-  throw new InlineAnswer({ ok: tone !== "error", message, tone });
+export function answer(message: string, tone: ActionResult["tone"], confirm?: ActionResult["confirm"]): never {
+  throw new InlineAnswer({ ok: tone !== "error", message, tone, confirm });
 }
 
 /**

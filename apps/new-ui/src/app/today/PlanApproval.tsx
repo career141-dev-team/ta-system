@@ -330,7 +330,7 @@ export function TodaysPlan() {
 }
 
 function DayPlanCard() {
-  const { live, plan: day, setTask, close, snooze, undo } = useDayPlan();
+  const { live, plan: day, setTask, close, snooze, undo, decide } = useDayPlan();
   const [skipping, setSkipping] = useState<string | null>(null);
   const [why, setWhy] = useState("");
   const [closing, setClosing] = useState(false);
@@ -462,6 +462,26 @@ function DayPlanCard() {
           );
         })}
       </ol>
+      {/* A change asked for after approval waits here until the TA approves it (11 Dec 2026,
+          QA 9 Dec: the backend said "Approve it under Suggested update", which was never shown). */}
+      {!closed && !!day.pending?.length && (
+        <div className="mt-[max(0.9rem,10px)] rounded-md bg-pending px-[max(1.25rem,12px)] py-[max(0.8rem,9px)]">
+          <p className="text-[13.5px] font-medium text-ink">Suggested update</p>
+          <ul className="mt-1 space-y-0.5 text-[13.5px] text-ink-2">
+            {day.pending.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+          <div className="mt-2 flex gap-2">
+            <button type="button" onClick={async () => { const a = await decide(true); petSay(a.ok ? "done" : "failed", a.message); }} className="rounded-full bg-ink px-3.5 py-1.5 text-[12.5px] font-medium text-white hover:bg-marker">
+              Approve update
+            </button>
+            <button type="button" onClick={async () => { const a = await decide(false); petSay(a.ok ? "done" : "failed", a.message); }} className="rounded-full border border-border bg-surface px-3.5 py-1.5 text-[12.5px] text-ink hover:bg-surface-2">
+              Keep my plan
+            </button>
+          </div>
+        </div>
+      )}
       {!closed && <TalkBox live={live} />}
       {!closed && day.canUndo && (
         <button type="button" onClick={async () => { const a = await undo(); petSay(a.ok ? "done" : "failed", a.message); }} className="mt-2 text-[12.5px] text-ink-3 hover:text-ink">

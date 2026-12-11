@@ -143,6 +143,9 @@ export const fileScoop = internalMutation({
       await ctx.db.patch(upload._id, {
         routeNote: `Already shortlisted on this opening by ${owner?.fullName ?? "another TA"}.`,
       });
+    } else if (app._creationTime < upload._creationTime) {
+      // Said on the upload card, or the same person's card just changes and one CV seems to have vanished.
+      await ctx.db.patch(upload._id, { routeNote: `Already on this opening as ${candidate.fullName ?? "this person"} - no second card was added.` });
     }
     return { handled: true };
   },

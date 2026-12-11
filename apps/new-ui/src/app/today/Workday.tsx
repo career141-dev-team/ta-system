@@ -13,7 +13,7 @@ import ListenPulse from "../ListenPulse";
 import { door, useDoorAction, useDoorMutation, useDoorQuery, type AuraReply, type DayPayload, type DoorDeskPosition, type DoorDone } from "@/lib/backend";
 import ChecksList from "./ChecksList";
 import RailPanels from "./RailPanels";
-import { checksFor, KNOWN, progress, type Check, type CheckKey } from "./checks";
+import { baseOf, checksFor, progress, type Check, type CheckKey } from "./checks";
 import PillMenu, { type MenuOption } from "../openings/[id]/PillMenu";
 import { aboutTheDay, planDay, type DayPosition, type Plan } from "./plan";
 import AuraThinking from "../AuraThinking";
@@ -86,7 +86,7 @@ type Thing = {
 type DoorThing = { kind: "ready" | "strategy" | "jd"; id: string; jobId: string; applicationId?: string; title: string; sub: string; at: number };
 const fromDoorThing = (t: DoorThing): Thing =>
   t.kind === "ready"
-    ? { id: t.id, done: false, icon: "check", title: t.title, doneTitle: t.title.replace(" is ready for Director Review", " moved to Director Review"), sub: t.sub, action: "Move to Director Review" }
+    ? { id: t.id, done: false, icon: "check", title: t.title, doneTitle: t.title.replace(" is ready for Director Review", " moved to Director Review"), sub: t.sub, action: "Move to Director Review", noUndo: true }
     : t.kind === "strategy"
       ? { id: t.id, done: false, icon: "target", title: t.title, doneTitle: "Strategies accepted", sub: t.sub, action: "Accept", noUndo: true }
       : { id: t.id, done: false, icon: "doc", title: t.title, sub: t.sub, action: "Review JD", href: `/openings/demo?job=${t.jobId}&view=jd` };
@@ -198,15 +198,11 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const removePos = useDoorMutation(door.removePosition);
   const saveType = useDoorMutation(door.setWorkType);
   const excuse = useDoorMutation(door.excuseCheck);
+  const saveCheck = useDoorMutation(door.saveCheck);
   // AURA (E5 group 1, 19 Nov): the TA's real desk, and Claude Haiku answering from it.
   const deskRead = useDoorQuery(door.desk, desk ? {} : "skip") as { ok: true; positions: DoorDeskPosition[] } | { ok: false; message: string } | undefined;
   const real = new Map((deskRead?.ok ? deskRead.positions : []).map((d) => [d.id, d]));
   const ask = useDoorAction(door.askToday);
-  // Today's saved plan, and the step that changes it (30 Nov 2026, owner: after approving,
-  // "add the mid day email at 12:00pm" went to the planner that writes a new plan and failed).
-  const planRead = useDoorQuery(door.planToday, desk ? {} : "skip") as { ok: true; plan: { state: string } | null } | { ok: false } | undefined;
-  const approved = !!planRead?.ok && planRead.plan?.state === "approved";
-  const changePlan = useDoorAction(door.planChange);
   const answered = (run: Promise<unknown>, ok?: () => void) =>
     void (run as Promise<DoorDone | undefined>).then((d) => (d && !d.ok ? setRefusal(d.message) : (setRefusal(""), ok?.())));
   const part = useSyncExternalStore(
@@ -244,9 +240,10 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const checksOf = (id: string): Check[] => {
     if (desk) {
       const job = liveDay?.jobs.find((j) => j.jobId === id);
-      return (job?.checks ?? []).flatMap((c) => {
-        const base = KNOWN.get(c.key.split(":")[0]);
-        return base ? [{ ...base, label: c.label || base.label, todo: c.progress || base.todo, done: c.status === "complete", excuse: c.exception?.reason, full: c.key }] : [];
+      // Every check the backend sends shows; the mail check and unknown ones were dropped (QA 9 Dec).
+      return (job?.checks ?? []).map((c) => {
+        const base = baseOf(c.key);
+        return { ...base, label: c.label || base.label, todo: c.progress || base.todo, done: c.status === "complete", excuse: c.exception?.reason, full: c.key };
       });
     }
     // ponytail: the demo opening is the SAP one, so its EOD finishing the day is SAP's.
@@ -310,6 +307,13 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
   const others = positions.filter((p) => !picked[p.id]);
   const ranked = rank(positions, (d) => picked[d.id] ?? d.type, rows, me);
 
+  const [rowMenu, setRowMenu] = useState("");
+  useEffect(() => {
+    if (!rowMenu) return;
+    const shut = () => setRowMenu("");
+    addEventListener("click", shut);
+    return () => removeEventListener("click", shut);
+  }, [rowMenu]);
   const toggle = (p: Position) => {
     setRefusal("");
     // The backend holds the rules for taking one off (an email gone, the last position).
@@ -357,23 +361,17 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
     const thing = kept ?? (src ? fromDoorThing(src) : undefined);
     if (!thing) return;
     const appId = id.replace(/^ready:/, "");
-    // Done -> Undo: only a move goes back (to TA Follow-Up).
-    const run = kept
-      ? moveCard({ applicationId: appId, stage: "ta_follow_up" })
-      : src?.kind === "ready"
+    // No Undo for a move: the stage rules never let Director Review go back to TA Follow-Up
+    // (pipelineStateMachine), so the Undo was always refused (QA 9 Dec, 11 Dec 2026).
+    if (kept) return;
+    const run =
+      src?.kind === "ready"
         ? moveCard({ applicationId: appId, stage: "director_review" })
         : src?.kind === "strategy"
           ? accept({ openingId: src.jobId })
           : null;
     if (!run) return;
-    answered(run, () =>
-      setDoneLive((d) => {
-        const next = { ...d };
-        if (kept) delete next[id];
-        else next[id] = { ...thing, done: true };
-        return next;
-      }),
-    );
+    answered(run, () => setDoneLive((d) => ({ ...d, [id]: { ...thing, done: true } })));
   };
 
   // About the day (or the first thing said, or a change to the plan): AURA plans it
@@ -384,6 +382,18 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
     // Past the kept turns' ids, so a new turn never reuses one.
     seq.current = Math.max(seq.current, ...chat.map((m) => m.id)) + 1;
     const id = seq.current;
+    // "Remove X from my day" / "add X to today" (QA 11 Dec 2026: a position added by
+    // mistake could not be taken off through the chat). The same rules as the rail.
+    const dayAsk = t.match(/^\s*(remove|take|drop|delete|add|put)\b(.*?)(?:\b(?:off|from|to|on|in)\b\s*(?:my|the|today'?s?)?\s*(?:day|today|workday)\b.*)?$/i);
+    const pos = dayAsk && /\b(day|today|workday)\b/i.test(t) ? positionIn(dayAsk[2], positions) : undefined;
+    if (dayAsk && pos) {
+      const off = /^(remove|take|drop|delete)$/i.test(dayAsk[1]);
+      const say = off === !!picked[pos.id] ? (toggle(pos), `${off ? "Taking" : "Adding"} ${pos.title} ${off ? "off" : "to"} today. If it cannot, the reason shows above.`) : `${pos.title} is ${off ? "not" : "already"} on today's workday.`;
+      setChat((c) => [...c, { id, text: t, reply: { say } }]);
+      setDraft("");
+      setHint("");
+      return;
+    }
     const strategies = desk && deskRead?.ok && /strateg/i.test(t) ? strategyAnswer(deskRead.positions, picked) : null;
     if (strategies) {
       // Straight from the desk, no model (30 Nov 2026, owner: the list did not come at once).
@@ -392,20 +402,10 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
       setHint("");
       return;
     }
-    if (desk && approved && !QUESTION.test(t)) {
-      // The plan is approved: a change goes to the step that edits it (ui/planTalk:change),
-      // which keeps the rest of the plan and saves; the plan card above follows by itself.
-      setChat((c) => [...c, { id, text: t }]);
-      setDraft("");
-      setHint("");
-      const said = /^plan my day$/i.test(t)
-        ? Promise.resolve<Answer>({ say: "Today's plan is approved and shown above. Tell me what to change, like “move the Midday email to 12:00” or “I need 15 more minutes”." })
-        : (changePlan({ text: t }) as Promise<{ ok: boolean; message: string; ask?: boolean; options?: string[] } | undefined>)
-            .then((a): Answer => (a ? { say: a.message, ...(a.ask && a.options?.length ? { chips: a.options } : {}) } : { say: "AURA is not connected on this preview." }))
-            .catch((): Answer => ({ say: "AURA could not change the plan just now. Try again." }));
-      void said.then((reply) => setChat((c) => c.map((m) => (m.id === id ? { ...m, reply } : m))));
-      return;
-    }
+    // 11 Dec 2026: every message goes to AURA (ui/aura:askToday), which knows the saved
+    // plan and changes it itself - a plain change through the plan's rules, anything else
+    // through the model. Before, an approved plan sent every sentence to the plan editor,
+    // which answered "I could not read that change" to any question.
     if (desk) {
       // Signed in: Claude Haiku answers from the real desk (ui/aura:askToday). It only
       // advises; every link it gives opens the position. An earlier plan goes back as the
@@ -535,6 +535,31 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
                   </span>
                 )}
               </span>
+              {/* Take a position added by mistake off today (QA 11 Dec 2026). */}
+              <span className="relative ml-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => (e.stopPropagation(), setRowMenu(rowMenu === p.id ? "" : p.id))}
+                  aria-label={`More for ${p.title}`}
+                  aria-haspopup="menu"
+                  aria-expanded={rowMenu === p.id}
+                  className="flex size-7 items-center justify-center rounded-full text-ink-3 hover:bg-surface-3 hover:text-ink"
+                >
+                  <svg viewBox="0 0 24 24" fill="currentColor" className="size-4" aria-hidden="true"><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></svg>
+                </button>
+                {rowMenu === p.id && (
+                  <span role="menu" className="absolute right-0 top-full z-20 mt-1 block w-max rounded-md border border-border bg-surface p-1.5 shadow-float">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={(e) => (e.stopPropagation(), setRowMenu(""), toggle(p))}
+                      className="block w-full rounded-sm px-3 py-2 text-left text-[13.5px] text-ink hover:bg-surface-2"
+                    >
+                      Take off today
+                    </button>
+                  </span>
+                )}
+              </span>
             </div>
           ))}
           {/* Signed in, a new opening is made on Openings (not switched on here yet). */}
@@ -575,6 +600,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
             position={today.find((p) => p.id === active)?.title}
             job={desk ? active : undefined}
             lead={liveDay ? "your TA Lead" : PERSON.Lead.name.split(" ")[0]}
+            onReviewedJd={desk ? () => answered(saveCheck({ jobId: active, kind: "jd" })) : undefined}
             onExcuse={(key, reason) =>
               desk && liveDay
                 ? answered(excuse({ workdayId: liveDay.id, jobId: active, key: checksOf(active).find((c) => c.key === key)?.full ?? key, reason: reason ?? "", withdraw: !reason }))
@@ -1049,4 +1075,21 @@ function ArrowUpIcon() {
       <path d="M12 19V5M6 11l6-6 6 6" />
     </svg>
   );
+}
+
+/** The position a sentence names, by the most words of its title and client
+ *  ("remove the finance one from today"). None when no word matches. */
+function positionIn<P extends { title: string; client?: string }>(said: string, list: P[]): P | undefined {
+  const words = said.toLowerCase().match(/[a-z0-9&]{3,}/g) ?? [];
+  let best: P | undefined;
+  let most = 0;
+  for (const p of list) {
+    const own = `${p.title} ${p.client ?? ""}`.toLowerCase();
+    const n = words.filter((w) => own.includes(w)).length;
+    if (n > most) {
+      most = n;
+      best = p;
+    }
+  }
+  return best;
 }

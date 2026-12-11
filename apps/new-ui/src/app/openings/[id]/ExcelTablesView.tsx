@@ -15,6 +15,8 @@ import { GENDERS, NOTICES, educationChoices, factsMatch, inBand, locationChoices
 import { useFilters } from "@/lib/filters";
 import { cvUrl, jobFromAddress, LIVE, useLive } from "@/lib/backend";
 import { actionFor, addedBucket, askLink, CHANNELS, downloadExport, OUTCOMES, sendLink, sheetDate, sheetsOf, uploadHeadhunted, useLiveLinks, VIA_FROM, type LiveLinks, type LiveRow, type RefCall } from "./excelLive";
+import { ask } from "@/lib/ask";
+import { useKept } from "@/lib/useKept";
 import { classifyFeedback } from "./refereeLive";
 import { useLiftMenu } from "./liftMenu";
 import { useOpeningView } from "./view";
@@ -366,8 +368,10 @@ export default function ExcelTablesView() {
     if (liveError) say(liveError, undefined, true);
   }
   // One old-table action; its sentence is said, then the table is read again.
-  const send = async (body: Record<string, unknown>) => {
-    const res = await sendLink(body);
+  const send = async (body: Record<string, unknown>, mayAsk = true) => {
+    let res = await sendLink(body);
+    // Already on this job at another location: asked first, then sent again.
+    if (mayAsk && res.confirm && (await ask("This candidate is already on this job", res.confirm.question, `Move to ${res.confirm.to}`))) res = await sendLink({ ...body, move: res.confirm.move });
     say(res.message, undefined, !res.ok);
     void reload();
     return res.ok;
@@ -628,7 +632,7 @@ export default function ExcelTablesView() {
     }
     if (signedIn && job) {
       // Interested is the old table's Yes (it shortlists and claims them too).
-      void send(fromYes ? { do: "interest", openingId: job, entryId: x.id, interest: "interested" } : { do: "toPipeline", openingId: job, entryId: x.id });
+      void send(fromYes ? { do: "interest", openingId: job, entryId: x.id, interest: "interested" } : { do: "toPipeline", openingId: job, entryId: x.id }, !quiet); // bulk never asks: one box per row
       return true;
     }
     edit(x.id, { pipeline: "TA Follow-up", interest: "yes", why: undefined });
@@ -1376,8 +1380,9 @@ function PasteBar({
   onAdd: (text: string, note: string) => boolean;
   onExtract: (text: string) => Promise<boolean>;
 }) {
-  const [text, setText] = useState("");
-  const [note, setNote] = useState("");
+  const job = jobFromAddress();
+  const [text, setText] = useKept(`paste:${job}`);
+  const [note, setNote] = useKept(`paste-note:${job}`);
   const [busy, setBusy] = useState(false);
   // Always green, as drawn; an empty press puts the cursor in the box.
   const box = useRef<HTMLTextAreaElement>(null);
@@ -1654,7 +1659,7 @@ function PersonCard({
               <span className="truncate">In pipeline · {x.pipeline}</span>
               <span aria-hidden="true">→</span>
             </button>
-            <NoButton name={x.name} blocked={blocked} label="Not interested" onSave={onNo} />
+            <NoButton keep={x.id} name={x.name} blocked={blocked} label="Not interested" onSave={onNo} />
           </>
         ) : x.interest === "no" ? (
           // Way back: the same rules as Yes - into the pipeline, eye-marked needs a CV.
@@ -1666,7 +1671,7 @@ function PersonCard({
             <button type="button" disabled={blocked} onClick={onPipeline} className={ROW_BTN + " bg-brand text-white hover:bg-brand-strong"}>
               Add to pipeline
             </button>
-            <NoButton name={x.name} blocked={blocked} label="Not interested" onSave={onNo} />
+            <NoButton keep={x.id} name={x.name} blocked={blocked} label="Not interested" onSave={onNo} />
           </>
         ) : (
           <>
@@ -1677,6 +1682,7 @@ function PersonCard({
               Yes
             </button>
             <NoButton
+              keep={x.id}
               name={x.name}
               blocked={blocked}
               onSave={(why) => {
@@ -2045,7 +2051,7 @@ function DetailsDialog({ x, p, pull, edit, from, onClose }: { x: Row; p: Profile
  *  field, Save note and Cancel. The note joins the row's notes. */
 function NoteButton({ x, up, edit, say, label = "Add note", className = OUTLINE }: { x: Row; up?: boolean; edit: (patch: Partial<Row>) => void; say: (rest: string, bold?: string) => void; label?: string; className?: string }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
-  const [text, setText] = useState("");
+  const [text, setText] = useKept(`note:${x.id}`);
   const close = () => {
     setOpen(false);
     setText("");
@@ -2060,7 +2066,7 @@ function NoteButton({ x, up, edit, say, label = "Add note", className = OUTLINE 
         aria-label={`Add note for ${x.name}`}
         className={className}
       >
-        {label}
+        {text && !open ? "Continue note" : label}
       </button>
       {shown && (
         <div
@@ -2141,19 +2147,19 @@ function Phone({
   onBlocked?: () => void;
 }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
-  const [num, setNum] = useState("");
+  const [num, setNum, forgetNum] = useKept(`phone:${x.id}`, x.phone ?? "");
   const [via, setVia] = useState<Via>("mutual");
   const ok = /^\d{9,15}$/.test(digits(num));
   const start = () => {
     if (onBlocked) return onBlocked();
     if (open) return setOpen(false);
-    setNum(x.phone ?? "");
     setVia(x.via ?? (x.phone ? "other" : "mutual"));
     setOpen(true);
   };
   const save = () => {
     if (!ok) return;
     onSave(num.trim(), via);
+    forgetNum();
     setOpen(false);
   };
   return (
@@ -2178,7 +2184,7 @@ function Phone({
           onClick={start}
           className="whitespace-nowrap text-ink-3 transition-colors hover:text-brand disabled:hover:text-ink-3"
         >
-          + add number
+          {num ? "Continue number" : "+ add number"}
         </button>
       )}
       {shown && (
@@ -2235,12 +2241,15 @@ function Phone({
 
 /** "No": the old system asks why before saving (300 characters). */
 function NoButton({
+  keep,
   name,
   blocked,
   up,
   label = "No",
   onSave,
 }: {
+  /** The row, for the half-typed reason. */
+  keep: string;
   name: string;
   blocked: boolean;
   up?: boolean;
@@ -2248,7 +2257,7 @@ function NoButton({
   onSave: (why: string) => void;
 }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
-  const [why, setWhy] = useState("");
+  const [why, setWhy] = useKept(`why:${keep}`);
   // "Not interested - happy where he is" keeps only the reason.
   const clean = why.trim().replace(/^not interested[\s:.\-–—]*/i, "");
   const save = () => {
@@ -2269,7 +2278,7 @@ function NoButton({
           " border border-danger/30 bg-surface text-danger hover:bg-danger-soft"
         }
       >
-        {label}
+        {why && !open ? `${label} · draft` : label}
       </button>
       {shown && (
         <div
@@ -2328,12 +2337,17 @@ function RowMenu({
   const [mode, setMode] = useState<"menu" | "approach" | "note" | "lead" | "details" | "history" | "refs">("menu");
   const [channel, setChannel] = useState("linkedin");
   const [outcome, setOutcome] = useState(x.outcome ?? "");
-  const [text, setText] = useState("");
-  const [name, setName] = useState(x.name);
-  const [company, setCompany] = useState(x.company);
+  const [text, setText] = useKept(`${mode}:${x.id}`);
+  const [name, setName, forgetName] = useKept(`name:${x.id}`, x.name);
+  const [company, setCompany, forgetCompany] = useKept(`company:${x.id}`, x.company);
   const [sure, setSure] = useState(false);
   const close = () => {
     setOpen(false);
+    // Cancel on the details form throws its typing away; closing the menu from elsewhere does not.
+    if (mode === "details") {
+      forgetName();
+      forgetCompany();
+    }
     setMode("menu");
     setText("");
     setSure(false);
@@ -2495,6 +2509,8 @@ function RowMenu({
                   disabled={!name.trim()}
                   onClick={() => {
                     edit({ name: name.trim(), company: company.trim(), ...(outcome && outcome !== x.outcome ? { outcome } : {}) });
+                    forgetName();
+                    forgetCompany();
                     say(" saved", name.trim());
                     close();
                   }}
@@ -3127,15 +3143,15 @@ function RefereeCallCell({
 }) {
   const { open, setOpen, root, panel, shown } = useLiftMenu();
   const calls = x.calls ?? [];
-  const [editing, setEditing] = useState<string | null>(null);
-  const [referral, setReferral] = useState("");
-  const [number, setNumber] = useState("");
-  const [text, setText] = useState("");
+  const [editing, setEditing] = useKept(`call-id:${x.id}`); // kept too, or a restored change is saved as a new call
+  const [referral, setReferral] = useKept(`call-who:${x.id}`);
+  const [number, setNumber] = useKept(`call-number:${x.id}`);
+  const [text, setText] = useKept(`call-said:${x.id}`);
   const [picked, setPicked] = useState<"positive" | "negative" | null>(null);
   const [people, setPeople] = useState<Awaited<ReturnType<RowLive["refs"]>> | null>(null);
   const result = picked ?? (text.trim() ? classifyFeedback(text) : null);
   const reset = (c?: RefCall) => {
-    setEditing(c?.id ?? null);
+    setEditing(c?.id ?? "");
     setReferral(c?.referral ?? "");
     setNumber(c?.contactNumber ?? "");
     setText(c?.feedback ?? "");
@@ -3143,13 +3159,14 @@ function RefereeCallCell({
   };
   const start = () => {
     if (onBlocked) return onBlocked();
-    reset();
+    // A half-written call is still there; reset() only after Save or Cancel.
+    if (!referral && !number && !text) reset();
     setOpen(true);
     if (!people && x.company) void rl.refs().then(setPeople);
   };
   const save = () => {
     if (!referral.trim() || !text.trim()) return;
-    rl.call({ id: editing ?? undefined, referral: referral.trim(), contactNumber: number.trim(), feedback: text.trim(), result: picked });
+    rl.call({ id: editing || undefined, referral: referral.trim(), contactNumber: number.trim(), feedback: text.trim(), result: picked });
     reset();
   };
   const chip = (r: "positive" | "negative") =>
@@ -3173,7 +3190,7 @@ function RefereeCallCell({
           aria-expanded={open}
           className="whitespace-nowrap text-ink-3 transition-colors hover:text-brand disabled:hover:text-ink-3"
         >
-          + call a referee
+          {referral || text ? "Continue call notes" : "+ call a referee"}
         </button>
       )}
       {shown && (
@@ -3260,7 +3277,7 @@ function RefereeCallCell({
                   </button>
                 )}
                 <span className="ml-auto" />
-                <button type="button" onClick={() => (editing ? reset() : setOpen(false))} className="px-2 text-small text-ink-2">
+                <button type="button" onClick={() => (reset(), editing || setOpen(false))} className="px-2 text-small text-ink-2">
                   Cancel
                 </button>
                 <button type="button" disabled={!referral.trim() || !text.trim()} onClick={save} className="rounded-full bg-brand px-3 py-1 text-small font-medium text-white disabled:opacity-40">
