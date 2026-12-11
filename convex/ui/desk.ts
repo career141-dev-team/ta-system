@@ -11,8 +11,8 @@ import { query } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { isGone } from "../../src/lib/bin";
 import { colomboDayStart } from "../../src/lib/calendar";
-import { PRIORITY_TARGET } from "../../src/data/types";
-import { directorReviewBlockers } from "../ta/stages";
+import { PRIORITY_TARGET, STAGE_LABEL } from "../../src/data/types";
+import { directorReviewBlockers, toTaStage } from "../ta/stages";
 import { NotSignedIn, uiUser } from "./me";
 import { daysOpen } from "./rules";
 import { readyLine, type DeskPosition, type Thing } from "./auraRules";
@@ -51,12 +51,22 @@ export const desk = query({
     const positions = await Promise.all(
       jobs.map(async (j): Promise<DeskPosition> => {
         const jobId = j._id as Id<"jobs">;
-        const [recent, director, posts, strategyRows] = await Promise.all([
+        const [recent, director, posts, strategyRows, target, cvsMine, linksMine] = await Promise.all([
           ctx.db.query("applications").withIndex("by_jobId", (q) => q.eq("jobId", jobId)).order("desc").take(COUNT_CAP + 1),
           ctx.db.query("applications").withIndex("by_job_stage", (q) => q.eq("jobId", jobId).eq("currentStage", "second_shortlist")).take(51),
           ctx.db.query("jobPosts").withIndex("by_opening", (q) => q.eq("openingId", jobId)).take(50),
           ctx.db.query("strategyAssignments").withIndex("by_opening", (q) => q.eq("openingId", jobId)).take(200),
+          // Today's targets and what this TA did towards them - the same counts as ta/targets
+          // (11 Dec 2026, owner: the chat must know "what are the targets I have").
+          ctx.db.query("taTargets").withIndex("by_jobId_userId", (q) => q.eq("jobId", jobId).eq("userId", user._id)).first(),
+          ctx.db.query("applications").withIndex("by_workday_owner", (q) => q.eq("jobId", jobId).eq("ownerTaId", user._id).gte("shortlistedAt", dayStart)).take(COUNT_CAP),
+          ctx.db.query("linkVault").withIndex("by_workday_added", (q) => q.eq("openingId", jobId).eq("addedBy", user._id).gte("createdAt", dayStart)).take(COUNT_CAP),
         ]);
+        const stages: Record<string, number> = {};
+        for (const a of recent.slice(0, COUNT_CAP)) {
+          const label = STAGE_LABEL[toTaStage(a.currentStage)];
+          if (label) stages[label] = (stages[label] ?? 0) + 1;
+        }
         // This person's strategies on the job, with the list's own words on how to do each
         // one (30 Nov 2026, owner: "what strategies I got and how to work them").
         const myRows = strategyRows
@@ -79,6 +89,8 @@ export const desk = query({
           where: `${j.location}${j.headcount ? ` · ${j.headcount} ${j.headcount === 1 ? "person" : "people"}` : ""}`,
           hiring: [nations.length ? nations.join(", ") : null, j.targetGender ?? null].filter(Boolean).join(" · ") || null,
           pipeline: Math.min(recent.length, COUNT_CAP),
+          stages,
+          targets: { cvs: target?.cvsPerDay ?? null, links: target?.linksPerDay ?? null, cvsDone: cvsMine.length, linksDone: linksMine.length },
           cvsToday: recent.filter((a) => a._creationTime >= dayStart).length,
           director: Math.min(director.length, 50),
           jdApproved: j.jdStatus === "approved",
