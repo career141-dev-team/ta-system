@@ -19,12 +19,11 @@ import { aiOn, getAuraClient } from "../lib/llm";
 import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { AI_DAY_LIMIT_USD, costOf } from "./auraRules";
-import { closeCheck, closeWish, dayStartOf, hm, pickTask, readChange, type Change, type ChangeOp, type TalkTask } from "./planRules";
+import { checkChange, closeCheck, closeWish, dayStartOf, hm, pickTask, readChange, type Change, type TalkTask } from "./planRules";
 
 type Answer = { ok: false; message: string } | { ok: true; message: string; ask?: false } | { ok: true; ask: true; message: string; options?: string[] };
 const refused = (message: string): Answer => ({ ok: false, message });
 const TIMEOUT_MS = 20_000;
-const OPS: ChangeOp[] = ["extend", "move", "set_end", "snooze", "shift_pending", "add", "skip", "set_finish", "done", "swap", "tomorrow", "undo"];
 
 const applyRef = makeFunctionReference<"mutation", { userId: Id<"users">; said: string; change: Change }, { ok: boolean; message: string }>("ui/plan:applyTalk");
 
@@ -35,28 +34,7 @@ Allowed "op": extend (more minutes on a task), move (a task to a new start), set
 Use only task keys from the list. Times are minutes after midnight (14:30 = 870). If the sentence does not ask to change the plan, or you are not sure which task, answer {"ask": "<one short question>"}.
 Answer JSON only, e.g. {"op":"move","key":"t3","atMin":870}.`;
 
-/** The model's answer, checked: only a known op, a real key, sane numbers. */
-function checked(raw: unknown, keys: Set<string>): Change | { ask: string } | null {
-  if (!raw || typeof raw !== "object") return null;
-  const r = raw as Record<string, unknown>;
-  if (typeof r.ask === "string" && r.ask.trim()) return { ask: r.ask.trim().slice(0, 200) };
-  if (!OPS.includes(r.op as ChangeOp)) return null;
-  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? Math.round(x) : undefined);
-  const key = typeof r.key === "string" && keys.has(r.key) ? r.key : undefined;
-  if (typeof r.key === "string" && !key) return null;
-  const other = typeof r.with === "string" && keys.has(r.with) ? r.with : undefined;
-  if (typeof r.with === "string" && !other) return null;
-  return {
-    op: r.op as ChangeOp,
-    key,
-    minutes: num(r.minutes),
-    atMin: num(r.atMin),
-    title: typeof r.title === "string" ? r.title.slice(0, 120) : undefined,
-    reason: typeof r.reason === "string" ? r.reason.slice(0, 300) : undefined,
-    all: r.all === true ? true : undefined,
-    with: other,
-  };
-}
+const checked = checkChange;
 
 export const change = action({
   args: { text: v.string() },

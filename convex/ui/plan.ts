@@ -13,7 +13,7 @@ import { workdayDate } from "../../src/lib/workday";
 import { mapUser } from "../../src/data/convex/map";
 import { isDeskWideUser } from "../ta/guard";
 import { NotSignedIn, uiUser } from "./me";
-import { applyChange, dayStartOf, DEFAULT_FINISH, draftRefusal, historyOf, planTally, preview, taskMoveRefusal, withDayEmails, type Change, type TaskState } from "./planRules";
+import { applyChange, dayStartOf, DEFAULT_FINISH, draftRefusal, type DraftTask, historyOf, planTally, preview, taskMoveRefusal, withDayEmails, type Change, type TaskState } from "./planRules";
 import { arm, closePlan } from "./planRemind";
 
 type Refused = { ok: false; message: string };
@@ -108,56 +108,75 @@ const draftTask = v.object({
   dependsOn: v.optional(v.string()),
 });
 
+/** Write (or replace) the draft for `date`: today's from the chat card, or tomorrow's
+ *  when the TA asks AURA to plan tomorrow (11 Dec 2026, owner). */
+async function writeDraft(ctx: MutationCtx, user: Doc<"users">, date: string, input: DraftTask[], finishMin: number, now: number): Promise<Refused | { ok: true; message: string }> {
+  const me = user._id;
+  const mine = await ctx.db.query("jobAssignments").withIndex("by_userId_isActive", (q) => q.eq("userId", me).eq("isActive", true)).take(100);
+  const why = draftRefusal(input, finishMin, new Set(mine.map((a) => a.jobId as string)));
+  if (why) return refused(why);
+  // Every plan carries the Midday and the EOD, the EOD just before the finish (phase 4).
+  const tasks = withDayEmails(input, finishMin);
+
+  // A plan from an earlier day nobody closed is closed now, carrying its open work (phase 5).
+  // Never today's own plan when the draft is for tomorrow.
+  const today = workdayDate(now);
+  for (const old of await ctx.db.query("auraDayPlans").withIndex("by_user_date", (q) => q.eq("userId", me).lt("date", today)).order("desc").take(3))
+    if (old.state === "approved") await closePlan(ctx, old, "system", now);
+
+  let plan = await planOf(ctx, me, date);
+  if (plan && plan.state !== "draft") return refused(plan.state === "approved" ? "That plan is already approved. Change it by asking AURA." : "That plan is closed.");
+  if (plan) {
+    // A draft is replaced whole: its tasks were never approved, so nothing is lost.
+    for (const t of await tasksOf(ctx, plan._id)) await ctx.db.delete(t._id);
+    await ctx.db.patch(plan._id, { finishMin, version: plan.version + 1, updatedAt: now, ...(user.timeZone ? { timeZone: user.timeZone } : {}) });
+  } else {
+    const id = await ctx.db.insert("auraDayPlans", { userId: me, date, state: "draft", finishMin, version: 1, createdAt: now, updatedAt: now, ...(user.timeZone ? { timeZone: user.timeZone } : {}) });
+    plan = (await ctx.db.get(id))!;
+  }
+  for (const [i, t] of tasks.entries()) {
+    await ctx.db.insert("auraPlanTasks", {
+      planId: plan._id,
+      userId: me,
+      key: t.key,
+      order: i,
+      title: t.title.trim(),
+      detail: t.detail?.trim() || undefined,
+      kind: t.kind,
+      jobId: (t.jobId as Id<"jobs"> | undefined) || undefined,
+      startMin: t.startMin,
+      minutes: t.minutes,
+      priority: t.priority,
+      dependsOn: t.dependsOn,
+      state: "planned",
+      history: [{ at: now, by: "ta", what: "Planned with AURA" }],
+    });
+  }
+  if (date === today) await arm(ctx, plan._id);
+  return { ok: true as const, message: "Draft saved." };
+}
+
 /** Save (or replace) today's draft. Refused once the plan is approved or closed. */
 export const saveDraft = mutation({
   args: { tasks: v.array(draftTask), finishMin: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const w = await who(ctx);
     if (!w.ok) return w;
-    const me = w.user._id;
     const now = Date.now();
-    const date = workdayDate(now);
-    const finishMin = args.finishMin ?? DEFAULT_FINISH;
-    const mine = await ctx.db.query("jobAssignments").withIndex("by_userId_isActive", (q) => q.eq("userId", me).eq("isActive", true)).take(100);
-    const why = draftRefusal(args.tasks, finishMin, new Set(mine.map((a) => a.jobId as string)));
-    // Every plan carries the Midday and the EOD, the EOD just before the finish (phase 4).
-    const tasks = why ? [] : withDayEmails(args.tasks, finishMin);
-    if (why) return refused(why);
+    return writeDraft(ctx, w.user, workdayDate(now), args.tasks, args.finishMin ?? DEFAULT_FINISH, now);
+  },
+});
 
-    // A plan from an earlier day nobody closed is closed now, carrying its open work (phase 5).
-    for (const old of await ctx.db.query("auraDayPlans").withIndex("by_user_date", (q) => q.eq("userId", me).lt("date", date)).order("desc").take(3))
-      if (old.state === "approved") await closePlan(ctx, old, "system", now);
-
-    let plan = await planOf(ctx, me, date);
-    if (plan && plan.state !== "draft") return refused(plan.state === "approved" ? "Today's plan is already approved. Change it by asking AURA." : "Today's plan is closed.");
-    if (plan) {
-      // A draft is replaced whole: its tasks were never approved, so nothing is lost.
-      for (const t of await tasksOf(ctx, plan._id)) await ctx.db.delete(t._id);
-      await ctx.db.patch(plan._id, { finishMin, version: plan.version + 1, updatedAt: now, ...(w.user.timeZone ? { timeZone: w.user.timeZone } : {}) });
-    } else {
-      const id = await ctx.db.insert("auraDayPlans", { userId: me, date, state: "draft", finishMin, version: 1, createdAt: now, updatedAt: now, ...(w.user.timeZone ? { timeZone: w.user.timeZone } : {}) });
-      plan = (await ctx.db.get(id))!;
-    }
-    for (const [i, t] of tasks.entries()) {
-      await ctx.db.insert("auraPlanTasks", {
-        planId: plan._id,
-        userId: me,
-        key: t.key,
-        order: i,
-        title: t.title.trim(),
-        detail: t.detail?.trim() || undefined,
-        kind: t.kind,
-        jobId: (t.jobId as Id<"jobs"> | undefined) || undefined,
-        startMin: t.startMin,
-        minutes: t.minutes,
-        priority: t.priority,
-        dependsOn: t.dependsOn,
-        state: "planned",
-        history: [{ at: now, by: "ta", what: "Planned with AURA" }],
-      });
-    }
-    await arm(ctx, plan._id);
-    return { ok: true as const, message: "Draft saved." };
+/** Tomorrow's draft, written by AURA when the TA asks it to plan tomorrow (ui/aura). The
+ *  TA approves it tomorrow after Start workday, like any draft. Internal: only ui/aura
+ *  calls it, with the signed-in person's own id. */
+export const saveTomorrow = internalMutation({
+  args: { userId: v.id("users"), tasks: v.array(draftTask), finishMin: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const user = await ctx.db.get(args.userId);
+    if (!user) return refused("Could not check who you are.");
+    const now = Date.now();
+    return writeDraft(ctx, user, workdayDate(now + 86_400_000), args.tasks, args.finishMin ?? DEFAULT_FINISH, now);
   },
 });
 
@@ -314,11 +333,6 @@ async function writeChange(ctx: MutationCtx, plan: Doc<"auraDayPlans">, change: 
   return { ok: true as const, message: [result.say, ...result.clashes].join(" ") };
 }
 
-/** Changes that apply at once (3 Dec 2026, owner: small changes need no second approve):
- *  tick, quiet, more time, an end time, skip, tomorrow, the finish. Moves, adds, swaps and
- *  "pending to the afternoon" re-plan the day, so they wait under Suggested update. */
-const AT_ONCE = new Set(["snooze", "done", "extend", "set_end", "skip", "tomorrow", "set_finish"]);
-
 type Snap = { key: string; existed: boolean; startMin: number; minutes: number; state: string; reason?: string };
 /** Undo the last change written to the plan: each task it touched back as it was (an
  *  added task is skipped - nothing is ever deleted), and the finish. */
@@ -373,16 +387,10 @@ export const applyTalk = internalMutation({
       }
       return undoLast(ctx, plan, now);
     }
-    if (AT_ONCE.has(change.op)) return writeChange(ctx, plan, change, said, now);
-    // Checked against the plan as it would be with what is already waiting.
-    const waiting = plan.pending ?? [];
-    const nowMin = minuteOf(plan, now);
-    const base = preview(talkTasks(await tasksOf(ctx, plan._id)), waiting.map((w) => w.change as Change), plan.finishMin, nowMin);
-    const result = applyChange(base.tasks, change, base.finishMin, nowMin);
-    if ("refused" in result) return refused(result.refused);
-    if (waiting.length >= 20) return refused("Approve or drop the suggested changes first.");
-    await ctx.db.patch(plan._id, { pending: [...waiting, { change, said, at: now }], updatedAt: now });
-    return { ok: true as const, message: `Suggested: ${[result.say, ...result.clashes].join(" ")} Approve it under Suggested update.` };
+    // Every change the TA asks for in words is done at once (11 Dec 2026, owner: "move my
+    // timeline to this time" must just happen); Undo takes it back. Only changes AURA
+    // suggests by itself (a new Scoop) still wait under Suggested update.
+    return writeChange(ctx, plan, change, said, now);
   },
 });
 

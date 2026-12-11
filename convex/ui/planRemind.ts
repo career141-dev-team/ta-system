@@ -151,7 +151,10 @@ export const wake = internalMutation({
     if (deliver) {
       const task = tasks.find((t) => t.key === deliver.key)!;
       // Before the EOD, the ready check: what is done and what is still open (section 9).
-      const text = task.kind === "eod_email" && deliver.moment === "start" ? readyText(await dayChecks(ctx, plan)) : deliver.text;
+      const said = task.kind === "eod_email" && deliver.moment === "start" ? readyText(await dayChecks(ctx, plan)) : deliver.text;
+      // Said to the TA by name (11 Dec 2026, owner: "Hi <name>, you should complete this").
+      const first = ((await ctx.db.get(plan.userId))?.fullName ?? "").trim().split(/\s+/)[0];
+      const text = first ? `Hi ${first}! ${said}` : said;
       await bell(ctx, plan, "AURA", text, task.jobId, task.key);
       await ctx.db.patch(plan._id, { lastReminder: { at: now, text, key: deliver.key, moment: deliver.moment } });
     }

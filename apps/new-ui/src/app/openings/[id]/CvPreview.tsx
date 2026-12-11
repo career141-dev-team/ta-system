@@ -599,59 +599,48 @@ export default function CvPreview({
         <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={shownSrc} start={held ?? start} box={box} setBox={setBox} sampleText={noCv ? "" : sampleText(name, title)} ai={live && !!appId} note={saveNote} reading={live && !!appId && !held} />
         </div>
       </section>
-      {live && appId && openingId && !auraOpen && (
-        <>
-          <input ref={cvPick} type="file" accept=".pdf,.doc,.docx" className="hidden" onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f) void uploadCv(f);
-          }} />
-          <button
-            type="button"
-            onClick={() => cvPick.current?.click()}
-            disabled={!!cvUp}
-            className={
-              "absolute z-10 rounded-full bg-white px-[max(1rem,12px)] py-[max(0.6rem,7px)] text-small font-medium text-ink shadow-float hover:bg-surface-2 disabled:opacity-60 " +
-              (box ? "bottom-[max(11rem,120px)] " : "bottom-[max(7.5rem,82px)] ") +
-              (full ? "right-[max(2.5rem,20px)]" : "left-[calc(83%+max(1.25rem,10px))] max-md:left-auto max-md:right-3")
-            }
-          >
-            {cvUp ? "Uploading…" : noCv && !localSrc ? "Upload CV" : "Replace CV"}
-          </button>
-          {saveNote && (
-            <p role="status" className={"absolute z-10 " + (box ? "bottom-[max(14.5rem,160px)] " : "bottom-[max(11rem,120px)] ") + " max-w-[16rem] rounded-md bg-white px-3 py-2 text-caption text-ink shadow-float " + (full ? "right-[max(2.5rem,20px)]" : "left-[calc(83%+max(1.25rem,10px))] max-md:left-auto max-md:right-3")}>
-              {saveNote}
-            </p>
-          )}
-        </>
-      )}
-      {live && appId && box && !auraOpen && (
-        <button
-          type="button"
-          onClick={downloadPrepared}
-          className={
-            "absolute bottom-[max(7.5rem,82px)] z-10 rounded-full bg-white px-[max(1rem,12px)] py-[max(0.6rem,7px)] text-small font-medium text-ink shadow-float hover:bg-surface-2 " +
-            (full ? "right-[max(2.5rem,20px)]" : "left-[calc(83%+max(1.25rem,10px))] max-md:left-auto max-md:right-3")
-          }
-        >
-          Prepared CV
-        </button>
-      )}
+      {/* One set beside the CV (owner, 11 Dec 2026): Replace CV, Prepared CV and AURA as
+          three round buttons of one size, each named under it. */}
       {!auraOpen && (
-        <button
+        <div
           data-aura-button
-          type="button"
-          onClick={() => setAuraOpen(true)}
-          aria-label="Ask AURA - tell it what to do on this CV"
-          title="Ask AURA"
           className={
-            "absolute z-10 flex size-[max(4.5rem,54px)] " + (full ? "bottom-[max(5rem,60px)] " : "bottom-[max(2rem,16px)] ") + " items-center justify-center overflow-hidden rounded-full bg-black shadow-float ring-2 ring-white/15 transition-transform hover:scale-105 " +
-            // Beside the frame on its right; over it when the frame fills the window.
-            (full ? "right-[max(2.5rem,20px)]" : "left-[calc(83%+max(1.25rem,10px))] max-md:left-auto max-md:right-3")
+            "absolute z-10 flex flex-col items-center gap-[max(0.9rem,9px)] " +
+            (full ? "bottom-[max(5rem,60px)] right-[max(2.5rem,20px)]" : "bottom-[max(2rem,16px)] left-[calc(83%+max(1.25rem,10px))] max-md:left-auto max-md:right-3")
           }
         >
-          <Image src="/aura-mark.png" alt="" width={56} height={56} className="size-full" />
-        </button>
+          {live && appId && saveNote && (
+            <p role="status" className="max-w-[14rem] rounded-md bg-white px-3 py-2 text-caption text-ink shadow-float">{saveNote}</p>
+          )}
+          {live && appId && openingId && (
+            <>
+              <input ref={cvPick} type="file" accept=".pdf,.doc,.docx" className="hidden" onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void uploadCv(f);
+              }} />
+              <RoundButton
+                label={cvUp ? "Uploading…" : noCv && !localSrc ? "Upload CV" : "Replace CV"}
+                onClick={() => cvPick.current?.click()}
+                disabled={!!cvUp}
+              >
+                {cvUp ? (
+                  <span aria-hidden="true" className="size-[40%] animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                ) : (
+                  <RoundIcon d="M12 16V4M7 9l5-5 5 5M5 20h14" />
+                )}
+              </RoundButton>
+            </>
+          )}
+          {live && appId && box && (
+            <RoundButton label="Prepared CV" onClick={downloadPrepared}>
+              <RoundIcon d="M12 4v12M7 11l5 5 5-5M5 20h14" />
+            </RoundButton>
+          )}
+          <RoundButton label="Ask AURA" onClick={() => setAuraOpen(true)} aura>
+            <Image src="/aura-mark.png" alt="" width={56} height={56} className="size-full" />
+          </RoundButton>
+        </div>
       )}
     </div>,
     document.body,
@@ -1187,6 +1176,23 @@ function CvAgent({
     </div>
   );
 }
+
+/** The round buttons beside the CV, the AURA button's size and look, named under each. */
+function RoundButton({ label, onClick, disabled, aura, children }: { label: string; onClick: () => void; disabled?: boolean; aura?: boolean; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} title={label} className="group flex flex-col items-center gap-1 disabled:opacity-70">
+      <span className={"flex size-[max(4.5rem,54px)] items-center justify-center overflow-hidden rounded-full bg-black text-white shadow-float ring-2 ring-white/15 transition-transform group-hover:scale-105 " + (aura ? "" : "group-hover:bg-ink")}>
+        {children}
+      </span>
+      <span className="rounded-full bg-white px-2 py-0.5 text-caption font-medium text-ink shadow-float">{label}</span>
+    </button>
+  );
+}
+const RoundIcon = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-[42%]" aria-hidden="true">
+    <path d={d} />
+  </svg>
+);
 
 const ROUND = "flex size-[max(2.25rem,30px)] shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-surface-2 hover:text-ink";
 function ChatIcon({ d }: { d: string }) {
