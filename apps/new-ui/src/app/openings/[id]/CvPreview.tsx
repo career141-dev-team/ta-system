@@ -479,7 +479,7 @@ export default function CvPreview({
         className={
           "absolute flex flex-col shadow-[0_-20px_80px_rgba(0,0,0,0.25)] " +
           (full
-            ? "inset-0 bg-paper"
+            ? "inset-0 bg-surface-3"
             : "bg-ink bottom-0 left-[17%] top-[5%] w-[66%] rounded-t-[3.75rem] px-[4%] pt-[max(3.75rem,26px)] " +
               // A phone: the sheet takes the whole width.
               "max-md:left-0 max-md:top-[7%] max-md:w-full max-md:rounded-t-lg max-md:px-2 max-md:pt-12")
@@ -513,10 +513,14 @@ export default function CvPreview({
             </div>
           </div>
         ) : shownSrc ? (
-          <div className={"min-h-0 flex-1 overflow-hidden " + (full ? "bg-paper" : "rounded-t-[2.6rem] bg-ink max-md:rounded-t-md")}>
+          <div className={"min-h-0 flex-1 overflow-hidden " + (full ? "bg-surface-3" : "rounded-t-[2.6rem] bg-ink max-md:rounded-t-md")}>
             {/* Drawn from the click (owner, 17 Nov 2026: no empty dark box first), so it
                 is ready as the frame lands. */}
-            <CvPages key={shownSrc} src={shownSrc} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
+            {/* Full view reads like a browser's PDF view (owner, 11 Dec 2026): the page at a
+                readable width in the middle, a light grey around it, scroll down for the rest. */}
+            <div className={full ? "mx-auto h-full w-full max-w-[min(100%,58rem,900px)]" : "h-full w-full"}>
+              <CvPages key={shownSrc} src={shownSrc} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
+            </div>
           </div>
         ) : (
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:#fff_transparent]">
