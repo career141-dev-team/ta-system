@@ -82,6 +82,24 @@ export default function CvPreview({
 }) {
   // The green box AURA puts on page 1 when asked; dragged by hand too.
   const [box, setBox] = useState<Box | null>(() => (noCv ? runAgent("add the green box", null, start, "").box : null));
+  // What the box was before each change, so "undo" brings back a box or notes taken
+  // off by mistake (QA 11 Dec 2026: there was no way back). Moves by drag are not kept.
+  const past = useRef<(Box | null)[]>([]);
+  const put = (b: Box | null) => {
+    past.current = [...past.current.slice(-29), box];
+    setBox(b);
+  };
+  const undo = () => {
+    if (!past.current.length) return false;
+    setBox(past.current.pop()!);
+    return true;
+  };
+  // The record read when the CV opens; it is tried three times, and a failure is said
+  // with Try again (QA 11 Dec 2026: a failed read silently stopped every save).
+  const [loadTry, setLoadTry] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saving, setSaving] = useState<"" | "saving" | "saved" | "failed">("");
+  const [saveTick, setSaveTick] = useState(0);
   // Signed in (D6): where the box sits is saved on the application, as the old
   // Prepared CV tab saves it (savePreparedCvBox through /api/ui/prepared-cv-box),
   // so the Prepared CV and the End of day email stamp it there. The page's size in
@@ -144,8 +162,16 @@ export default function CvPreview({
     let off = false;
     const url = `${OLD_SERVER}/api/ui/cv-box?app=${encodeURIComponent(appId)}`;
     void (async () => {
-      const got = (await fetch(url, { headers: await cvHeaders(url) }).then((res) => res.json()).catch(() => null)) as { ok?: boolean; content?: RecordBox; at?: Saved | null } | null;
-      if (off || !got?.ok || !got.content) return;
+      type Got = { ok?: boolean; content?: RecordBox; at?: Saved | null } | null;
+      let got = null as Got;
+      for (const wait of [0, 1500, 4000]) {
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+        if (off) return;
+        got = (await fetch(url, { headers: await cvHeaders(url) }).then((res) => res.json()).catch(() => null)) as Got;
+        if (got?.ok && got.content) break;
+      }
+      if (off) return;
+      if (!got?.ok || !got.content) return setLoadFailed(true);
       const c = fromRecord(got.content);
       savedText.current = JSON.stringify(c);
       // A box put on this CV before is on it again (1 Dec 2026: it was gone on reopening).
@@ -161,7 +187,7 @@ export default function CvPreview({
     return () => {
       off = true;
     };
-  }, [live, appId]);
+  }, [live, appId, loadTry]);
   useEffect(() => {
     waitingText.current = null;
     if (!live || !appId || !openingId || !held || !box) return;
@@ -169,6 +195,7 @@ export default function CvPreview({
     if (now === savedText.current) return;
     const save = async () => {
       waitingText.current = null;
+      setSaving("saving");
       const c = box.content;
       const notesChanged = JSON.stringify(c.notes) !== JSON.stringify(JSON.parse(savedText.current).notes ?? []);
       const url = `${OLD_SERVER}/api/ui/cv-box`;
@@ -184,12 +211,13 @@ export default function CvPreview({
         }),
       }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; message?: string } | null;
       if (res?.ok) savedText.current = now;
+      setSaving(res?.ok ? "saved" : "failed");
       setSaveNote(res?.message ?? "Could not save the box's details - check your connection.");
     };
     waitingText.current = save;
-    const t = setTimeout(save, 1200);
+    const t = setTimeout(save, 900);
     return () => clearTimeout(t);
-  }, [box, held, live, appId, openingId]);
+  }, [box, held, live, appId, openingId, saveTick]);
   useEffect(() => {
     waitingAt.current = null;
     // Nothing is sent before the record is read: an early save could undo what it holds.
@@ -211,6 +239,7 @@ export default function CvPreview({
       }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; message?: string } | null;
       if (res?.ok) return;
       savedAt.current = was;
+      setSaving("failed");
       setSaveNote(res?.message ?? "Could not save where the box sits - check your connection.");
     };
     waitingAt.current = save;
@@ -485,13 +514,25 @@ export default function CvPreview({
               "max-md:left-0 max-md:top-[7%] max-md:w-full max-md:rounded-t-lg max-md:px-2 max-md:pt-12")
         }
       >
-        {/* One corner button: full view and back (QA 11 Dec 2026). */}
+        {/* Close (QA 11 Dec 2026: only the full-view button was at the top). */}
+        <button
+          type="button"
+          onClick={leave}
+          aria-label="Close the CV"
+          title="Close"
+          className={"absolute right-[max(1rem,10px)] top-[max(0.9rem,8px)] z-20 flex size-[max(2.25rem,28px)] items-center justify-center rounded-full text-white " + (full ? "bg-ink/70 shadow-float hover:bg-ink" : "bg-white/10 hover:bg-white/20")}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="size-[45%]" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+        {/* Full view and back (QA 11 Dec 2026). */}
         <button
           type="button"
           onClick={() => setFull((f) => !f)}
           aria-label={full ? "Back to the normal view" : "See the CV in full view"}
           title={full ? "Back to the normal view" : "Full view"}
-          className={"absolute right-[max(1rem,10px)] top-[max(0.9rem,8px)] z-20 flex size-[max(2.25rem,28px)] items-center justify-center rounded-full text-white " + (full ? "bg-ink/70 shadow-float hover:bg-ink" : "bg-white/10 hover:bg-white/20")}
+          className={"absolute right-[max(4rem,44px)] top-[max(0.9rem,8px)] z-20 flex size-[max(2.25rem,28px)] items-center justify-center rounded-full text-white " + (full ? "bg-ink/70 shadow-float hover:bg-ink" : "bg-white/10 hover:bg-white/20")}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-[50%]" aria-hidden="true">
             <path d={full ? "M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" : "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"} />
@@ -509,7 +550,7 @@ export default function CvPreview({
                 <p className="text-h3 font-medium text-ink">No CV yet</p>
                 <p className="max-w-md text-small text-ink-2">Type the details below - they go into the green box.</p>
               </div>
-              {box && <GreenBox box={box} setBox={setBox} />}
+              {box && <GreenBox box={box} setBox={setBox} put={put} />}
             </div>
           </div>
         ) : shownSrc ? (
@@ -519,7 +560,7 @@ export default function CvPreview({
             {/* Full view reads like a browser's PDF view (owner, 11 Dec 2026): the page at a
                 readable width in the middle, a light grey around it, scroll down for the rest. */}
             <div className={full ? "mx-auto h-full w-full max-w-[min(100%,58rem,900px)]" : "h-full w-full"}>
-              <CvPages key={shownSrc} src={shownSrc} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
+              <CvPages key={shownSrc} src={shownSrc} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} put={put} />} />
             </div>
           </div>
         ) : (
@@ -593,10 +634,23 @@ export default function CvPreview({
           key={full ? "full" : "normal"}
           startShut={full}
           content={box?.content ?? held ?? start}
-          set={(content) => setBox(box ? { ...box, content } : runAgent("add the green box", null, content, "").box)}
+          set={(content) => put(box ? { ...box, content } : runAgent("add the green box", null, content, "").box)}
           room={auraOpen}
+          status={
+            !live || !appId ? null : loadFailed ? (
+              <SaveLine tone="bad" text="Could not load the saved details, so nothing saves yet." act="Try again" onAct={() => (setLoadFailed(false), setLoadTry((n) => n + 1))} />
+            ) : !held ? (
+              <SaveLine tone="busy" text="Loading saved details…" />
+            ) : saving === "saving" ? (
+              <SaveLine tone="busy" text="Saving…" />
+            ) : saving === "failed" ? (
+              <SaveLine tone="bad" text="Not saved." act="Try again" onAct={() => setSaveTick((n) => n + 1)} />
+            ) : saving === "saved" ? (
+              <SaveLine tone="ok" text="Saved" />
+            ) : null
+          }
         />
-        <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={shownSrc} start={held ?? start} box={box} setBox={setBox} sampleText={noCv ? "" : sampleText(name, title)} ai={live && !!appId} note={saveNote} reading={live && !!appId && !held} />
+        <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={shownSrc} start={held ?? start} box={box} setBox={put} onUndo={undo} sampleText={noCv ? "" : sampleText(name, title)} ai={live && !!appId} note={saveNote} reading={live && !!appId && !held} />
         </div>
       </section>
       {/* One set beside the CV (owner, 11 Dec 2026): Replace CV, Prepared CV and AURA as
@@ -770,6 +824,50 @@ const FIXED: [keyof Omit<BoxContent, "notes" | "extra">, string][] = [
 // top inside it, a light brand ring while typing - no outline.
 const FIELD_BOX = "group flex min-w-0 flex-col gap-0.5 rounded-md bg-canvas px-[max(1rem,10px)] py-[max(0.6rem,7px)] focus-within:ring-2 focus-within:ring-brand/30";
 const FIELD_INPUT = "w-full bg-transparent text-small font-medium text-ink outline-none placeholder:font-normal placeholder:text-ink-3";
+/** The notes, one per line, in a box as tall as they are (QA 11 Dec 2026: notes had no
+ *  field of their own; only the chat could add them). */
+function NotesField({ notes, set }: { notes: string[]; set: (n: string[]) => void }) {
+  const [text, setText] = useState(notes.join("\n"));
+  const parse = (t: string) => t.split("\n").map((l) => l.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean);
+  // What was typed stays as typed (blank lines while writing); a change from the chat or
+  // the box shows here at once.
+  const shown = JSON.stringify(parse(text)) === JSON.stringify(notes) ? text : notes.join("\n");
+  return (
+    <label className={FIELD_BOX + " col-span-full"}>
+      <span className="text-caption text-ink-3">Notes · one per line</span>
+      <textarea
+        value={shown}
+        rows={2}
+        onChange={(e) => {
+          setText(e.target.value);
+          set(parse(e.target.value));
+        }}
+        placeholder="e.g. Available for interviews after 5pm"
+        className={FIELD_INPUT + " resize-none [field-sizing:content]"}
+      />
+    </label>
+  );
+}
+
+/** How the details' saving stands, beside their title. */
+function SaveLine({ tone, text, act, onAct }: { tone: "ok" | "busy" | "bad"; text: string; act?: string; onAct?: () => void }) {
+  return (
+    <span role="status" className={"flex items-center gap-1.5 text-caption font-normal " + (tone === "bad" ? "text-danger" : tone === "ok" ? "text-success" : "text-ink-3")}>
+      {tone === "busy" ? (
+        <span aria-hidden="true" className="size-3 animate-spin rounded-full border-2 border-brand/25 border-t-brand" />
+      ) : tone === "ok" ? (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="size-3.5" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+      ) : null}
+      {text}
+      {act && (
+        <button type="button" onClick={onAct} className="rounded-full bg-danger-soft px-2 py-0.5 font-medium text-danger hover:bg-danger hover:text-white">
+          {act}
+        </button>
+      )}
+    </span>
+  );
+}
+
 function Field({ label, value, set, onRemove }: { label: string; value: string; set: (v: string) => void; onRemove?: () => void }) {
   return (
     <label className={FIELD_BOX}>
@@ -793,7 +891,7 @@ function Field({ label, value, set, onRemove }: { label: string; value: string; 
     </label>
   );
 }
-function DetailFields({ content, set, room, savedOnly, startShut }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean; savedOnly?: boolean; startShut?: boolean }) {
+function DetailFields({ content, set, room, savedOnly, startShut, status }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean; savedOnly?: boolean; startShut?: boolean; status?: React.ReactNode }) {
   const [naming, setNaming] = useState<string | null>(null);
   // Full view starts with the details folded away, so the CV has the room (owner, 11 Dec 2026).
   const [shut, setShut] = useState(!!startShut);
@@ -807,7 +905,10 @@ function DetailFields({ content, set, room, savedOnly, startShut }: { content: B
   return (
     <div className={"shrink-0 bg-surface px-[max(1.5rem,12px)] pt-[max(0.9rem,8px)] " + (room ? "pb-[max(5.5rem,64px)]" : "pb-[max(1.1rem,10px)]")}>
       <div className="flex items-center justify-between">
-        <p className="text-small font-medium text-ink">{savedOnly ? "Candidate details" : "Green box details"}</p>
+        <p className="flex min-w-0 items-center gap-3 text-small font-medium text-ink">
+          {savedOnly ? "Candidate details" : "Green box details"}
+          {status}
+        </p>
         <button type="button" onClick={() => setShut((v) => !v)} aria-expanded={!shut} title={shut ? "Show the details" : "Minimise the details"} className={"flex items-center gap-1.5 rounded-full px-3 py-1 text-caption font-medium " + (shut ? "bg-brand-soft text-brand hover:bg-brand hover:text-white" : "bg-surface-2 text-ink-2 hover:bg-surface-3 hover:text-ink")}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={"size-3.5 transition-transform " + (shut ? "" : "rotate-180")} aria-hidden="true">
             <path d="M6 15l6-6 6 6" />
@@ -829,6 +930,7 @@ function DetailFields({ content, set, room, savedOnly, startShut }: { content: B
               onRemove={() => set({ ...content, extra: extra.filter((_, j) => j !== i) })}
             />
           ))}
+          {!savedOnly && <NotesField notes={content.notes} set={(notes) => set({ ...content, notes })} />}
           {savedOnly ? null : naming === null ? (
             <button
               type="button"
@@ -914,7 +1016,10 @@ export function CandidateDetails({ appId, openingId }: { appId: string; openingI
   );
 }
 
-function GreenBox({ box, setBox }: { box: Box; setBox: (b: Box) => void }) {
+function GreenBox({ box, setBox, put }: { box: Box; setBox: (b: Box) => void; put: (b: Box | null) => void }) {
+  // Clicked, the box is picked: Escape or Delete takes it off (QA 11 Dec 2026), "undo"
+  // in the chat brings it back. A click anywhere else lets go.
+  const [picked, setPicked] = useState(false);
   // Double-click to write in the box itself, in its own look (QA 11 Dec 2026: when the
   // chat gets a detail wrong, the TA fixes it by hand). Leaving it, or Ctrl+Enter, keeps
   // the words; Escape puts them back.
@@ -930,10 +1035,31 @@ function GreenBox({ box, setBox }: { box: Box; setBox: (b: Box) => void }) {
     if (done.current) return;
     done.current = true;
     setEditing(false);
-    setBox({ ...box, content: tidyNotes(fromLines(from.innerText, box.content)) });
+    put({ ...box, content: tidyNotes(fromLines(from.innerText, box.content)) });
   };
+  useEffect(() => {
+    if (!picked || editing) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" && e.key !== "Delete" && e.key !== "Backspace") return;
+      if (e.target instanceof Element && e.target.closest("input,textarea,[contenteditable=true]")) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setPicked(false);
+      put(null);
+    };
+    const away = (e: PointerEvent) => {
+      if (!el.current?.contains(e.target as Node)) setPicked(false);
+    };
+    addEventListener("keydown", key, true);
+    addEventListener("pointerdown", away, true);
+    return () => {
+      removeEventListener("keydown", key, true);
+      removeEventListener("pointerdown", away, true);
+    };
+  }, [picked, editing, put]);
   const drag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (editing) return;
+    setPicked(true);
     const page = e.currentTarget.parentElement!.getBoundingClientRect();
     const from = { px: e.clientX, py: e.clientY, x: box.x, y: box.y };
     const move = (m: PointerEvent) =>
@@ -967,10 +1093,10 @@ function GreenBox({ box, setBox }: { box: Box; setBox: (b: Box) => void }) {
           }
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) keep(e.currentTarget);
         }}
-        title={editing ? "Type here. Click away to keep it, Escape to undo" : "Drag to move, double-click to edit"}
+        title={editing ? "Type here. Click away to keep it, Escape to undo" : "Drag to move, double-click to edit, Delete or Escape to take it off"}
         key={editing ? "edit" : JSON.stringify(box.content)}
         style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%` }}
-        className={"pointer-events-auto absolute touch-none border-[0.25cqw] outline-none " + (editing ? "cursor-text ring-2 ring-brand/40 " : "cursor-grab active:cursor-grabbing ") + " border-paper-ink bg-paper p-[1.35cqw] font-[Arial,Helvetica,sans-serif] text-paper-ink shadow-card"}
+        className={"pointer-events-auto absolute touch-none border-[0.25cqw] outline-none " + (editing ? "cursor-text ring-2 ring-brand/40 " : picked ? "cursor-grab ring-2 ring-brand/60 active:cursor-grabbing " : "cursor-grab active:cursor-grabbing ") + " border-paper-ink bg-paper p-[1.35cqw] font-[Arial,Helvetica,sans-serif] text-paper-ink shadow-card"}
       >
         {boxLines(box.content).map((l, i) => (
           <p key={i} className={i === 0 || l === "NOTE:-" ? "text-[1.6cqw] font-bold leading-[2.1cqw]" : "text-[1.43cqw] leading-[2.1cqw]"}>
@@ -990,6 +1116,7 @@ function CvAgent({
   start,
   box,
   setBox,
+  onUndo,
   sampleText,
   ai,
   note,
@@ -1001,6 +1128,8 @@ function CvAgent({
   start: BoxContent;
   box: Box | null;
   setBox: (b: Box | null) => void;
+  /** Puts the box back as it was before the last change; false when there is nothing. */
+  onUndo?: () => boolean;
   sampleText: string;
   /** Signed in on a real application: what the word rules cannot read goes to AURA (Haiku). */
   ai?: boolean;
@@ -1041,10 +1170,15 @@ function CvAgent({
     const t = words.trim().replace(/\.$/, "");
     if (!t) return;
     setDraft("");
+    if (/^(undo|undo that|go back|bring (?:it|them|that|the \w+|.*) back|get (?:it|them|that|.*) back|restore|put (?:it|them|that) back)\b/i.test(t)) {
+      const ok = onUndo?.();
+      setTalk((x) => [...x, { me: t, aura: ok ? "Done - the green box is back as it was before the last change." : "There is nothing to undo yet." }]);
+      return;
+    }
     const text = src ? await cvText(src).catch(() => "") : sampleText;
     const r = runAgent(t, box, start, text);
     if (reading && r.box !== box) {
-      setTalk((x) => [...x, { me: t, aura: "I could not read this candidate's record yet. Try again in a moment, or reopen the CV." }]);
+      setTalk((x) => [...x, { me: t, aura: "The saved details are still loading - try again in a second. If it says it could not load them, press Try again above." }]);
       return;
     }
     if (!(r.asked && ai)) {
