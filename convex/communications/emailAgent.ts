@@ -55,6 +55,12 @@ async function holdLinkedInApplicant(
     ...route.alsoTo.map((a) => ({ jobId: a.jobId, postId: a.jobPostId })),
   ];
   await placeOnPosts(ctx, candidateId, posts, channel, input.subject);
+  // On no post: listed for a person to place (ta/unmatched, 11 Dec 2026).
+  if (posts.length === 0) {
+    await ctx.runMutation(internal.ta.unmatched.noteUnrouted, {
+      candidateId, name: parsed.applicantName, from: input.fromAddress, subject: input.subject,
+    });
+  }
   return `CV not attached — ${parsed.applicantName} held from the LinkedIn notification. ${route.note}`;
 }
 

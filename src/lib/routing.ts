@@ -16,6 +16,7 @@
  * Pure module: no store, no I/O, no model.
  */
 
+import { sameWordsKey } from "../../convex/lib/postRouting";
 import type { Client, Id, JobPost, Opening, ReviewRound, User } from "@/data/types";
 import { colomboDayStart, colomboLocalToInstant } from "./calendar";
 
@@ -238,6 +239,14 @@ function scorePost(post: JobPost, cands: string[], whole: string[] = cands): Sco
     for (const k of post.aliasKeywords) {
       const kn = norm(k);
       if (kn && (cn === kn || ` ${cn} `.includes(` ${kn} `))) take(70, "keyword", k);
+    }
+
+    // The same words in another order, or a short form: the same title
+    // (11 Dec 2026; the rule is in convex/lib/postRouting.ts).
+    const ck = sameWordsKey(c);
+    if (postTokens.length >= 2 && ck) {
+      if (ck === sameWordsKey(post.title)) take(85, "exact", post.title);
+      for (const old of post.previousTitles ?? []) if (tokens(old).length >= 2 && ck === sameWordsKey(old)) take(85, "exact", old);
     }
 
     // Every significant word of the title present, in any order.
