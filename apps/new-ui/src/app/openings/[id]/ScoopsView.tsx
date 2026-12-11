@@ -11,6 +11,7 @@ import { HOME } from "../createRules";
 import type { Person } from "../../database/aura";
 import { usePlaces } from "@/lib/places";
 import CvPages, { warmPdf } from "./CvPages";
+import { CandidateDetails } from "./CvPreview";
 import PillMenu, { type MenuOption } from "./PillMenu";
 import { matchesAll, useFilters } from "@/lib/filters";
 import { NoResults } from "@/app/FilterBits";
@@ -425,10 +426,11 @@ export default function ScoopsView() {
     { dependencies: [uploads], scope: root, revertOnUpdate: false },
   );
   // All read and none failed: the card goes by itself a few seconds later (the CVs are in the list).
+  // One needing attention stays until closed, so its reason can be read.
   const allRead = uploads.length > 0 && !readingNow && !failed.length;
   useEffect(() => {
     if (!allRead) return;
-    const t = setTimeout(() => setUploads((u) => u.filter((x) => x.state !== "done")), 4000);
+    const t = setTimeout(() => setUploads((u) => u.filter((x) => x.state !== "done" || x.attention)), 4000);
     return () => clearTimeout(t);
   }, [allRead]);
 
@@ -1130,6 +1132,7 @@ export default function ScoopsView() {
                 >
                   {current.cv ? <CvPages key={current.cv} src={current.cv} fit="width" /> : <WordWaiting name={current.name} />}
                 </div>
+                {job && CAN_ACT && <CandidateDetails key={current.id} appId={current.id} openingId={job} />}
                 <div className="flex items-center gap-[max(0.9rem,8px)] border-t border-border bg-surface px-[max(1.1rem,10px)] py-[max(0.65rem,7px)]">
                   <button
                     type="button"

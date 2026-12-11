@@ -398,6 +398,12 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   eq("close: live AURA's unfinished checks are named too", /Today's Checks not done: LinkedIn job post \(SAP\)/.test(closeCheck([], ["LinkedIn job post (SAP)"])?.ask ?? ""), true);
   const mailSrc = read("apps/new-ui/src/app/openings/[id]/DailyEmailView.tsx");
   eq("eod screen: the link and the midday follow live AURA's rules", mailSrc.includes("built?.scoopsOnly || researchExcused") && mailSrc.includes("built?.middayRequired"), true);
+  // 10 Dec 2026: begin refuses a Midday without its draft row and takes a correction without its
+  // original for a second EOD - the new UI sent neither, so no Midday and no REVISED could go.
+  eq("eod screen: a Midday names its draft", mailSrc.includes("openMidday({") && mailSrc.includes("dailyDraftId: d.id") && mailSrc.includes("dailyDraftRevision"), true);
+  eq("eod screen: a correction names its original", mailSrc.includes("dailyParentId: mail.revisedOf") && mailSrc.includes('previewConfirmed: "on"'), true);
+  eq("eod screen: typed L-sheet numbers are sent", mailSrc.includes("cells[`effort_${k}`]") && mailSrc.includes("cells[`target_${k}`]"), true);
+  eq("midday draft: reused or made by the old rule", sendSrc.includes("openDraft(ctx, await uiUser(ctx), a)"), true);
   const planSrc = read("convex/ui/plan.ts");
   eq("plan: approve only after Start workday", planSrc.includes("Start your workday first, then approve the plan."), true);
   eq("plan: tasks are deleted only while the plan is a draft", planSrc.indexOf('plan.state !== "draft"') > 0 && planSrc.indexOf('plan.state !== "draft"') < planSrc.indexOf("ctx.db.delete"), true);

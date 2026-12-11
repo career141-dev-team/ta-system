@@ -299,6 +299,7 @@ export const door = {
   settle: makeFunctionReference<"mutation">("ui/email:settle"),
   emails: makeFunctionReference<"query">("ui/email:emails"),
   sendMidday: makeFunctionReference<"action">("ui/emailSend:sendMidday"),
+  openMidday: makeFunctionReference<"mutation">("ui/emailSend:openMidday"),
   // AURA on Today (E5 group 1): the TA's desk, and one question to Claude Haiku.
   desk: makeFunctionReference<"query">("ui/desk:desk"),
   things: makeFunctionReference<"query">("ui/desk:things"),

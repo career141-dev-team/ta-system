@@ -788,7 +788,7 @@ function Field({ label, value, set, onRemove }: { label: string; value: string; 
     </label>
   );
 }
-function DetailFields({ content, set, room }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean }) {
+function DetailFields({ content, set, room, savedOnly }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean; savedOnly?: boolean }) {
   const [naming, setNaming] = useState<string | null>(null);
   const [shut, setShut] = useState(false);
   const extra = content.extra ?? [];
@@ -801,14 +801,14 @@ function DetailFields({ content, set, room }: { content: BoxContent; set: (c: Bo
   return (
     <div className={"shrink-0 bg-surface px-[max(1.5rem,12px)] pt-[max(0.9rem,8px)] " + (room ? "pb-[max(5.5rem,64px)]" : "pb-[max(1.1rem,10px)]")}>
       <div className="flex items-center justify-between">
-        <p className="text-small font-medium text-ink">Green box details</p>
+        <p className="text-small font-medium text-ink">{savedOnly ? "Candidate details" : "Green box details"}</p>
         <button type="button" onClick={() => setShut((v) => !v)} aria-expanded={!shut} className="rounded-full bg-surface-2 px-3 py-1 text-caption font-medium text-ink-2 hover:bg-surface-3 hover:text-ink">
           {shut ? "Show" : "Hide"}
         </button>
       </div>
       {!shut && (
         <div className="mt-2 grid max-h-[min(30vh,240px)] grid-cols-3 gap-2 overflow-y-auto max-md:grid-cols-2">
-          {FIXED.map(([k, label]) => (
+          {FIXED.filter(([k]) => !savedOnly || k !== "age").map(([k, label]) => (
             <Field key={k} label={label} value={content[k] ?? ""} set={(v) => set({ ...content, [k]: v || undefined })} />
           ))}
           {extra.map((e, i) => (
@@ -820,7 +820,7 @@ function DetailFields({ content, set, room }: { content: BoxContent; set: (c: Bo
               onRemove={() => set({ ...content, extra: extra.filter((_, j) => j !== i) })}
             />
           ))}
-          {naming === null ? (
+          {savedOnly ? null : naming === null ? (
             <button
               type="button"
               onClick={() => setNaming("")}
@@ -850,6 +850,57 @@ function DetailFields({ content, set, room }: { content: BoxContent; set: (c: Bo
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The Scoops view's details (10 Dec 2026): the green box's fields that the record keeps, read and
+ *  saved through the same /api/ui/cv-box, with no box on the CV. Give it a key per application. */
+export function CandidateDetails({ appId, openingId }: { appId: string; openingId: string }) {
+  const [content, setContent] = useState<BoxContent | null>(null);
+  const [note, setNote] = useState("");
+  const waiting = useRef<(() => void) | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    let off = false;
+    const url = `${OLD_SERVER}/api/ui/cv-box?app=${encodeURIComponent(appId)}`;
+    void (async () => {
+      const got = (await fetch(url, { headers: await cvHeaders(url) }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; content?: RecordBox; message?: string } | null;
+      if (off) return;
+      if (got?.ok && got.content) setContent(fromRecord(got.content));
+      else setNote(got?.message ?? "Could not load the details - check your connection.");
+    })();
+    return () => {
+      off = true;
+      // Typed and not yet saved when the TA moves to the next person: saved now.
+      clearTimeout(timer.current);
+      waiting.current?.();
+    };
+  }, [appId]);
+  const change = (c: BoxContent) => {
+    setContent(c);
+    const save = async () => {
+      waiting.current = null;
+      const url = `${OLD_SERVER}/api/ui/cv-box`;
+      const res = (await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(await cvHeaders(url)) },
+        body: JSON.stringify({
+          appId, openingId,
+          designation: c.designation ?? "", company: c.company ?? "", currentSalary: c.currentSalary ?? "",
+          expectedSalary: c.expectedSalary ?? "", notice: c.notice ?? "",
+        }),
+      }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; message?: string } | null;
+      setNote(res?.message ?? "Could not save the details - check your connection.");
+    };
+    waiting.current = save;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(save, 1200);
+  };
+  return (
+    <div className="border-t border-border bg-surface">
+      {content && <DetailFields content={content} set={change} room={false} savedOnly />}
+      {note && <p role="status" className="px-[max(1.5rem,12px)] pb-2 text-caption text-ink-2">{note}</p>}
     </div>
   );
 }
