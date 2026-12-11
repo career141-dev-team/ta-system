@@ -22,6 +22,7 @@ import { STAGES } from "./pipelineRules";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import { useJdApproved } from "./jdState";
+import { nearTitle } from "./postTitle";
 import { FIELD_PILL, educationText, useAllPlaces } from "./filters";
 import WorkdayBlocked from "./WorkdayBlocked";
 import { useLiftMenu } from "./liftMenu";
@@ -916,7 +917,7 @@ export default function LinkedInJobView() {
 
       {notice && <Toast key={notice.n} bold={notice.bold} rest={notice.rest} warn={notice.warn} />}
       {readingShown && reading && <CvPreview key={cvN} ref={cvBox} from={cvFrom} name={reading.name} title={reading.title} src={reading.cv} appId={job ? reading.id : undefined} openingId={job ?? undefined} onClose={() => setReadingOpen(false)} />}
-      {dialogShown && editing && <PostDialog ref={dialog} post={editing === "new" ? null : editing} titles={allPosts.filter((p) => editing === "new" || p.id !== editing.id).map((p) => p.title.toLowerCase())} onClose={() => setDialogOpen(false)} onSave={savePost} />}
+      {dialogShown && editing && <PostDialog ref={dialog} post={editing === "new" ? null : editing} others={allPosts.filter((p) => editing === "new" || p.id !== editing.id)} onClose={() => setDialogOpen(false)} onSave={savePost} onOpen={(id) => (setDialogOpen(false), choose(id))} />}
       {moveShown && moving && post && (
         <MoveDialog
           ref={moveBox}
@@ -993,8 +994,11 @@ function PostHeader({
   const postWhy = emptyWhy || (!targets.length ? "There is no live post to move them to" : "");
   const toLive = post.status !== "live";
   const JD_APPROVED = useJdApproved();
-  const liveWhy = toLive && !JD_APPROVED ? "The job description is not approved yet" : "";
+  // A LinkedIn post goes live only with its Recruiter link (11 Dec 2026, ui/posts NO_LINK).
+  const noLink = post.channel === "linkedin" && !post.recruiterLink;
+  const liveWhy = !toLive ? "" : !JD_APPROVED ? "The job description is not approved yet" : noLink ? "Paste the Recruiter link first (⋯ › Edit post)" : "";
   const statusWhy = noRights || liveWhy;
+  const [sure, setSure] = useState(false);
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
@@ -1021,6 +1025,19 @@ function PostHeader({
         <p className="-mt-1 text-small text-ink-3">{noRights}.</p>
       ) : (
         liveWhy && <p className="-mt-1 text-small text-warn">{liveWhy}, so this post cannot go live.</p>
+      )}
+      {/* A draft left behind after the JD was approved still collects applicants
+          (11 Dec 2026): say so, and offer both ways out. */}
+      {canEdit && post.status === "draft" && JD_APPROVED && (
+        <p role="status" className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm bg-warn-soft px-3 py-2 text-small text-warn">
+          JD approved — set this post live, or delete it if it is a copy{applicants ? " (move its CVs to the live post first)" : ""}.
+          <button type="button" disabled={!!liveWhy} title={liveWhy || undefined} onClick={() => onStatus("live")} className="font-medium underline disabled:no-underline disabled:opacity-50">
+            Go live
+          </button>
+          <button type="button" onClick={() => (sure ? onDelete() : setSure(true))} onBlur={() => setSure(false)} className="font-medium underline">
+            {sure ? "Press again to delete" : "Delete"}
+          </button>
+        </p>
       )}
 
       <dl className="flex flex-wrap gap-3.5">
@@ -1279,7 +1296,8 @@ function Unmatched({ openingId, posts }: { openingId: string; posts: { id: strin
 /** Add a post (the design's popup, Figma 789:6080) and Edit post, one window: the
  *  title candidates see, where it is posted and whether it is live now (new posts),
  *  the two links, other names, city, country and the recruiter. */
-function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObject<HTMLDivElement | null>; post: Post | null; titles: string[]; onClose: () => void; onSave: (p: Post, isNew: boolean) => void }) {
+function PostDialog({ ref: root, post, others, onClose, onSave, onOpen }: { ref: RefObject<HTMLDivElement | null>; post: Post | null; others: Post[]; onClose: () => void; onSave: (p: Post, isNew: boolean) => void; onOpen: (id: string) => void }) {
+  const titles = others.map((p) => p.title.toLowerCase());
   const isNew = !post;
   const me = useMe();
   const JD_APPROVED = useJdApproved();
@@ -1287,6 +1305,9 @@ function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObje
   const [referee, setReferee] = useState(post?.referee ?? false);
   const channel: Channel = post?.channel ?? "linkedin";
   const liveNow = JD_APPROVED;
+  // The same job written a little differently (11 Dec 2026: one opening held "Assistant
+  // Manager – Strategic Planning & Insights" three times, so its applicants split).
+  const twin = isNew && title.trim().length > 3 ? others.find((p) => nearTitle(p.title, title)) : undefined;
   useGSAP(
     () => {
       gsap.from("[data-veil]", { opacity: 0, duration: DUR.fast });
@@ -1316,7 +1337,14 @@ function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObje
       }
     };
     check("title", titles.includes(title.trim().toLowerCase()) ? "This opening already has a post with this title" : "");
-    check("recruiterLink", v("recruiterLink") && !isUrl(v("recruiterLink")) ? "That is not a link" : "");
+    check(
+      "recruiterLink",
+      channel === "linkedin" && !v("recruiterLink")
+        ? "Paste the Recruiter link first, so every applicant reaches this post"
+        : v("recruiterLink") && !isUrl(v("recruiterLink"))
+          ? "That is not a link"
+          : "",
+    );
     check("publicLink", v("publicLink") && !/^(https?:\/\/)?(www\.)?linkedin\.com\/jobs\/view\/\S+/i.test(v("publicLink")) ? "A public link looks like linkedin.com/jobs/view/…" : "");
     if (!form.reportValidity()) return;
     const base: Post = post ?? {
@@ -1374,9 +1402,17 @@ function PostDialog({ ref: root, post, titles, onClose, onSave }: { ref: RefObje
             <span className={CAPTION + " mb-1 block pl-3 text-ink-3"}>Title candidates will see</span>
             <input autoFocus name="title" value={title} onChange={(e) => (e.target.setCustomValidity(""), setTitle(e.target.value))} placeholder="Job Name" aria-label="Job Name" className={FIELD} />
           </label>
+          {twin && (
+            <p role="status" className="-mt-1 flex flex-wrap items-center gap-x-2 rounded-sm bg-warn-soft px-3 py-2 text-caption text-warn">
+              This opening already has &ldquo;{twin.title}&rdquo;{twin.owner ? ` by ${twin.owner}` : ""}. Edit that one instead?
+              <button type="button" onClick={() => onOpen(twin.id)} className="font-medium underline">
+                Open it
+              </button>
+            </p>
+          )}
           {channel === "linkedin" ? (
             <>
-              {field("recruiterLink", "Recruiter link · files applications to this post", post?.recruiterLink, "linkedin.com/talent/hire/…")}
+              {field("recruiterLink", "Recruiter link · needed · files applications to this post", post?.recruiterLink, "linkedin.com/talent/hire/…")}
               {field("publicLink", "Public link · sent to candidates", post?.publicLink, "linkedin.com/jobs/view/…")}
             </>
           ) : (

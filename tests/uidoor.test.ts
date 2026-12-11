@@ -131,6 +131,13 @@ const pool = read("convex/ui/opening.ts").split("export const postApplicants")[1
 eq("All posts: postId optional, post-less new CVs kept", /postId: v\.optional/.test(pool) && /currentStage === "new_cvs"/.test(pool), true);
 eq("All posts: a TA sees the old scope (own, own posts, others' shortlisted)", /isDeskWideUser/.test(pool) && /shortlistedAt/.test(pool), true);
 const subj = read("convex/ui/posts.ts").split("export const testSubject")[1] ?? "";
+// 11 Dec 2026 (owner): no LinkedIn post without its Recruiter link - not on add, not cleared
+// later, and an old post without one cannot go live.
+const postsSrc = read("convex/ui/posts.ts");
+const addBody = postsSrc.split("export const addPost")[1].split("export const updatePost")[0];
+eq("addPost refuses a LinkedIn post with no Recruiter link", /if \(needsLink\(channel, link\)\) return refused\(NO_LINK\)/.test(addBody), true);
+eq("updatePost refuses clearing the link", /needsLink\(p\.post\.channel, url\)/.test(postsSrc.split("export const updatePost")[1].split("export const setPostStatus")[0]), true);
+eq("setPostStatus refuses live with no link", /needsLink\(p\.post\.channel, p\.post\.externalUrl\)\) return refused\(NO_LINK\)/.test(postsSrc.split("export const setPostStatus")[1].split("export const deletePost")[0]), true);
 eq("subject test: livePosts + routeShared", /livePosts/.test(subj) && /routeShared/.test(subj), true);
 // LinkedIn missed applicants (11 Dec 2026): the unmatched list reads the shared rows, signed in,
 // for this opening; "all" only for desk-wide people; the place button runs the old placeUnmatched.

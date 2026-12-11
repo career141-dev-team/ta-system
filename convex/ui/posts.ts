@@ -30,6 +30,12 @@ type Done = Refused | { ok: true; message: string };
 const refused = (message: string): Refused => ({ ok: false, message });
 
 const JD_NOT_APPROVED = "This job cannot go live until its JD is approved. Approve the JD first, then set the advert live.";
+// 11 Dec 2026 (owner: "no post can be created without the link"): a LinkedIn post needs
+// its Recruiter link to be added at all, draft or live, so every applicant is filed by the
+// job number, not guessed from the title. Older posts without one cannot go live until
+// it is pasted in.
+const NO_LINK = "Paste the Recruiter link first, so every applicant reaches this post.";
+const needsLink = (channel: string | undefined, link: string | null | undefined) => (channel ?? "linkedin") === "linkedin" && !link;
 const BAD_LINK = "Paste a valid LinkedIn job, Recruiter project, or job post link.";
 const BAD_PUBLIC = "The public job link must be the job's own page, like https://www.linkedin.com/jobs/view/4123456789 (not a Recruiter link).";
 
@@ -114,6 +120,7 @@ export const addPost = mutation({
     if (publicLink && !isPublicJobPage(publicLink)) return refused(BAD_PUBLIC);
     if (args.live && !isApproved(m.job)) return refused(JD_NOT_APPROVED);
     const channel = (["linkedin", "facebook", "email_campaign"] as const).find((c) => c === args.channel) ?? "linkedin";
+    if (needsLink(channel, link)) return refused(NO_LINK);
 
     const opening = (await ctx.runQuery(internal.ta.openings.get, { actorId: m.user._id, openingId: jobId })) as
       | { assignedTaIds?: string[]; locations?: string[]; clientName?: string | null }
@@ -187,6 +194,7 @@ export const updatePost = mutation({
     if (args.link !== undefined) {
       const url = args.link.trim();
       if (url && !linkedinPostUrl(url)) return refused(BAD_LINK);
+      if (needsLink(p.post.channel, url)) return refused("A LinkedIn post keeps its Recruiter link. Paste the new one instead of clearing it.");
       patch.externalUrl = url || null;
     }
     if (args.publicLink !== undefined) {
@@ -208,6 +216,7 @@ export const setPostStatus = mutation({
     const p = await postFor(ctx, args.postId);
     if (!p.ok) return p;
     if (args.status === "live" && p.post.status !== "live" && !isApproved(p.job)) return refused(JD_NOT_APPROVED);
+    if (args.status === "live" && p.post.status !== "live" && needsLink(p.post.channel, p.post.externalUrl)) return refused(NO_LINK);
     await ctx.db.patch(p.postId, { status: args.status, ...(args.status === "live" && !p.post.postedAt ? { postedAt: Date.now() } : {}) } as never);
     await refreshWorkdayChecks(ctx, p.post.openingId, p.user._id);
     const word = { draft: "a draft", live: "live", paused: "paused", closed: "closed" }[args.status];
