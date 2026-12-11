@@ -1415,6 +1415,8 @@ const CandidateCard = memo(function CandidateCard({
         </div>
         {p.addOn && <span className="shrink-0 rounded-md bg-info-soft px-1.5 py-0.5 text-chip font-medium text-info">Add-on</span>}
         {p.backup && <span className="shrink-0 rounded-md bg-violet-soft px-1.5 py-0.5 text-chip font-medium text-violet">Backup</span>}
+        {/* In the top row like Backup, so every card keeps the same rows and height (owner, 11 Dec 2026). */}
+        {p.fromJobs && <span title="From LinkedIn Jobs" className="shrink-0 rounded-md bg-info-soft px-1.5 py-0.5 text-chip font-medium text-info">LI Jobs</span>}
         <LinkedInLink url={p.linkedin} name={p.name} />
       </div>
 
@@ -1427,7 +1429,6 @@ const CandidateCard = memo(function CandidateCard({
         </p>
         <p className="truncate">P : {p.phone}</p>
         <p className="truncate">M : {p.email}</p>
-        {p.fromJobs && <p><span className="rounded-md bg-info-soft px-1.5 py-0.5 text-chip font-medium text-info">From LinkedIn Jobs</span></p>}
       </div>
 
       {swap && (
