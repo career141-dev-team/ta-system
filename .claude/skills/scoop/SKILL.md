@@ -255,7 +255,7 @@ Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex impor
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: 919ae54a
+verified-commit: 78ef8bd4
 verified-hash: f98f0608b0b8836543dfa0eb1fc2d5e5b1dfc54a
 verified-date: 2026-12-11
 sources:

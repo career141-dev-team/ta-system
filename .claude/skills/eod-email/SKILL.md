@@ -312,8 +312,8 @@ Short hashes from `git log`; dates are commit dates.
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: 9ee2817c
-verified-hash: 79721690d4c875e3dfd64b02d9e4a44790efd58e
+verified-commit: 78ef8bd4
+verified-hash: 9cb4693fb205e30214b410708e9ab5d3546bc125
 verified-date: 2026-12-11
 sources:
   src/app/openings/[id]/eod/page.tsx
