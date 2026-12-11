@@ -1313,7 +1313,10 @@ function useCardCvUpload(p: Card) {
         res = JSON.parse(xhr.responseText);
       } catch {}
       setPct(null);
-      if (res?.ok) setDone(true);
+      if (res?.ok) {
+        setDone(true);
+        setNote(res.message ?? "");
+      }
       else setNote(res?.message ?? "Could not upload. Try again.");
     };
     xhr.onerror = () => {
@@ -1361,7 +1364,11 @@ const CandidateCard = memo(function CandidateCard({
   const up = useCardCvUpload(p);
   const [over, setOver] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
-  const isFile = (e: React.DragEvent) => up.want && [...e.dataTransfer.types].includes("Files");
+  // Any card takes a dropped CV (QA 11 Dec 2026: a wrong or older CV is replaced the
+  // same way); on a card that has one, it asks first, so a CV never lands on the wrong
+  // person by a slip of the mouse.
+  const [swap, setSwap] = useState<File | null>(null);
+  const isFile = (e: React.DragEvent) => [...e.dataTransfer.types].includes("Files");
   return (
     <article
       data-card-id={p.id}
@@ -1378,7 +1385,9 @@ const CandidateCard = memo(function CandidateCard({
         if (!isFile(e)) return;
         e.preventDefault();
         const f = e.dataTransfer.files[0];
-        if (f) void up.upload(f);
+        if (!f) return;
+        if (up.want) void up.upload(f);
+        else setSwap(f);
       }}
       onPointerDown={(e) => onPickUp(e, p, stage)}
       // A click opens the CV: on the way in, read this candidate's CV and draw its first
@@ -1421,6 +1430,15 @@ const CandidateCard = memo(function CandidateCard({
         {p.fromJobs && <p><span className="rounded-md bg-info-soft px-1.5 py-0.5 text-chip font-medium text-info">From LinkedIn Jobs</span></p>}
       </div>
 
+      {swap && (
+        <div onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} className="mt-[max(0.7rem,8px)] rounded-sm bg-warn-soft p-2 text-chip text-ink">
+          <p className="truncate">Replace {p.name}&apos;s CV with {swap.name}?</p>
+          <p className="mt-1.5 flex gap-1.5">
+            <button type="button" onClick={() => (void up.upload(swap), setSwap(null))} className="rounded-full bg-brand px-2.5 py-0.5 font-medium text-white hover:bg-brand-strong">Replace</button>
+            <button type="button" onClick={() => setSwap(null)} className="rounded-full px-2.5 py-0.5 text-ink-2 hover:bg-surface-2">Cancel</button>
+          </p>
+        </div>
+      )}
       <div className="mt-[max(0.7rem,8px)] flex items-center gap-[max(0.35rem,4px)] whitespace-nowrap text-chip">
         {/* Opens the CV preview. Its press does not start a drag of the card. */}
         <button
@@ -1462,7 +1480,9 @@ const CandidateCard = memo(function CandidateCard({
             />
           </button>
         )}
-        {up.done && <span className="rounded-md bg-success-soft px-1.5 py-0.5 text-success">CV added</span>}
+        {up.done && <span title={up.note} className="rounded-md bg-success-soft px-1.5 py-0.5 text-success">{/replaced/i.test(up.note) ? "CV replaced" : "CV added"}</span>}
+        {!up.want && up.pct !== null && <Ring pct={up.pct} />}
+        {!up.want && !up.done && up.note && <span title={up.note} className="truncate rounded-md bg-danger-soft px-1.5 py-0.5 text-danger">{up.note}</span>}
         {chip("Salary")}
         {chip("Notice Period")}
         {p.stopped && <span title="Nothing is sent to them until follow-up is resumed (card menu)" className="rounded-md bg-warn-soft px-1.5 py-0.5 text-warn">Follow-up stopped</span>}

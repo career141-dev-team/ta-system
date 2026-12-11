@@ -55,6 +55,56 @@ export function boxLines(c: BoxContent): string[] {
   return l;
 }
 
+/** One note as typed, made into the notes it holds (QA 11 Dec 2026: "note x / y", or two
+ *  lines, or two details with a gap, went in as one note). A new line, a slash with a
+ *  space beside it, a bullet or a gap of two spaces starts a new note; "- " in front goes. */
+export function splitNote(s: string): string[] {
+  return s
+    .split(/\n|\s\/|\/\s|\s*[•·]\s*|\s{2,}/)
+    .map((n) => n.replace(/^\s*(?:[-*–>]+|\d+[.)])\s*/, "").trim())
+    .filter(Boolean);
+}
+export const tidyNotes = (c: BoxContent): BoxContent => ({ ...c, notes: c.notes.flatMap(splitNote) });
+
+const LINE_KEYS: [string, keyof Omit<BoxContent, "notes" | "extra">][] = [
+  ["CURRENT DESIGNATION", "designation"],
+  ["CURRENT COMPANY", "company"],
+  ["CURRENT SALARY", "currentSalary"],
+  ["EXPECTED SALARY", "expectedSalary"],
+  ["NOTICE PERIOD", "notice"],
+  ["AGE", "age"],
+];
+/** The box as the TA typed it in place, read back into its details: "LABEL - value"
+ *  lines, and everything under "NOTE:-" a note each. A line taken out empties its detail. */
+export function fromLines(text: string, was: BoxContent): BoxContent {
+  const out: BoxContent = { notes: [] };
+  const extra: { name: string; value: string }[] = [];
+  let inNotes = false;
+  for (const raw of text.split("\n")) {
+    const l = raw.trim();
+    if (!l || /^CAREER141 CANDIDATE$/i.test(l)) continue;
+    if (/^NOTES?\s*:?-?$/i.test(l)) {
+      inNotes = true;
+      continue;
+    }
+    if (inNotes) {
+      out.notes.push(...splitNote(l));
+      continue;
+    }
+    const m = l.match(/^([^-:]+?)\s*[-:]\s*(.*)$/);
+    const key = m && LINE_KEYS.find(([label]) => label === m[1].trim().toUpperCase());
+    if (m && key) out[key[1]] = m[2].trim() || undefined;
+    else if (m) {
+      const name = (was.extra ?? []).find((e) => e.name.toUpperCase() === m[1].trim().toUpperCase())?.name ?? m[1].trim();
+      extra.push({ name, value: m[2].trim() });
+    } else out.notes.push(...splitNote(l));
+  }
+  // Fields added by name and left empty are kept, as the details below the CV show them.
+  for (const e of was.extra ?? []) if (!e.value && !extra.some((x) => x.name === e.name)) extra.push(e);
+  if (extra.length) out.extra = extra;
+  return out;
+}
+
 // The details a TA names in a sentence: "expected salary 600k, notice 1 month".
 const FIELDS: [keyof Omit<BoxContent, "notes">, RegExp][] = [
   ["currentSalary", /current\s+(?:salary|pay|package)/],
@@ -75,12 +125,14 @@ const LABEL: Record<string, string> = {
 
 function readDetails(text: string): Partial<BoxContent> {
   const out: Partial<BoxContent> = {};
+  let inNotes = false;
   for (const part of text.split(/,|;|\n|\band\b(?=\s+(?:current|expected|notice|designation|company|title|note))/i)) {
     const p = part.trim();
     const low = p.toLowerCase();
     const note = low.match(/\bnote[s]?\s*(?:[:=-]|to say|that|is)?\s*(.+)/i);
     if (note) {
-      out.notes = [...(out.notes ?? []), p.slice(p.length - note[1].length).trim()];
+      inNotes = true;
+      out.notes = [...(out.notes ?? []), ...splitNote(p.slice(p.length - note[1].length))];
       continue;
     }
     for (const [key, re] of FIELDS) {
@@ -91,8 +143,11 @@ function readDetails(text: string): Partial<BoxContent> {
         .replace(/^\s*(?:is|=|:|-|to|as|of|at)\s*/i, "")
         .trim();
       if (v) (out as Record<string, string>)[key] = v;
+      inNotes = false;
       break;
     }
+    // After "note ...", the next lines that name no detail are more notes (QA 11 Dec 2026).
+    if (inNotes && p && !FIELDS.some(([, re]) => re.test(low))) out.notes = [...(out.notes ?? []), ...splitNote(p)];
   }
   return out;
 }

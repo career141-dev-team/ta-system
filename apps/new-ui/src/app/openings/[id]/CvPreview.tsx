@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { DUR, EASE, gsap, motionOK, useGSAP } from "@/lib/gsap";
 import CvPages, { cvText } from "./CvPages";
-import { boxLines, fromSaved, runAgent, toSaved, type Box, type BoxContent, type Page, type Saved } from "./cvAgent";
+import { boxLines, fromLines, fromSaved, runAgent, tidyNotes, toSaved, type Box, type BoxContent, type Page, type Saved } from "./cvAgent";
 import MicButton from "../../MicButton";
 
 // Placeholder: one sample CV laid out as in the owner's design (12 Nov 2026),
@@ -235,9 +235,9 @@ export default function CvPreview({
   const [auraOpen, setAuraOpen] = useState(!!noCv);
   const own = useRef<HTMLDivElement>(null);
   const root = ref ?? own;
-  // The full-view switch is gone with the corner buttons (owner, 18 Nov 2026); the
-  // frame keeps its one size.
-  const full = false;
+  // The whole first page in one view; the full-view button (QA 11 Dec 2026) grows the
+  // frame to the window and the CV to its width, to read it all.
+  const [full, setFull] = useState(false);
 
   // Opened from a card (the Pipeline), the frame GROWS OUT OF THE CARD and shrinks
   // back into it on close, while the board behind zooms toward you, goes soft and
@@ -477,16 +477,26 @@ export default function CvPreview({
         aria-modal="true"
         aria-label={`CV of ${name}`}
         className={
-          "absolute flex flex-col bg-ink shadow-[0_-20px_80px_rgba(0,0,0,0.25)] " +
+          "absolute flex flex-col shadow-[0_-20px_80px_rgba(0,0,0,0.25)] " +
           (full
-            ? "inset-[max(1rem,8px)] rounded-lg px-[3%] pt-[max(3.25rem,24px)]"
-            : "bottom-0 left-[17%] top-[5%] w-[66%] rounded-t-[3.75rem] px-[4%] pt-[max(3.75rem,26px)] " +
+            ? "inset-0 bg-surface-3"
+            : "bg-ink bottom-0 left-[17%] top-[5%] w-[66%] rounded-t-[3.75rem] px-[4%] pt-[max(3.75rem,26px)] " +
               // A phone: the sheet takes the whole width.
               "max-md:left-0 max-md:top-[7%] max-md:w-full max-md:rounded-t-lg max-md:px-2 max-md:pt-12")
         }
       >
-        {/* No corner buttons (owner, 18 Nov 2026: the full view, open in a new tab and
-            download buttons "no need"). */}
+        {/* One corner button: full view and back (QA 11 Dec 2026). */}
+        <button
+          type="button"
+          onClick={() => setFull((f) => !f)}
+          aria-label={full ? "Back to the normal view" : "See the CV in full view"}
+          title={full ? "Back to the normal view" : "Full view"}
+          className={"absolute right-[max(1rem,10px)] top-[max(0.9rem,8px)] z-20 flex size-[max(2.25rem,28px)] items-center justify-center rounded-full text-white " + (full ? "bg-ink/70 shadow-float hover:bg-ink" : "bg-white/10 hover:bg-white/20")}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-[50%]" aria-hidden="true">
+            <path d={full ? "M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" : "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"} />
+          </svg>
+        </button>
         {/* The CV scrolls inside the dark frame; the scrollbar sits in the frame's right gutter.
             AURA shares the CV's box, so its chat opens exactly as wide as the CV. */}
         <div className="relative flex min-h-0 flex-1 flex-col">
@@ -503,10 +513,14 @@ export default function CvPreview({
             </div>
           </div>
         ) : shownSrc ? (
-          <div className="min-h-0 flex-1 overflow-hidden rounded-t-[2.6rem] bg-ink max-md:rounded-t-md">
+          <div className={"min-h-0 flex-1 overflow-hidden " + (full ? "bg-surface-3" : "rounded-t-[2.6rem] bg-ink max-md:rounded-t-md")}>
             {/* Drawn from the click (owner, 17 Nov 2026: no empty dark box first), so it
                 is ready as the frame lands. */}
-            <CvPages key={shownSrc} src={shownSrc} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
+            {/* Full view reads like a browser's PDF view (owner, 11 Dec 2026): the page at a
+                readable width in the middle, a light grey around it, scroll down for the rest. */}
+            <div className={full ? "mx-auto h-full w-full max-w-[min(100%,58rem,900px)]" : "h-full w-full"}>
+              <CvPages key={shownSrc} src={shownSrc} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} />} />
+            </div>
           </div>
         ) : (
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:#fff_transparent]">
@@ -576,6 +590,8 @@ export default function CvPreview({
         {/* The green box's details, typed (owner, 10 Dec 2026: on every CV, with or
             without a file; the chat is a shortcut, not the only way). */}
         <DetailFields
+          key={full ? "full" : "normal"}
+          startShut={full}
           content={box?.content ?? held ?? start}
           set={(content) => setBox(box ? { ...box, content } : runAgent("add the green box", null, content, "").box)}
           room={auraOpen}
@@ -629,7 +645,7 @@ export default function CvPreview({
           aria-label="Ask AURA - tell it what to do on this CV"
           title="Ask AURA"
           className={
-            "absolute bottom-[max(2rem,16px)] z-10 flex size-[max(4.5rem,54px)] items-center justify-center overflow-hidden rounded-full bg-black shadow-float ring-2 ring-white/15 transition-transform hover:scale-105 " +
+            "absolute z-10 flex size-[max(4.5rem,54px)] " + (full ? "bottom-[max(5rem,60px)] " : "bottom-[max(2rem,16px)] ") + " items-center justify-center overflow-hidden rounded-full bg-black shadow-float ring-2 ring-white/15 transition-transform hover:scale-105 " +
             // Beside the frame on its right; over it when the frame fills the window.
             (full ? "right-[max(2.5rem,20px)]" : "left-[calc(83%+max(1.25rem,10px))] max-md:left-auto max-md:right-3")
           }
@@ -788,9 +804,10 @@ function Field({ label, value, set, onRemove }: { label: string; value: string; 
     </label>
   );
 }
-function DetailFields({ content, set, room, savedOnly }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean; savedOnly?: boolean }) {
+function DetailFields({ content, set, room, savedOnly, startShut }: { content: BoxContent; set: (c: BoxContent) => void; room: boolean; savedOnly?: boolean; startShut?: boolean }) {
   const [naming, setNaming] = useState<string | null>(null);
-  const [shut, setShut] = useState(false);
+  // Full view starts with the details folded away, so the CV has the room (owner, 11 Dec 2026).
+  const [shut, setShut] = useState(!!startShut);
   const extra = content.extra ?? [];
   const add = () => {
     const name = naming?.trim();
@@ -802,8 +819,11 @@ function DetailFields({ content, set, room, savedOnly }: { content: BoxContent; 
     <div className={"shrink-0 bg-surface px-[max(1.5rem,12px)] pt-[max(0.9rem,8px)] " + (room ? "pb-[max(5.5rem,64px)]" : "pb-[max(1.1rem,10px)]")}>
       <div className="flex items-center justify-between">
         <p className="text-small font-medium text-ink">{savedOnly ? "Candidate details" : "Green box details"}</p>
-        <button type="button" onClick={() => setShut((v) => !v)} aria-expanded={!shut} className="rounded-full bg-surface-2 px-3 py-1 text-caption font-medium text-ink-2 hover:bg-surface-3 hover:text-ink">
-          {shut ? "Show" : "Hide"}
+        <button type="button" onClick={() => setShut((v) => !v)} aria-expanded={!shut} title={shut ? "Show the details" : "Minimise the details"} className={"flex items-center gap-1.5 rounded-full px-3 py-1 text-caption font-medium " + (shut ? "bg-brand-soft text-brand hover:bg-brand hover:text-white" : "bg-surface-2 text-ink-2 hover:bg-surface-3 hover:text-ink")}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={"size-3.5 transition-transform " + (shut ? "" : "rotate-180")} aria-hidden="true">
+            <path d="M6 15l6-6 6 6" />
+          </svg>
+          {shut ? "Show" : "Minimise"}
         </button>
       </div>
       {!shut && (
@@ -906,7 +926,25 @@ export function CandidateDetails({ appId, openingId }: { appId: string; openingI
 }
 
 function GreenBox({ box, setBox }: { box: Box; setBox: (b: Box) => void }) {
+  // Double-click to write in the box itself, in its own look (QA 11 Dec 2026: when the
+  // chat gets a detail wrong, the TA fixes it by hand). Leaving it, or Ctrl+Enter, keeps
+  // the words; Escape puts them back.
+  const [editing, setEditing] = useState(false);
+  const el = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    if (!editing) return;
+    done.current = false;
+    el.current?.focus();
+  }, [editing]);
+  const keep = (from: HTMLElement) => {
+    if (done.current) return;
+    done.current = true;
+    setEditing(false);
+    setBox({ ...box, content: tidyNotes(fromLines(from.innerText, box.content)) });
+  };
   const drag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (editing) return;
     const page = e.currentTarget.parentElement!.getBoundingClientRect();
     const from = { px: e.clientX, py: e.clientY, x: box.x, y: box.y };
     const move = (m: PointerEvent) =>
@@ -926,9 +964,24 @@ function GreenBox({ box, setBox }: { box: Box; setBox: (b: Box) => void }) {
     <div className="pointer-events-none absolute inset-0 [container-type:inline-size]">
       <div
         onPointerDown={drag}
-        title="Drag to move"
+        ref={el}
+        onDoubleClick={() => setEditing(true)}
+        contentEditable={editing}
+        suppressContentEditableWarning
+        onBlur={(e) => editing && keep(e.currentTarget)}
+        onKeyDown={(e) => {
+          if (!editing) return;
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            done.current = true;
+            setEditing(false);
+          }
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) keep(e.currentTarget);
+        }}
+        title={editing ? "Type here. Click away to keep it, Escape to undo" : "Drag to move, double-click to edit"}
+        key={editing ? "edit" : JSON.stringify(box.content)}
         style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%` }}
-        className="pointer-events-auto absolute cursor-grab touch-none border-[0.25cqw] border-paper-ink bg-paper p-[1.35cqw] font-[Arial,Helvetica,sans-serif] text-paper-ink shadow-card active:cursor-grabbing"
+        className={"pointer-events-auto absolute touch-none border-[0.25cqw] outline-none " + (editing ? "cursor-text ring-2 ring-brand/40 " : "cursor-grab active:cursor-grabbing ") + " border-paper-ink bg-paper p-[1.35cqw] font-[Arial,Helvetica,sans-serif] text-paper-ink shadow-card"}
       >
         {boxLines(box.content).map((l, i) => (
           <p key={i} className={i === 0 || l === "NOTE:-" ? "text-[1.6cqw] font-bold leading-[2.1cqw]" : "text-[1.43cqw] leading-[2.1cqw]"}>
@@ -979,6 +1032,18 @@ function CvAgent({
   const latest = [talk.length, talk.at(-1)?.aura, note].join("|");
   const [seen, setSeen] = useState(latest);
   const unseen = !big && latest !== seen && talk.at(-1)?.aura !== "…";
+  // With the chat closed to its bar, the TA still sees AURA working and what it did
+  // (QA 11 Dec 2026: no sign the box was being changed, or that it was done).
+  const last = talk.at(-1);
+  const busy = last?.aura === "…";
+  // The last line hides itself 6 s after AURA answers.
+  const [hidden, setHidden] = useState<typeof last>(undefined);
+  const quiet = hidden === last;
+  useEffect(() => {
+    if (!last || last.aura === "…") return;
+    const t = setTimeout(() => setHidden(last), 6000);
+    return () => clearTimeout(t);
+  }, [last]);
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [talk, big]);
@@ -1008,7 +1073,7 @@ function CvAgent({
     if (!d.ok) return say(d.message);
     if (d.kind === "answer") return say(d.say);
     if (reading) return say("I could not read this candidate's record yet. Try again in a moment, or reopen the CV.");
-    const content = fromRecord(d.content);
+    const content = tidyNotes(fromRecord(d.content));
     setBox(box ? { ...box, content } : runAgent("add the green box", null, content, "").box);
     say(d.reply);
   };
@@ -1045,7 +1110,11 @@ function CvAgent({
             <p className="max-w-[80%] self-end whitespace-pre-line rounded-lg rounded-br-xs bg-surface-2 px-[max(1.1rem,12px)] py-[max(0.6rem,7px)] text-body text-ink">{m.me}</p>
             <div className="flex items-start gap-[max(0.75rem,8px)]">
               <Image src="/aura-mark.png" alt="" width={40} height={40} className="size-[max(2.25rem,30px)] shrink-0 rounded-full bg-black" />
-              <p className="whitespace-pre-line pt-1 text-body text-ink">{m.aura}</p>
+              {m.aura === "…" ? (
+                <p className="flex items-center gap-2 pt-1 text-body text-ink-2"><span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-brand/25 border-t-brand" />Updating the box…</p>
+              ) : (
+                <p className="whitespace-pre-line pt-1 text-body text-ink">{m.aura}</p>
+              )}
             </div>
           </div>
         ))}
@@ -1063,6 +1132,12 @@ function CvAgent({
         ))}
       </div>
       </>
+      )}
+      {!big && last && !quiet && (
+        <p role="status" className="mx-[max(1.5rem,14px)] mb-2 flex items-center gap-2 self-start rounded-full bg-surface px-3 py-1.5 text-small text-ink shadow-float">
+          {busy ? <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-brand/25 border-t-brand" /> : <span aria-hidden="true" className="size-2 rounded-full bg-brand" />}
+          <span className="line-clamp-2">{busy ? "AURA is updating the box…" : last.aura}</span>
+        </p>
       )}
       <form
         onSubmit={(e) => {
@@ -1096,13 +1171,17 @@ function CvAgent({
           </>
         )}
         <button
-          disabled={!draft.trim()}
-          aria-label="Send"
+          disabled={!draft.trim() || busy}
+          aria-label={busy ? "AURA is working" : "Send"}
           className="flex size-[max(2.5rem,34px)] shrink-0 items-center justify-center rounded-full bg-brand text-white hover:bg-brand-strong disabled:opacity-40"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="size-[45%]" aria-hidden="true">
-            <path d="M12 19V5M6 11l6-6 6 6" />
-          </svg>
+          {busy ? (
+            <span aria-hidden="true" className="size-[45%] animate-spin rounded-full border-2 border-white/40 border-t-white" />
+          ) : (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="size-[45%]" aria-hidden="true">
+              <path d="M12 19V5M6 11l6-6 6 6" />
+            </svg>
+          )}
         </button>
       </form>
     </div>
