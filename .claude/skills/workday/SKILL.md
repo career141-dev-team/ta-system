@@ -270,6 +270,7 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` against
 
 ## History
 - 2026-12-11 `sanjeev200009/day-plan-email` (QA 9 Dec): new UI Today - the plan's Suggested update shows with Approve update / Keep my plan (`ui/plan:approveChanges` / `keepPlan`; it was never shown, so changes after approval never applied); no Undo after "Move to Director Review" (the stage rules refuse it); every backend check shows (the `mail:` check and unknown keys were dropped); "I reviewed the JD" ticks `jd_review` (`ui/day:saveCheck` kind jd); the EOD check opens the End of day tab (`?mail=eod`). `ui/myDay:today`: new CVs = post applicants without scoops, "yesterday" = the last worked day, positions on today's workday counted even when not active. Email: no typed-in rows or added columns offered signed in (they could not be sent), real work type on the effort tiles.
+- 2026-12-11 `sanjeev200009/chatgpt-link-scoops` (QA 9 Dec): `emailPreflight` with `scoopsOnly` no longer lists the unsaved ChatGPT check as a blocker (the link was waived but the check still held scoop-only EODs). New UI EOD screen: "Add" saves the link on today's ChatGPT check through `ui/day:saveCheck` (was a stand-in that only marked it on screen, and hid the private-window tick the send needs); the tick comes first; a link already saved today shows as done. Test: `tests/workday.test.ts`.
 - 2026-12-03 `sanjeev200009/workday-flex` (owner): each person's own time zone (`users.timeZone`, sent by the new UI's browser through `ui/me:setTimeZone`; copied onto `auraDayPlans.timeZone` at draft) - the plan's minutes, `dayStartOf`, reminders and AURA's clock follow it, unset = Colombo; plan day keys stay `workdayDate` (Colombo) - a Karachi TA's day key turns over at 11:30 PM their time. 12-hour times everywhere (`hm`, `clockText`, lead `clock`/`interviewWhen`). No fixed close: evening checks at 6, 8 and 9 PM the TA's time (`eveningDue`/`nextEvening`/`eveningText`, handled hours in `auraDayPlans.evening`), each once, quiet when nothing is open. Reminders get Open Today / Quiet 1 hour / Got it under the pet. "Close my day" in the chat names open tasks first (`closeWish`/`closeCheck`, "Close anyway" closes, never a block); the EOD screen shows open plan tasks before Send (not blocking). The EOD still closes the workday and the plan by itself (unchanged). Plain chat shows a small breathing AURA mark; the step lines only while planning. Cross-checked against live AURA: "close my day" in the chat also names Today's Checks not done (from `ui/day:today` eodChecks), with "Couldn't do it" where the check allows it.
 - 2026-12-03 Alerts: `ui/day:bell` gives everyone their own notifications; only an admin (not while viewing as someone) also gets everyone else's newest as `rows.team` (`ta/notifications:listOthers`). The new UI lists them under "Everyone else": never unread, and only the owner can mark one read.
 - 2026-12-02 `sanjeev200009/chip-match-live`: schema only - optional `deskFlag` on jobs.reverseMatchResults rows (Database matches warning). Nothing in this feature changed.
@@ -310,9 +311,9 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` against
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 <!-- skill-meta
-verified-commit: fc6e413f
-verified-hash: 21f7d63bf3cb8f37b3fd0f4fe6bd8adc2214c883
-verified-date: 2026-12-03
+verified-commit: 9ee2817c
+verified-hash: df0108c0e1bf9618a70f6cdd4c76dab3f60f1fb1
+verified-date: 2026-12-11
 sources:
   convex/ta/workdays.ts
   convex/lib/workdayChecks.ts

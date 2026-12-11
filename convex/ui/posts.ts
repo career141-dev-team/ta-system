@@ -19,7 +19,7 @@ import { makeCampaignCode } from "../../src/lib/routing";
 import { linkedinPostUrl } from "../../src/lib/workdayRequirements";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { adjustJobStageStat } from "../jobs/stats";
-import { linkedinJobId } from "../lib/postRouting";
+import { linkedinJobId, routeShared } from "../lib/postRouting";
 import { refreshWorkdayChecks } from "../ta/workdays";
 import { mayReadOpening, NotSignedIn, uiUser } from "./me";
 
@@ -383,5 +383,39 @@ export const list = query({
         waiting: waiting.get(p._id) ?? 0,
       })),
     };
+  },
+});
+
+/**
+ * "Test an application subject" (old PostManager / testPostRoute; 11 Dec 2026): where an
+ * application email with this subject would be filed, by the same rule and the same posts
+ * the mail reader uses (mailIntake/model:livePosts + routeShared). Reads only.
+ */
+export const testSubject = query({
+  args: { openingId: v.string(), subject: v.string() },
+  handler: async (ctx, args): Promise<{ ok: false; message: string } | { ok: true; message: string; here: boolean }> => {
+    let user: Doc<"users">;
+    try {
+      user = await uiUser(ctx);
+    } catch (error) {
+      return refused(error instanceof NotSignedIn ? error.message : "Could not check who you are.");
+    }
+    const jobId = ctx.db.normalizeId("jobs", args.openingId);
+    if (!jobId || !(await mayReadOpening(ctx, user, jobId))) return refused("That opening is not one of yours.");
+    const subject = args.subject.trim().slice(0, 500);
+    if (!subject) return refused("Paste an application email's subject first.");
+    const live = await ctx.runQuery(internal.mailIntake.model.livePosts, { withLinkOnly: true });
+    const pick = routeShared({ subject, linkedinOnly: true }, live);
+    if (!pick) return { ok: true, here: false, message: "No post matches this subject, so the CV would go to the database only. Add the title as another name on the right post." };
+    const name = async (openingId: string, postId: string) => {
+      const o = await ctx.db.get(openingId as Id<"jobs">);
+      const post = live.find((x) => x.id === postId);
+      return `${post?.title ?? o?.title ?? "a post"}${o ? ` - ${(o as { clientName?: string }).clientName ?? o.title}` : ""}`;
+    };
+    const how =
+      pick.how === "linkedin_job" ? "the LinkedIn job link" : pick.how === "linkedin_project" ? "the LinkedIn project in the View applicant link" : pick.how === "campaign_code" ? "the campaign code" : pick.confidence === "keyword" ? `the other name "${pick.matchedOn}"` : `the title "${pick.matchedOn}"`;
+    const also = pick.alsoTo.length ? ` Also filed to: ${(await Promise.all(pick.alsoTo.map((a) => name(a.openingId, a.postId)))).join("; ")}.` : "";
+    const here = pick.openingId === (jobId as string);
+    return { ok: true, here, message: `Would go to ${await name(pick.openingId, pick.postId)}${here ? "" : " (another opening)"}, by ${how}.${also}` };
   },
 });

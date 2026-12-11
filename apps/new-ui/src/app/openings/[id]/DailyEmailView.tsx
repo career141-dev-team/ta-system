@@ -425,7 +425,7 @@ export default function DailyEmailView() {
     : localMails;
   const settleMail = useDoorMutation(door.settle);
   // The positions on today's workday carry this opening's End of day checks.
-  const liveDay = useLiveDesk() as { active?: { jobs: { jobId: string; workType?: "100%" | "Follow-up" | "Add-on"; eodChecks?: { key: string; label: string; status?: string; progress?: string; exception?: { reason: string } }[] }[] } | null } | null;
+  const liveDay = useLiveDesk() as { active?: { jobs: { jobId: string; workType?: "100%" | "Follow-up" | "Add-on"; eodChecks?: { key: string; label: string; status?: string; progress?: string; evidence?: string; exception?: { reason: string } }[] }[] } | null } | null;
   const checks = signedIn
     ? (liveDay?.active?.jobs.find((j) => j.jobId === job)?.eodChecks ?? [])
         .filter((c) => !/^(chatgpt|daily_email|midday)/.test(c.key))
@@ -463,6 +463,19 @@ export default function DailyEmailView() {
   // The email as the backend built it, to tell the TA's changes from the record's.
   const built = real?.ok ? real.email : null;
   const [linkOk, setLinkOk] = useState(false);
+  // A link already saved on today's ChatGPT check shows as done (it was lost on every refresh).
+  const savedLink = liveDay?.active?.jobs.find((j) => j.jobId === job)?.eodChecks?.find((c) => c.key.startsWith("chatgpt") && c.status === "complete")?.evidence;
+  const [seenSaved, setSeenSaved] = useState<string | undefined>(undefined);
+  if (savedLink !== seenSaved) {
+    setSeenSaved(savedLink);
+    if (savedLink && !linkOk) {
+      setLink(savedLink);
+      setLinkConfirmed(true);
+      setLinkOk(true);
+    }
+  }
+  const saveChatgpt = useDoorMutation(door.saveCheck);
+  const onToday = !!liveDay?.active?.jobs.some((j) => j.jobId === job);
   // Live AURA's own rules (3 Dec 2026 cross-check): the research link is asked of a TA
   // only - never of a lead, not when every candidate is a scoop, not when the TA
   // excused the ChatGPT check ("Couldn't do it"); a midday comes first only when the
@@ -889,7 +902,23 @@ export default function DailyEmailView() {
     const p = researchProblem(link);
     setLinkError(p);
     if (p) return;
-    // ponytail: a stand-in wait; with the backend this is the save of the link.
+    if (signedIn) {
+      // The backend asks for the tick with the link (saveCheck), and the send needs it too.
+      if (!linkConfirmed) return setLinkError("Tick the box below first.");
+      // On today's workday the link is saved on the ChatGPT check (it was only kept on screen
+      // before, so the check stayed open and the send refused). A missed day's email just keeps it.
+      if (!onToday || !job || mail?.missed) return setLinkOk(true);
+      setLinkSaving(true);
+      void (saveChatgpt({ jobId: job, kind: "chatgpt", link: link.trim(), confirmed: true }) as Promise<{ ok: boolean; message?: string } | undefined>)
+        .then((d) => {
+          if (d?.ok) setLinkOk(true);
+          else setLinkError(d?.message ?? "Could not save the link. Try again.");
+        })
+        .catch(() => setLinkError("Could not save the link. Try again."))
+        .finally(() => setLinkSaving(false));
+      return;
+    }
+    // ponytail: a stand-in wait for the signed-out sample.
     setLinkSaving(true);
     timers.current.push(
       setTimeout(() => {
