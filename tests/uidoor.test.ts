@@ -121,6 +121,11 @@ eq("scoop: docx fine", scoopFileRefusal("a.docx", 100, ""), null);
 
 // ── PR 1b: rules moved out of the old app ──────────────────────────────────
 const manage = read("convex/ui/manage.ts");
+// Headhunting from the new UI (11 Dec 2026, QA 9 Dec): learning rounds + CV match start from its reads.
+const hhRoute = read("src/app/api/ui/hh/route.ts");
+eq("ui/hh GET starts learnFromPicks", /await learnFromPicks\(openingId\)/.test(hhRoute), true);
+eq("ui/hh GET matches pasted rows", /matchUnchecked\(openingId/.test(hhRoute), true);
+eq("ui/links GET matches pasted rows", /matchUnchecked\(openingId/.test(read("src/app/api/ui/links/route.ts")), true);
 // Today's numbers (11 Dec 2026, QA 9 Dec): new CVs = post applicants without scoops, "yesterday" = last worked day.
 const myDay = read("convex/ui/myDay.ts");
 eq("myDay: new CVs only post applicants, no scoops", /cvsToday: cvs\.filter\(\(a\) => a\.jobPostId && !a\.scoopReceivedAt/.test(myDay), true);

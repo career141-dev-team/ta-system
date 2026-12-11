@@ -55,7 +55,8 @@ export function readUiBody<T extends Record<string, readonly string[]>>(table: T
     if (!allowed.includes(k)) return { ok: false, message: `The form had a field it should not: ${k.slice(0, 40)}.` };
     const values = Array.isArray(v) && (k === "entryId" || k === "assignedTaIds") ? v.slice(0, 200) : [v];
     for (const one of values) {
-      if (typeof one !== "string" || one.length > 50_000) return { ok: false, message: "A field on the form was not readable." };
+      // Pasted Excel rows may be wide: 100 rows with notes run past 50,000 characters.
+      if (typeof one !== "string" || one.length > (k === "rows" ? 500_000 : 50_000)) return { ok: false, message: "A field on the form was not readable." };
       fields.push([k, one]);
     }
   }

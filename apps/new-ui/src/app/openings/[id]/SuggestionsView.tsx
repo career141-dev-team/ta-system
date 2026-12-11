@@ -61,7 +61,7 @@ type Person = {
   /** Which round found them (sample START: 1 if "earlier round", else 2). */
   round?: number;
   keptBy?: string;
-  /** Live: the LinkedIn profile, and whether it can be selected (it needs one). */
+  /** Live: the LinkedIn profile. None = still selectable, as in old AURA (only no Excel row is added). */
   url?: string | null;
   /** People in our own database who may be this person (Find CV). */
   matches?: { name: string; detail: string }[];
@@ -351,7 +351,6 @@ export default function SuggestionsView() {
     if (signedIn) {
       // Select adds them to Excel Tables (old keepSuggestion); there is no old "back to review".
       if (to === "new") return say("Bringing someone back to review is not switched on here yet - do it in AURA for now.", undefined, true);
-      if (to === "kept" && !x.url) return say("This suggestion has no LinkedIn profile to add.", undefined, true);
       setPeople((all) => all.map((y) => (y.id === x.id ? { ...y, status: to } : y)));
       void call({ do: to === "kept" ? "keep" : "dismiss", suggestionId: x.id });
       return;
@@ -759,7 +758,7 @@ function Card({
     <article className="flex min-h-[max(15.75rem,200px)] flex-col rounded-lg border border-border bg-surface px-[max(1.4rem,14px)] py-[max(1.25rem,14px)] shadow-card">
       <div className="flex items-center gap-2">
         <h3 className="min-w-0 truncate text-h3 font-medium">{x.name}</h3>
-        <a
+        {x.url !== null && <a
           href={x.url ?? "https://www.linkedin.com/"}
           target="_blank"
           rel="noreferrer"
@@ -767,7 +766,7 @@ function Card({
           className="shrink-0 rounded-xs hover:opacity-80"
         >
           <LinkedInIcon className="size-[max(1.1rem,15px)]" />
-        </a>
+        </a>}
         <span className="ml-auto shrink-0 text-caption text-ink-3">
           Round{" "}
           {x.round ?? (x.why.some((w) => w.includes("earlier round")) ? 1 : 2)}
