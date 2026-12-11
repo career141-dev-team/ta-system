@@ -120,10 +120,23 @@ export function checksForWorkType(workType: WorkType, checks: WorkdayCheck[]): W
   return checks.filter((check) => RETURNING_CHECKS.has(check.key.split(":")[0]));
 }
 
+/** A work day runs from 5 AM Colombo to 5 AM the next morning, not midnight to midnight
+ *  (owner, 11 Dec 2026: "day means day... until they send the end of the day email it is
+ *  their work day, any time"). TAs work until 9-10 PM and later; at midnight the day used
+ *  to roll over, so a TA still working at 00:30 was told to start a new workday, lost a
+ *  Midday draft and saw that evening's candidates drop off the End of Day email. Every rule
+ *  that means "today" (sending, drafts, the EOD roster, closing old days, plans, reminders)
+ *  reads this one function, so moving the cut-off here moves it everywhere. */
+export const DAY_STARTS_AT_HOUR = 5;
 export function workdayDate(now: number): string {
-  return new Date(now).toLocaleDateString("en-CA", {
+  return new Date(now - DAY_STARTS_AT_HOUR * 3_600_000).toLocaleDateString("en-CA", {
     timeZone: "Asia/Colombo",
   });
+}
+
+/** When a work day dated `date` ends: 5 AM Colombo the next morning. */
+export function workdayEnd(date: string): number {
+  return Date.parse(`${date}T00:00:00+05:30`) + 86_400_000 + DAY_STARTS_AT_HOUR * 3_600_000;
 }
 
 /** A reply or new action invalidates a previously recorded waiting reason. */
