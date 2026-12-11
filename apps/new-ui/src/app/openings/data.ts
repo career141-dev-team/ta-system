@@ -195,10 +195,19 @@ export function readBrief(text: string, desk: { clients?: string[]; team?: strin
     // A new client only when the brief names it outright ("Client: Acme Ltd"). A JD's
     // "for", "at" or a place ("Sri Lanka") once became a client (owner, 20 Nov), and
     // Create would have added that client for real.
-    const m = text.match(/^[ \t]*(?:client|company|employer|organi[sz]ation)(?:\s+name)?\s*[:–-]\s*(.+?)\s*$/im);
-    if (m) r.client = m[1].slice(0, 80);
+    // Also "Client NORTHGATE TRADING COMPANY · Location ..." and "company is Harbour
+    // Logistics Pvt Ltd." (QA 11 Dec 2026); the same rule as convex/ui/briefRules statedClient.
+    const m = text.match(
+      /\b(?:[Cc]lient|[Cc]ompany|[Ee]mployer|[Oo]rgani[sz]ation)(?:\s+[Nn]ame)?(?:\s+(?:is|as|:)|\s*[:–-])?\s+(?!(?:is|as|name|the|our|a|an|for|will|who|that|wants?|needs?)\b)([A-Z0-9][^\n·|•]*?)(?=\s*(?:[·|•\n]|\s-\s|\.(?:\s|$)|,|\bLocation\b|\bPackage\b|$))/,
+    );
+    if (m && !/\b(confidential|undisclosed|not disclosed|withheld)\b/i.test(m[1])) r.client = m[1].trim().slice(0, 80);
   }
   if (r.client) r.read.push("client");
+  // "Client CONFIDENTIAL", "strictly confidential search" (QA 11 Dec 2026).
+  if (/\bconfidential\b/i.test(text)) {
+    r.confidential = true;
+    r.read.push("confidential");
+  }
 
   // A JD names the role on its own line ("Job Title: Project Coordinator"); a spoken
   // brief says it after "wants / needs / looking for" - a small word before the title

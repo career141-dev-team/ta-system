@@ -88,7 +88,9 @@ export const desk = query({
         assigned.map(async (j) => {
           const [posts, followUps, todays] = await Promise.all([
             ctx.db.query("jobPosts").withIndex("by_opening", (q) => q.eq("openingId", j._id)).take(50),
-            ctx.db.query("applications").withIndex("by_job_stage", (q) => q.eq("jobId", j._id).eq("currentStage", "follow_up")).take(FOLLOW_UP_CAP),
+            // TA Follow-Up and AI Follow-Up both (QA 11 Dec 2026: 3 in AI Follow-Up read 0
+            // here while the board's column said 3) - the board's own stages (rules.ts).
+            Promise.all((["follow_up", "ta_shortlist", "ai_call"] as const).map((stage) => ctx.db.query("applications").withIndex("by_job_stage", (q) => q.eq("jobId", j._id).eq("currentStage", stage)).take(FOLLOW_UP_CAP))).then((l) => l.flat()),
             ctx.db.query("applications").withIndex("by_jobId", (q) => q.eq("jobId", j._id).gte("_creationTime", dayStart)).take(TODAY_CAP),
           ]);
           // CVs today = applicants filed to a live post since midnight Colombo, scoops

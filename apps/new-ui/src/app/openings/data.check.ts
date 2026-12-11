@@ -58,3 +58,14 @@ assert.equal(readBrief("Need an Accountant.").headcount, 1);
 readBrief("Colombo again");
 assert.deepEqual(EMPTY.locations, []); // a reading never writes into the empty form
 console.log("brief reader: ok");
+
+// QA 11 Dec 2026: client line forms and confidential.
+{
+  const a = readBrief("SENIOR ACCOUNTANT\nClient NORTHGATE TRADING COMPANY · Location Colombo 03", { clients: ["Hayleys"] });
+  if (a.client !== "NORTHGATE TRADING COMPANY") throw new Error("client line: " + a.client);
+  const b = readBrief("need a driver. company is Harbour Logistics Pvt Ltd. Trincomalee.", { clients: [] });
+  if (b.client !== "Harbour Logistics Pvt Ltd") throw new Error("company is: " + b.client);
+  const c = readBrief("HEAD OF DIGITAL\nClient CONFIDENTIAL - a leading private bank", { clients: [] });
+  if (c.client !== "" || !c.confidential) throw new Error("confidential: " + JSON.stringify([c.client, c.confidential]));
+  console.log("client lines: ok");
+}

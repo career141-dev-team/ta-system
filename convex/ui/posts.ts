@@ -128,7 +128,9 @@ export const addPost = mutation({
     const team = opening?.assignedTaIds ?? [];
     const me = m.user._id as string;
     // Whoever creates it owns it unless the opening has exactly one recruiter (store.ts).
-    const owner = team.includes(me) ? me : team.length === 1 ? team[0] : me;
+    // A lead or admin not on the team who adds it for a team of several leaves it shared
+    // (QA 11 Dec 2026: the lead owned it, so the TAs never saw its applicants).
+    const owner = team.includes(me) ? me : team.length === 1 ? team[0] : null;
     const country = opening?.locations?.[0] ?? null;
     const siblings = await ctx.db.query("jobPosts").withIndex("by_opening", (q) => q.eq("openingId", jobId)).take(200);
     const twin = siblings.find(
@@ -150,7 +152,7 @@ export const addPost = mutation({
       // ponytail: the old store numbered this by the desk's whole post count;
       // a per-opening count plus the time keeps it unique without that scan.
       routingEmailAlias: `jobs+${slug}-${siblings.length + 1}${now.toString(36).slice(-3)}@career141.com`,
-      assignedTaId: owner as Id<"users">,
+      assignedTaId: owner as Id<"users"> | null,
       externalUrl: link,
       publicUrl: publicLink,
       referee: args.referee ?? false,
@@ -415,7 +417,7 @@ export const testSubject = query({
     if (!jobId || !(await mayReadOpening(ctx, user, jobId))) return refused("That opening is not one of yours.");
     const subject = args.subject.trim().slice(0, 500);
     if (!subject) return refused("Paste an application email's subject first.");
-    const live = await ctx.runQuery(internal.mailIntake.model.livePosts, { withLinkOnly: true });
+    const live = await ctx.runQuery(internal.mailIntake.model.livePosts, { includeDraft: true, withLinkOnly: true });
     const pick = routeShared({ subject, linkedinOnly: true }, live);
     if (!pick) return { ok: true, here: false, message: "No post matches this subject, so the CV would go to the database only. Add the title as another name on the right post." };
     const name = async (openingId: string, postId: string) => {

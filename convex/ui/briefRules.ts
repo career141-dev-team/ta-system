@@ -27,6 +27,8 @@ export type BriefFields = {
   nice?: string;
   salary?: string;
   extra?: { label: string; value: string }[];
+  /** 11 Dec 2026 (QA): the JD says the search or the client is confidential. */
+  confidential?: boolean;
 };
 export type BriefAnswer = { fields: BriefFields; read: string[]; reply: string };
 
@@ -41,6 +43,8 @@ Fields:
 - "nice": the nice-to-haves (preferred, an advantage, a plus) in one short line separated by " · "; "" when none.
 - "salary": the salary or package as written with its currency, e.g. "LKR 300,000–400,000 + vehicle"; "" when not said.
 - "extra": up to 8 other details the words state that fit no field above, as [{"label","value"}] with short labels, e.g. Reports to, Working days, Languages, Education, Benefits, Start date. [] when none.
+- "confidential": true when the words say the search, the role or the client is confidential (e.g. "Client CONFIDENTIAL", "strictly confidential search"), else false.
+- A "Client ..." / "Company ..." line is always the "client" field, never "extra".
 - "hiringFor": "Expat" only if the words ask for a foreigner/expat, else "Local".
 - "gender": "Female" or "Male" only if the words ask for one, else "Any".
 - "reply": one short plain sentence to the recruiter saying what you filled or changed, and what is still missing.
@@ -71,7 +75,7 @@ export function knownClient(name: string, clients: string[]): string | null {
   return clients.find((c) => norm(c) === n) ?? null;
 }
 
-const PLAIN = new Set(["the", "and", "plc", "ltd", "pvt", "private", "limited", "holdings", "group", "company", "lanka", "sri", "ceylon", "inc", "llc"]);
+const PLAIN = new Set(["client", "the", "and", "plc", "ltd", "pvt", "private", "limited", "holdings", "group", "company", "lanka", "sri", "ceylon", "inc", "llc"]);
 /**
  * The client must be in the words themselves: a name the model brings in from the
  * list without the brief naming it is dropped. One word of the name that is its own
@@ -82,6 +86,23 @@ export function named(client: string, words: string): boolean {
   if (said.includes(` ${norm(client)} `)) return true;
   return norm(client).split(" ").some((w) => w.length >= 3 && !PLAIN.has(w) && said.includes(` ${w} `));
 }
+
+/**
+ * The client as the JD names it outright (QA 11 Dec 2026): "Client NORTHGATE TRADING
+ * COMPANY · Location ...", "Client: Acme Ltd", "company is Harbour Logistics Pvt Ltd.",
+ * "client name as X". The model put such a line in "extra" or shortened it ("TEST
+ * CLIENT HOLDINGS (PVT) LTD" became the desk's "Test Client"); this wins over it.
+ * "Client CONFIDENTIAL - a leading bank" names no client and marks the search confidential.
+ */
+export function statedClient(words: string): { name: string; confidential: boolean } {
+  const m = words.match(
+    /\b(?:[Cc]lient|[Cc]ompany|[Ee]mployer|[Oo]rgani[sz]ation)(?:\s+[Nn]ame)?(?:\s+(?:is|as|:)|\s*[:–-])?\s+(?!(?:is|as|name|the|our|a|an|for|will|who|that|wants?|needs?)\b)([A-Z0-9][^\n·|•]*?)(?=\s*(?:[·|•\n]|\s-\s|\.(?:\s|$)|,|\bLocation\b|\bPackage\b|$))/,
+  );
+  const raw = (m?.[1] ?? "").replace(/^["“']|["”']$/g, "").trim().slice(0, 80);
+  if (/\b(confidential|undisclosed|not disclosed|withheld)\b/i.test(raw)) return { name: "", confidential: true };
+  return { name: PLACE.test(raw) ? "" : raw, confidential: false };
+}
+const CLIENT_LABEL = /^(client|client name|company|company name|employer|hiring company|organi[sz]ation)$/i;
 
 /** A place is never a client (the 20 Nov "Sri Lanka" -> Lanka Tiles fault). */
 const PLACE = /^(sri lanka|lanka|colombo|kandy|galle|negombo|jaffna|kurunegala|maldives|india|dubai|uae|qatar|singapore)$/i;
@@ -109,6 +130,16 @@ export function cleanBrief(raw: unknown, clients: string[], team: string[], word
     else if (said && !known && !PLACE.test(said) && named(said, words)) (out.client = said), (out.clientKnown = false);
     else if (!said && before) (out.client = ""), (out.clientKnown = false);
     if (out.client !== base.client) took("client");
+  }
+  // The client the words name outright wins (QA 11 Dec 2026), the desk's own name when it is one.
+  const stated = statedClient(words);
+  if (stated.name) {
+    // Only "(Pvt) Ltd" / "PLC"-type endings may differ: "TEST CLIENT HOLDINGS (PVT) LTD" is
+    // not the desk's "Test Client" (QA 11 Dec 2026).
+    const bare = (c: string) => norm(c).replace(/\b(pvt|private|ltd|limited|plc|inc|llc)\b/g, " ").replace(/\s+/g, " ").trim();
+    const known = knownClient(stated.name, clients) ?? clients.find((c) => bare(c) && bare(c) === bare(stated.name)) ?? null;
+    const want = known ?? stated.name;
+    if (want !== out.client) (out.client = want), (out.clientKnown = !!known), took("client");
   }
 
   if (Array.isArray(r.locations)) {
@@ -147,8 +178,19 @@ export function cleanBrief(raw: unknown, clients: string[], team: string[], word
       .map((e) => (e && typeof e === "object" ? (e as Record<string, unknown>) : null))
       .map((e) => ({ label: str(e?.label, 40), value: str(e?.value, 200) }))
       .filter((e) => e.label && e.value)
+      // A client line is the client field, never a field of its own (QA 11 Dec 2026).
+      .filter((e) => {
+        if (!CLIENT_LABEL.test(e.label)) return true;
+        if (!out.client && !PLACE.test(e.value) && !/confidential/i.test(e.value)) (out.client = knownClient(e.value, clients) ?? e.value), (out.clientKnown = !!knownClient(e.value, clients)), took("client");
+        return false;
+      })
       .slice(0, 8);
     if (JSON.stringify(extra) !== JSON.stringify(base.extra ?? [])) (out.extra = extra), took("extra");
+  }
+
+  if (r.confidential === true || stated.confidential || /\bconfidential\b/i.test(words)) {
+    if (!base.confidential) took("confidential");
+    out.confidential = true;
   }
 
   const reply = str(r.reply, 300) || (read.length ? "Filled what the brief says - check it before you create." : "Nothing changed.");

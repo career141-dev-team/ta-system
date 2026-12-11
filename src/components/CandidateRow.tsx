@@ -132,13 +132,15 @@ export function CandidateRow({
             </Field>
           )}
           <Field label="Experience">
-            {candidate.currentTitle} at {candidate.currentEmployer} · 2023 – Present
+            {[candidate.currentTitle, candidate.currentEmployer].filter(Boolean).join(" at ") || "—"}
             <br />
-            <span className="text-ink-soft">{candidate.totalExperienceYears} years total</span>
+            <span className="text-ink-soft">
+              {candidate.totalExperienceYears != null ? `${candidate.totalExperienceYears} years total` : "Years not on file"}
+            </span>
             {candidate.experienceNote && <span className="block text-[11.5px] text-warn">{candidate.experienceNote}</span>}
           </Field>
           <Field label="Education">
-            {candidate.educationDegree}, {candidate.educationInstitution}
+            {[candidate.educationDegree, candidate.educationInstitution].filter(Boolean).join(", ") || "—"}
           </Field>
           <Field label="Package">
             <span className="text-ink-soft">

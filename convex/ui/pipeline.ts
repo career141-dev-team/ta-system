@@ -15,6 +15,7 @@ import { mutation, query } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { directorReviewBlockers } from "../ta/stages";
+import { liveFacts } from "../lib/candidateFacts";
 import { isDeskWideUser } from "../ta/guard";
 import { projectApplication } from "../ta/model/projections";
 import { isGone } from "../../src/lib/bin";
@@ -129,7 +130,7 @@ export const board = query({
         const shown = rows.slice(0, limit);
         const cards = await Promise.all(
           shown.map(async (a) => {
-            const candidate = await ctx.db.get(a.candidateId);
+            const candidate = await withCareerFacts(ctx, await ctx.db.get(a.candidateId));
             const p = projectApplication(a);
             // A scoop is the CV a lead sent, not a database match: the old channel
             // codes read it as Email, so give the board its own source to filter on.
@@ -246,3 +247,28 @@ export const shortlist = mutation({
     }
   },
 });
+
+/**
+ * A card whose record lacks the title, company or years takes them from the CV's
+ * work history, as old AURA does (ta/candidates withCareer + liveFacts). QA 11 Dec 2026:
+ * a person read "years not on file", "at · 2023 – Present" with no company, while old
+ * AURA showed the full experience - it lived only in candidateResumes.jobHistory.
+ * The CV row is read only for such a card (it carries the text and the vector).
+ */
+type Career = { title?: string; company?: string; startDate?: string; endDate?: string }[];
+async function withCareerFacts(ctx: { db: { get: (id: Id<"candidates">) => Promise<unknown>; query: (t: "candidateResumes") => any } }, c: Doc<"candidates"> | null): Promise<Doc<"candidates"> | null> {
+  if (!c) return c;
+  const notice = c.noticePeriodDays ?? (c as { cvDetailsRead?: { noticePeriodDays?: number } }).cvDetailsRead?.noticePeriodDays;
+  const gaps = !c.currentJobTitle || !c.currentEmployer || c.totalExperienceYears == null;
+  if (!gaps) return notice === c.noticePeriodDays ? c : { ...c, noticePeriodDays: notice };
+  const resume = await ctx.db.query("candidateResumes").withIndex("by_candidateId", (q: any) => q.eq("candidateId", c._id)).first();
+  const career = ((resume?.jobHistory as Career | undefined)?.length ? resume.jobHistory : (c as { jobHistory?: Career }).jobHistory) as Career | undefined;
+  const first = career?.[0];
+  return {
+    ...c,
+    currentJobTitle: c.currentJobTitle || first?.title || undefined,
+    currentEmployer: c.currentEmployer || first?.company || undefined,
+    totalExperienceYears: c.totalExperienceYears ?? liveFacts(c as never, career as never).totalExperienceYears ?? undefined,
+    noticePeriodDays: notice,
+  } as Doc<"candidates">;
+}

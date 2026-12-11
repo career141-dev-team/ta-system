@@ -433,7 +433,7 @@ export const livePosts = internalQuery({
     }
     if (args.withLinkOnly) {
       for (const status of ["paused", "closed"] as const) {
-        posts.push(...(await ctx.db.query("jobPosts").withIndex("by_status", (q) => q.eq("status", status)).collect()).filter((p) => p.externalUrl));
+        posts.push(...(await ctx.db.query("jobPosts").withIndex("by_status", (q) => q.eq("status", status)).collect()).filter((p) => p.externalUrl || p.publicUrl));
       }
     }
     const out: RoutablePost[] = [];
@@ -445,7 +445,7 @@ export const livePosts = internalQuery({
       // Filled, cancelled and draft openings never collect. On hold, or the
       // advert paused or closed, only by the post's own link.
       const listed = opening === "active" && (p.status === "live" || p.status === "draft");
-      const linkOnly = !!args.withLinkOnly && !!p.externalUrl && (opening === "active" || opening === "on_hold");
+      const linkOnly = !!args.withLinkOnly && !!(p.externalUrl || p.publicUrl) && (opening === "active" || opening === "on_hold");
       if (!listed && !linkOnly) continue;
       out.push({
         ...(listed ? {} : { linkOnly: true }),
@@ -459,6 +459,7 @@ export const livePosts = internalQuery({
         channel: p.channel,
         campaignCode: p.campaignCode,
         externalUrl: p.externalUrl ?? null,
+        publicUrl: p.publicUrl ?? null,
         postedAt: p.postedAt ?? null,
         status: p.status,
       });
