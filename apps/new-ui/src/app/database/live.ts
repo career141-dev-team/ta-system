@@ -131,9 +131,13 @@ export function whoIn(text: string, last: Person[]): Person[] {
   return /\b(?:all|every|everyone|everybody)\b/.test(low) ? last : last.slice(0, 10);
 }
 
-/** The position a phrase names, by a word of its title or client. */
+/** The position a phrase names: its whole label (the "Which job?" buttons), else a word of its title or client. */
 export function jobIn<J extends { id: string; title: string; client: string }>(phrase: string, jobs: J[]): J | null {
-  const said = new Set(phrase.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
+  // Test jobs share their words ("Test Client"), so a pressed button matched several and asked again (10 Dec).
+  const exact = jobs.filter((j) => `${j.title} · ${j.client}`.toLowerCase() === phrase.trim().toLowerCase());
+  if (exact.length === 1) return exact[0];
+  // "to a job" names none, even when one position is called "... Job".
+  const said = new Set(phrase.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && w !== "job"));
   const hits = jobs.filter((j) => `${j.title} ${j.client}`.toLowerCase().split(/[^a-z0-9]+/).some((w) => said.has(w)));
   return hits.length === 1 ? hits[0] : null;
 }

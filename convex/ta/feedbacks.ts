@@ -177,13 +177,16 @@ export const adminUpdate = internalMutation({
  * or nothing.
  */
 export const screenshotUrl = internalQuery({
-  args: { actorId: v.string(), feedbackId: v.string() },
+  args: { actorId: v.string(), feedbackId: v.string(), n: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const actor = await requireActor(ctx, args.actorId);
     const id = ctx.db.normalizeId("feedbacks", args.feedbackId);
     const row = id ? await ctx.db.get(id) : null;
-    if (!row || !maySee(actor, row) || !row.screenshot) return null;
-    const clean = row.screenshot.replace(/^convex:/, "");
+    if (!row || !maySee(actor, row)) return null;
+    // n = which picture: 0 the first, 1 and 2 the rest.
+    const shot = args.n ? row.moreScreenshots?.[args.n - 1] : row.screenshot;
+    if (!shot) return null;
+    const clean = shot.replace(/^convex:/, "");
     if (!clean || clean.startsWith("data:")) return null;
     // The id is whatever the browser sent with the feedback, so it could name a
     // CV. Only an image is ever served as a screenshot.
@@ -246,6 +249,7 @@ export const listFeedbacks = internalQuery({
       pageUrl: r.pageUrl,
       openingId: r.openingId,
       screenshot: r.screenshot,
+      moreScreenshots: r.moreScreenshots,
       voiceNote: r.voiceNote,
       status: r.status,
       leadReviewedBy: r.leadReviewedBy,

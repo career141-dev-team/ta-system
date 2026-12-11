@@ -97,6 +97,7 @@ export default function LogBar({
       className="relative shrink-0 pt-[max(0.75rem,8px)]"
       onPaste={(e) => {
         if (e.clipboardData.files.length) {
+          e.preventDefault(); // ours: the top bar's Tell us must not open too
           addFiles(e.clipboardData.files);
           setPopOpen(true);
         }

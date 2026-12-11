@@ -13,7 +13,7 @@ import { setItems, type Item } from "./data";
 const URL_FB = `${OLD_SERVER}/api/ui/feedback`;
 const NO_LINE = "Could not reach the TA System. Check your connection and try again.";
 
-type Live = Omit<Item, "screenshot" | "voice" | "href"> & { byId: string; screenshot: boolean; voice: boolean; read: boolean };
+type Live = Omit<Item, "screenshot" | "more" | "voice" | "href"> & { byId: string; screenshot: boolean; moreShots?: number; voice: boolean; read: boolean };
 export type Rights = { me: string; canLead: boolean; canBuild: boolean; canDelete: boolean };
 
 let rights: Rights | null = null;
@@ -39,7 +39,14 @@ export async function reloadFeedback(): Promise<void> {
   rights = { me: got.me ?? "", canLead: !!got.canLead, canBuild: !!got.canBuild, canDelete: !!got.canDelete };
   error = null;
   // The files stay on the TA System; a card asks for them when it opens (mediaUrl).
-  setItems(() => got.items!.map((x) => ({ ...x, screenshot: x.screenshot ? `live:${x.id}` : undefined, voice: x.voice ? `live:${x.id}` : undefined })));
+  setItems(() =>
+    got.items!.map((x) => ({
+      ...x,
+      screenshot: x.screenshot ? `live:${x.id}` : undefined,
+      more: Array.from({ length: x.moreShots ?? 0 }, (_, i) => `live:${x.id}:${i + 1}`),
+      voice: x.voice ? `live:${x.id}` : undefined,
+    })),
+  );
   ping();
 }
 
@@ -82,7 +89,8 @@ export function useMedia(src: string | undefined, what: "screenshot" | "voice"):
     let gone = false;
     let made: string | undefined;
     void (async () => {
-      const u = `${URL_FB}?${new URLSearchParams({ file: what, id: src.slice(5) })}`;
+      const [id, n] = src.slice(5).split(":");
+      const u = `${URL_FB}?${new URLSearchParams({ file: what, id, ...(n ? { n } : {}) })}`;
       const res = await fetch(u, { headers: await cvHeaders(u) }).catch(() => null);
       if (!res?.ok || gone) return;
       made = URL.createObjectURL(await res.blob());

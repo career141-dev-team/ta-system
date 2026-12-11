@@ -25,6 +25,9 @@ eq("who: top 2", whoIn("Add the top 2 to x", last).map((x) => x.id), ["c1", "c2"
 const jobs = [{ id: "j1", title: "Finance Manager", client: "Hayleys" }, { id: "j2", title: "SAP Lead", client: "PGP Glass" }];
 eq("job by word", jobIn("finance manager", jobs)?.id, "j1");
 eq("job unclear", jobIn("manager lead", jobs), null);
+const tests = [{ id: "t1", title: "Test Job", client: "Test Client" }, { id: "t2", title: "Sanjeev Test", client: "Test Client" }];
+eq("job button", jobIn("Sanjeev Test · Test Client", tests)?.id, "t2");
+eq("a job is no job", jobIn("job", tests), null);
 eq("past chats once", pastChats([{ id: "b", query: "SAP\n8 years", at: 2 }, { id: "a", query: "SAP", at: 1 }, { id: "c", query: "CIMA", at: 0 }]).map((r) => r.id), ["b", "c"]);
 console.log("live: all checks pass");
 

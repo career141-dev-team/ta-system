@@ -93,6 +93,7 @@ export async function POST(req: Request) {
         description: str(b.text, 5000),
         pageUrl: str(b.page, 500) || undefined,
         screenshot: str(b.screenshot, 200) || undefined,
+        moreScreenshots: Array.isArray(b.moreScreenshots) ? b.moreScreenshots.slice(0, 2).map((x) => str(x, 200)).filter(Boolean) : undefined,
         voiceNote: str(b.voiceNote, 200) || undefined,
       });
       return answer(req, r);

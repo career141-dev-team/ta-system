@@ -17,11 +17,27 @@ import { sendFeedback, uploadFeedbackFile, useFeedbackLive, useRights } from "./
 // page: something broke, an idea, or a question, in your own words (or a voice note);
 // a screenshot and the page you were on go with it; "It blocks my work" marks it urgent.
 // Old system's rules (FeedbackWidget): words or a voice note are needed; the screenshot
-// is an image under 3 MB and may be pasted; the voice note is 3 minutes / 10 MB at
-// most; a TA's goes to their lead first, a lead's straight to the builders. Your recent
+// is an image under 3 MB (bigger ones are shrunk), up to 3, dropped, pasted or picked
+// (TellButton.tsx catches drops and pastes on every page, 11 Dec); the voice note is
+// 3 minutes / 10 MB at most; a TA's goes to their lead first, a lead's straight to the builders. Your recent
 // ones show where each is now.
 
 const SHOT_MAX = 3 * 1024 * 1024;
+const SHOTS = 3;
+
+/** A picture over 3 MB (a 4K screenshot) redrawn smaller as a JPEG. */
+async function fit(f: File): Promise<Blob | null> {
+  if (f.size <= SHOT_MAX) return f;
+  const img = await createImageBitmap(f).catch(() => null);
+  if (!img) return null;
+  const k = Math.min(1, 2200 / img.width);
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * k);
+  c.height = Math.round(img.height * k);
+  c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
+  const out = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.85));
+  return out && out.size <= SHOT_MAX ? out : null;
+}
 const VOICE_MAX_S = 180;
 const VOICE_MAX_B = 10 * 1024 * 1024;
 
@@ -47,7 +63,8 @@ const KINDS: { kind: Kind; label: string; icon: React.ReactNode }[] = [
   { kind: "question", label: "A question", icon: <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01" /> },
 ];
 
-export default function TellUs({ onClose }: { onClose: () => void }) {
+/** `files`: pictures dropped or pasted on the page, before or while the panel is open. */
+export default function TellUs({ onClose, files }: { onClose: () => void; files?: File[] }) {
   const path = usePathname();
   const items = useItems();
   // A TA's feedback goes to their lead first; anyone else's straight to the builders.
@@ -59,11 +76,11 @@ export default function TellUs({ onClose }: { onClose: () => void }) {
   useFeedbackLive(live);
   const rights = useRights();
   const [busy, setBusy] = useState(false);
-  const shotFile = useRef<File | null>(null);
   const voiceBlob = useRef<Blob | null>(null);
   const [kind, setKind] = useState<Kind>("broke");
   const [text, setText] = useState("");
-  const [shot, setShot] = useState<string | null>(null);
+  const [shots, setShots] = useState<{ file: File; blob: Blob; url: string }[]>([]);
+  const [over, setOver] = useState(false);
   const [withPage, setWithPage] = useState(true);
   const [blocks, setBlocks] = useState(false);
   const [voice, setVoice] = useState<string | null>(null);
@@ -94,17 +111,32 @@ export default function TellUs({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  const addShot = (f?: File | null) => {
-    if (!f) return;
-    if (!f.type.startsWith("image/")) return setErr("A screenshot must be a picture (PNG, JPG, WebP or GIF).");
-    if (f.size > SHOT_MAX) return setErr("That screenshot is over 3 MB. Choose a smaller one.");
-    setErr("");
-    shotFile.current = f;
-    setShot((old) => {
-      if (old) URL.revokeObjectURL(old);
-      return URL.createObjectURL(f);
-    });
+  const addShots = async (list: Iterable<File>) => {
+    for (const f of list) {
+      if (!f.type.startsWith("image/")) {
+        setErr("A screenshot must be a picture (PNG, JPG, WebP or GIF).");
+        continue;
+      }
+      const blob = await fit(f);
+      if (!blob) {
+        setErr("That picture is too big. Choose a smaller one.");
+        continue;
+      }
+      setErr("");
+      // The same File twice (React runs effects twice in development) is added once.
+      setShots((old) => {
+        if (old.some((s) => s.file === f)) return old;
+        if (old.length >= SHOTS) {
+          setErr(`Up to ${SHOTS} pictures. Remove one first.`);
+          return old;
+        }
+        return [...old, { file: f, blob, url: URL.createObjectURL(blob) }];
+      });
+    }
   };
+  useEffect(() => {
+    if (files) queueMicrotask(() => void addShots(files));
+  }, [files]);
 
   const stop = () => {
     if (tick.current) clearInterval(tick.current);
@@ -139,25 +171,24 @@ export default function TellUs({ onClose }: { onClose: () => void }) {
   const sendLive = async () => {
     setBusy(true);
     setErr("");
-    let screenshot: string | undefined;
+    const pictures: string[] = [];
     let voiceNote: string | undefined;
-    if (shot && shotFile.current) {
-      const r = await uploadFeedbackFile("shot", shotFile.current);
+    for (const s of shots) {
+      const r = await uploadFeedbackFile("shot", s.blob);
       if (!r.ok) return setBusy(false), setErr(r.message);
-      screenshot = r.id;
+      pictures.push(r.id);
     }
     if (voice && voiceBlob.current) {
       const r = await uploadFeedbackFile("voice", voiceBlob.current);
       if (!r.ok) return setBusy(false), setErr(r.message);
       voiceNote = r.id;
     }
-    const r = await sendFeedback({ do: "send", kind, text: text.trim(), blocks, page: withPage && path !== "/feedback" ? pageName(path) : "", screenshot, voiceNote });
+    const r = await sendFeedback({ do: "send", kind, text: text.trim(), blocks, page: withPage && path !== "/feedback" ? pageName(path) : "", screenshot: pictures[0], moreScreenshots: pictures.slice(1), voiceNote });
     setBusy(false);
     if (!r.ok) return setErr(r.message ?? "It could not be sent. Try again.");
     setText("");
-    setShot(null);
+    setShots([]);
     setVoice(null);
-    shotFile.current = null;
     voiceBlob.current = null;
     setBlocks(false);
     setToast({ key: Date.now(), bold: "Sent", rest: ta ? " — your lead sees it first" : " — it is with the builders" });
@@ -177,7 +208,8 @@ export default function TellUs({ onClose }: { onClose: () => void }) {
         blocks,
         page: withPage && path !== "/feedback" ? pageName(path) : undefined,
         href: withPage && path !== "/feedback" ? path : undefined,
-        screenshot: shot ?? undefined,
+        screenshot: shots[0]?.url,
+        more: shots.slice(1).map((s) => s.url),
         voice: voice ?? undefined,
         // A lead's goes straight to the builders, as in the old system.
         status: REVIEWS_FEEDBACK && !ta ? "builders" : "new",
@@ -185,7 +217,7 @@ export default function TellUs({ onClose }: { onClose: () => void }) {
       ...all,
     ]);
     setText("");
-    setShot(null);
+    setShots([]);
     setVoice(null);
     setBlocks(false);
     setToast({ key: Date.now(), bold: "Sent", rest: ta ? " — your lead sees it first" : " — it is with the builders" });
@@ -202,13 +234,6 @@ export default function TellUs({ onClose }: { onClose: () => void }) {
         ref={panel}
         role="dialog"
         aria-label="Tell us"
-        onPaste={(e) => {
-          const f = [...e.clipboardData.files].find((x) => x.type.startsWith("image/"));
-          if (f) {
-            e.preventDefault();
-            addShot(f);
-          }
-        }}
         className="fixed right-[max(3rem,12px)] top-[max(10rem,64px)] z-[71] flex max-h-[calc(100dvh-max(11rem,72px))] w-[max(37.5rem,300px)] max-w-[calc(100vw-24px)] flex-col overflow-y-auto rounded-xl bg-surface p-[max(2rem,16px)] shadow-float max-md:right-3 max-md:top-3 max-md:max-h-[calc(100dvh-24px)]"
       >
         <div className="flex items-start">
@@ -241,7 +266,7 @@ export default function TellUs({ onClose }: { onClose: () => void }) {
           ))}
         </div>
 
-        <div className="relative mt-[max(1.25rem,10px)] rounded-lg bg-canvas focus-within:ring-2 focus-within:ring-brand/15">
+        <div className="mt-[max(1.25rem,10px)] rounded-lg bg-canvas focus-within:ring-2 focus-within:ring-brand/15">
           <textarea
             ref={box}
             value={text}
@@ -251,52 +276,71 @@ export default function TellUs({ onClose }: { onClose: () => void }) {
             maxLength={4000}
             placeholder={KIND[kind].ask}
             aria-label="Tell us in your own words"
-            className="block min-h-[max(10.5rem,110px)] w-full resize-none bg-transparent px-5 pb-12 pt-[max(1.25rem,12px)] text-body text-ink outline-none placeholder:text-ink-3"
+            className="block min-h-[max(8rem,90px)] w-full resize-none bg-transparent px-5 pb-3 pt-[max(1.25rem,12px)] text-body text-ink outline-none placeholder:text-ink-3"
           />
-          {/* Voice note: a mic in the corner (the old system's voice note). */}
-          <div className="absolute bottom-3 left-4 right-4 flex items-center gap-2">
-            {recording ? (
-              <>
-                <span className="size-2 animate-pulse rounded-full bg-danger" aria-hidden="true" />
-                <span className="font-mono text-caption text-ink-2">
-                  {mmss(rec)} / 3:00
-                </span>
-                <button type="button" onClick={stop} className="ml-auto rounded-full bg-danger px-3 py-1 text-caption font-medium text-white">
-                  Stop
-                </button>
-              </>
-            ) : voice ? (
-              <>
-                <audio controls src={voice} className="h-8 min-w-0 flex-1" />
-                <button type="button" onClick={() => setVoice(null)} className="text-caption text-ink-3 hover:text-danger">
-                  Remove
-                </button>
-              </>
-            ) : (
-              <button type="button" onClick={record} aria-label="Record a voice note" title="Record a voice note (up to 3 minutes)" className="ml-auto flex size-8 items-center justify-center rounded-full text-ink-3 hover:bg-surface-2 hover:text-ink">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="size-[1.1rem]" aria-hidden="true">
-                  <rect x="9" y="3" width="6" height="11" rx="3" />
-                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-                </svg>
-              </button>
-            )}
-          </div>
         </div>
 
-        <div className="mt-[max(1.25rem,10px)] grid grid-cols-2 gap-[max(0.75rem,6px)] max-sm:grid-cols-1">
-          <input ref={pick} type="file" accept="image/*" hidden onChange={(e) => addShot(e.target.files?.[0])} />
-          <button type="button" onClick={() => (shot ? setShot(null) : pick.current?.click())} title={shot ? "Remove the screenshot" : "Pick a picture, or paste one with Ctrl+V"} className="flex items-center gap-3 rounded-md border border-border p-2.5 text-left hover:bg-canvas">
-            {shot ? (
-              // eslint-disable-next-line @next/next/no-img-element -- the person's own pasted picture
-              <img src={shot} alt="" className="h-9 w-[3.25rem] shrink-0 rounded-xs object-cover" />
-            ) : (
-              <span className="h-9 w-[3.25rem] shrink-0 rounded-xs bg-surface-2" />
-            )}
-            <span>
-              <span className="block text-small font-medium text-ink">Screenshot</span>
-              <span className="block text-caption text-ink-3">{shot ? "attached · press to remove" : "paste or pick one"}</span>
+        {/* Voice note: one clear button (owner 11 Dec - the corner mic went unseen). */}
+        <div className="mt-2.5 flex items-center gap-3">
+          {recording ? (
+            <>
+              <span className="size-2 animate-pulse rounded-full bg-danger" aria-hidden="true" />
+              <span className="font-mono text-caption text-ink-2">{mmss(rec)} / 3:00</span>
+              <button type="button" onClick={stop} className="ml-auto rounded-full bg-danger px-4 py-2 text-small font-medium text-white">
+                Stop recording
+              </button>
+            </>
+          ) : voice ? (
+            <>
+              <audio controls src={voice} className="h-9 min-w-0 flex-1" />
+              <button type="button" onClick={() => setVoice(null)} className="text-caption text-ink-3 hover:text-danger">
+                Remove
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={record} title="Up to 3 minutes" className="flex w-full items-center justify-center gap-2 rounded-md border border-border p-2.5 text-small font-medium text-ink hover:bg-canvas">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="size-[1.1rem]" aria-hidden="true">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+              </svg>
+              Record a voice note
+            </button>
+          )}
+        </div>
+
+        {/* The bucket: drop, paste or pick up to three pictures. */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            void addShots(e.dataTransfer.files);
+          }}
+          className={"mt-2.5 flex flex-wrap items-center gap-3 rounded-lg border-2 border-dashed p-3 transition-colors " + (over ? "border-brand bg-brand/5" : "border-border")}
+        >
+          <input ref={pick} type="file" accept="image/*" multiple hidden onChange={(e) => (void addShots([...(e.target.files ?? [])]), (e.target.value = ""))} />
+          {shots.map((s) => (
+            <span key={s.url} className="relative">
+              {/* eslint-disable-next-line @next/next/no-img-element -- the person's own picture */}
+              <img src={s.url} alt="" className="h-14 w-20 rounded-sm border border-border object-cover" />
+              <button type="button" onClick={() => setShots((old) => old.filter((o) => o !== s))} aria-label="Remove this picture" className="absolute -right-2 -top-2 flex size-5 items-center justify-center rounded-full bg-ink text-caption text-white">
+                ×
+              </button>
             </span>
-          </button>
+          ))}
+          {shots.length < SHOTS && (
+            <button type="button" onClick={() => pick.current?.click()} className="min-w-[10rem] flex-1 text-left">
+              <span className="block text-small font-medium text-ink">Drop a screenshot here</span>
+              <span className="block text-caption text-ink-3">or press Ctrl+V, or click to choose</span>
+            </button>
+          )}
+        </div>
+
+        <div className="mt-2.5 flex flex-col">
           <button type="button" onClick={() => setWithPage(!withPage)} aria-pressed={withPage} title={withPage ? "Leave the page out" : "Send the page with it"} className="flex items-center gap-3 rounded-md border border-border p-2.5 pl-4 text-left hover:bg-canvas">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className={"size-[1.1rem] shrink-0 " + (withPage ? "text-ink-2" : "text-ink-3")} aria-hidden="true">
               <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
