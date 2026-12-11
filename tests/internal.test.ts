@@ -100,6 +100,7 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/followUp:act",
   // The opening page rings (21 Nov, R5): the old Overview targets, read only.
   "ui/opening:targets",
+  "ui/opening:setTargets",
   "ui/access:available",
   "ui/access:request",
   "ui/access:pending",

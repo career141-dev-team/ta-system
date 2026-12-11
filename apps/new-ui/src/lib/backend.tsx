@@ -237,6 +237,7 @@ export const door = {
   openings: makeFunctionReference<"query">("ui/openings:list"),
   summary: makeFunctionReference<"query">("ui/opening:summary"),
   openingTargets: makeFunctionReference<"query">("ui/opening:targets"),
+  setTargets: makeFunctionReference<"mutation">("ui/opening:setTargets"),
   saveJd: makeFunctionReference<"mutation">("ui/opening:saveJd"),
   saveRequirements: makeFunctionReference<"mutation">("ui/opening:saveRequirements"),
   team: makeFunctionReference<"query">("ui/team:team"),
