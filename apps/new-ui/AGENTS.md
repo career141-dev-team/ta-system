@@ -63,7 +63,7 @@ Openings ─▶ one opening (/openings/[id])
 | Openings O1 (lists by category, filter popover, ⌘K spotlight, New opening sheet read by AURA) | `src/app/openings/page.tsx`, `OpeningsView.tsx`, `Spotlight.tsx`, `NewOpening.tsx`, `data.ts` | built |
 | ATS Database CVs (matches for the job, CV beside the list, Shortlist / Not for this job) | `DatabaseCvsView.tsx` | built |
 | ATS Job Description (draft, approve, chat, versions, match chips) | `JobDescriptionView.tsx` | built (shane123-tech, fitted 14 Nov) |
-| ATS Snippets (1080 social card, PNG, LinkedIn caption, chat) | `SnippetsView.tsx` | built (shane123-tech, fitted 14 Nov) |
+| ATS Snippets (1080 social card edited in place on a Fabric canvas, PNG, LinkedIn caption, chat; edits kept in the browser per job) | `SnippetsView.tsx`, `SnippetCanvas.tsx`, `snippetCard.ts` | built (shane123-tech, fitted 14 Nov) |
 | ATS Strategies (accept, mark done, note + proofs, submit) | `StrategiesView.tsx` | built (shane123-tech, fitted 14 Nov) |
 | Everything else | `src/app/NotBuilt.tsx` pages, `ComingView` in `OpeningView.tsx` | "next to build" |
 
