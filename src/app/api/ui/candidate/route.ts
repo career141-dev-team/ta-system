@@ -16,7 +16,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { addCandidateToJob, addManyToOpening, addToOpening, approveJd, placeUnmatched, reextractJobDetails, toggleAddOn, toggleBackup } from "@/app/actions";
+import { addCandidateToJob, addManyToOpening, addToOpening, approveJd, placeUnmatched, reextractJobDetails, toggleAddOn, toggleBackup, updateCandidateContact } from "@/app/actions";
 import { primeStore } from "@/data/prime";
 import { repo } from "@/data/store";
 import { writeCandidateClosing } from "@/lib/candidates/closingWrites";
@@ -41,6 +41,7 @@ const RUN: Record<FormAction, (form: FormData) => Promise<unknown>> = {
   shortlistMany: addManyToOpening,
   approveJd,
   rereadJd: reextractJobDetails,
+  contact: updateCandidateContact,
   placeUnmatched,
 };
 

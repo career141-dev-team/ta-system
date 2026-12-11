@@ -16,7 +16,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import {
-  createClientInline, createOpeningInline, deleteFromBinNow, deleteOpening, restoreFromBin, setOpeningOnWebsite,
+  createClientInline, createOpeningInline, deleteFromBinNow, deleteOpening, restoreFromBin, setOpeningOnWebsite, setOpeningStatus, updateOpening,
 } from "@/app/actions";
 import { primeStore } from "@/data/prime";
 import { isConvex } from "@/data/mode";
@@ -66,6 +66,22 @@ export async function GET(req: NextRequest) {
       canAddClient: can(user, "client.manage").ok,
     });
   }
+  if (part === "details") {
+    // What Edit details starts from: the opening as saved (the old edit page's fields).
+    const openingId = req.nextUrl.searchParams.get("opening") ?? "";
+    await primeStore({ openingId });
+    const o = repo.opening(openingId);
+    if (!o) return answer(req, { ok: false, message: "That opening is no longer here." }, 404);
+    const may = can(user, "opening.manage", { openingId, assignment: repo.assignmentFor(openingId, user.id) ?? null });
+    return answer(req, {
+      ok: true, canEdit: may.ok,
+      details: {
+        title: o.title, salaryMin: o.salaryMin == null ? "" : String(o.salaryMin), salaryMax: o.salaryMax == null ? "" : String(o.salaryMax),
+        salaryCurrency: o.salaryCurrency ?? "LKR", packageNotes: o.packageNotes ?? "", locations: (o.locations ?? []).join(", "),
+        targetNationalities: (o.targetNationalities ?? []).join(", "), headcount: String(o.headcount ?? 1), priorityTier: o.priorityTier ?? "P3",
+      },
+    });
+  }
   return answer(req, { ok: false, message: "Ask for the form or the bin." }, 400);
 }
 
@@ -92,7 +108,7 @@ export async function POST(req: Request) {
       }
       default: {
         // bin / restore / purge answer by a redirect or by done()/fail().
-        const run = read.action === "bin" ? deleteOpening : read.action === "restore" ? restoreFromBin : deleteFromBinNow;
+        const run = { bin: deleteOpening, restore: restoreFromBin, purge: deleteFromBinNow, status: setOpeningStatus, details: updateOpening }[read.action];
         const r = await inline(() => run(form));
         return answer(req, { ok: r.ok, message: r.message });
       }
