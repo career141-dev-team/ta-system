@@ -50,6 +50,24 @@ export default function AskBar({ circle }: { circle: string }) {
     clear();
   };
 
+  // ⌘K / Ctrl+K from SearchShortcut (C20): focus the wide bar if visible, else open the compact search box.
+  useEffect(() => {
+    const onFocus = () => {
+      const wideInput = root.current?.querySelector<HTMLInputElement>('input[name="q"]');
+      if (wideInput && wideInput.offsetParent !== null) {
+        wideInput.focus();
+        wideInput.select();
+      } else {
+        setOpen(true);
+        requestAnimationFrame(() => {
+          root.current?.querySelector<HTMLInputElement>('input[type="search"]:not([name="q"])')?.focus();
+        });
+      }
+    };
+    window.addEventListener("aura:focus-search", onFocus);
+    return () => window.removeEventListener("aura:focus-search", onFocus);
+  }, []);
+
   // Outside press or Escape puts the answer away.
   useEffect(() => {
     if (!answer && !open && !hist) return;

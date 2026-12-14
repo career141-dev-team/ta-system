@@ -15,7 +15,7 @@ import { useLiftMenu } from "./[id]/liftMenu";
 import { useMe } from "@/lib/role";
 import type { Opening } from "./data";
 
-type Joinable = { id: string; title: string; clientName: string; leadName: string; status: "pending" | "approved" | "rejected" | null };
+type Joinable = { id: string; title: string; clientName: string; leadName: string; status: "pending" | "approved" | "rejected" | null; declinedBy?: string; declineReason?: string };
 type Available = Answer<{ canRequest: boolean; openings: Joinable[] }>;
 type Waiting = { id: string; openingTitle: string; clientName: string; requesterName: string; requestReason: string | null; requestedAt: number };
 type Pending = Answer<{ requests: Waiting[] }>;
@@ -51,6 +51,12 @@ export function JoinSection({ tell }: { tell: (rest: string, bold?: string) => v
           <div key={o.id} className="group flex min-h-[max(8.5rem,120px)] flex-col gap-1 rounded-lg border border-border bg-white p-5">
             <span className="truncate text-caption text-ink-3">{o.clientName}</span>
             <span className="line-clamp-2 text-body font-medium text-ink">{o.title}</span>
+            {o.status === "rejected" && (o.declinedBy || o.declineReason) && (
+              <p className="mt-1 line-clamp-2 rounded bg-warn-soft/60 px-2.5 py-1.5 text-caption text-ink-2">
+                {o.declinedBy ? `Declined by ${o.declinedBy}` : "Declined"}
+                {o.declineReason ? `: ${o.declineReason}` : ""}
+              </p>
+            )}
             <span className="mt-auto flex items-center justify-between gap-2 pt-3 text-small text-ink-3">
               <span className="truncate">TA Lead {o.leadName}</span>
               {o.status === "pending" ? (
@@ -60,9 +66,12 @@ export function JoinSection({ tell }: { tell: (rest: string, bold?: string) => v
                   type="button"
                   disabled={busy === o.id}
                   onClick={() => void send(o)}
-                  className="shrink-0 rounded-full border border-border px-3 py-1 text-caption text-ink opacity-0 transition-opacity hover:bg-surface-2 focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-60 [@media(hover:none)]:opacity-100"
+                  className={
+                    "shrink-0 rounded-full border border-border px-3 py-1 text-caption text-ink transition-opacity hover:bg-surface-2 focus-visible:opacity-100 disabled:opacity-60 " +
+                    (o.status === "rejected" ? "opacity-100" : "opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100")
+                  }
                 >
-                  {o.status === "rejected" ? "Ask again" : "Request access"}
+                  {o.status === "rejected" ? "Request again" : "Request access"}
                 </button>
               )}
             </span>
