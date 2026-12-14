@@ -366,7 +366,7 @@ export default function SnippetCanvas({ apiRef, seed, storageKey, toolbar, label
     };
     const refresh = () => setSel(look());
     const restyle = (t: CardText, patch: Record<string, unknown>) => {
-      if (t.isEditing && t.selectionStart !== t.selectionEnd) t.setSelectionStyles(patch);
+      if (t.isEditing && t.selectionStart !== t.selectionEnd) t.setSelectionStyles(patch, t.selectionStart, t.selectionEnd);
       else {
         // The whole box: what single letters wore gives way to it.
         for (const key of Object.keys(patch)) t.removeStyle(key as "fill");
@@ -375,6 +375,7 @@ export default function SnippetCanvas({ apiRef, seed, storageKey, toolbar, label
       t.initDimensions();
       t.setCoords();
       t.dirty = true;
+      c.requestRenderAll();
     };
     const done = (tag?: string) => {
       c.requestRenderAll();
@@ -614,13 +615,14 @@ export default function SnippetCanvas({ apiRef, seed, storageKey, toolbar, label
       if (!(e.ctrlKey || e.metaKey) || e.altKey || !at.offsetParent) return;
       const typing = c.getActiveObject();
       const letter = e.key.toLowerCase();
-      // While typing on the card, Ctrl+B / I / U act on the selected words.
-      if (isText(typing) && typing.isEditing && (letter === "b" || letter === "i" || letter === "u")) {
+      // While typing on the card (or with a text box selected), Ctrl+B / I / U act on the selected words or box.
+      const t = e.target as HTMLElement | null;
+      const inInput = !!(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
+      if (isText(typing) && (typing.isEditing || !inInput) && (letter === "b" || letter === "i" || letter === "u")) {
         e.preventDefault();
         return toggle(letter);
       }
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (inInput) return;
       const k = e.key.toLowerCase();
       const d = k === "z" && !e.shiftKey ? -1 : k === "y" || k === "z" ? 1 : 0;
       if (!d) return;

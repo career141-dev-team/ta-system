@@ -245,6 +245,18 @@ console.log("a question about one person shows only that person (owner 30 Nov)")
   ok("the search before is kept for the next message", r?.last?.sql === EASTERN_F);
 }
 
+console.log("a look-alike search naming someone on screen still returns several people");
+{
+  const m = scripted([() => ({ content: [tool("finish", { reply: "Found 2 similar accountants.", searched: "similar to Nimali Perera", final_sql: EASTERN_F,
+    candidates: [{ id: "ampara-f", fit: 88, reason: "similar" }, { id: "batti-f", fit: 80, reason: "similar" }] })] })]);
+  const r = await createQueryAgent(cards, direct, "", m.call)({
+    turns: ["eastern women", "Find people like Nimali Perera"],
+    currentIds: ["batti-f", "ampara-f"],
+    names: { "batti-f": "Nimali Perera", "ampara-f": "Anoma Silva" },
+  });
+  ok("look-alike returns several people, not only the named one", (r?.candidates.length ?? 0) >= 2, JSON.stringify(r?.candidates));
+}
+
 console.log("people written into the reply go to the list, and leave the reply (live, 30 Nov)");
 {
   const m = scripted([

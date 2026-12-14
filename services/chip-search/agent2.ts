@@ -255,6 +255,19 @@ export function createQueryAgent(cards: AgentCardSource, query: Query, tables: s
       return m;
     };
     const screenPlace = await placesOf(current);
+    const newest = (input.turns.at(-1) ?? "").trim();
+    const newestLow = newest.toLowerCase();
+    // Detect a question about ONE person on screen (QA 14 Dec 2026): match full name
+    // in the newest turn so we steer the prompt and never backfill other people.
+    // Never fire on look-alike searches ("Find people like X", "not X themself").
+    const lookAlike = /\b(people|someone|others?|candidates?)\s+like\b|\bsimilar to\b|\bsame as\b|\blook-?alikes?\b|\bthemself\b/i.test(newest);
+    const namedOnScreen = lookAlike
+      ? []
+      : current.filter((id) => {
+          const n = input.names?.[id]?.trim();
+          return !!n && n.length >= 4 && newestLow.includes(n.toLowerCase());
+        });
+    const askedAboutId = namedOnScreen.length === 1 ? namedOnScreen[0] : "";
     const parts = [`CONVERSATION (oldest first):\n${input.turns.map((t, i) => `${i + 1}. ${t}`).join("\n")}`];
     if (current.length) {
       parts.push(`ON SCREEN NOW (${current.length}):\n${current.map((id, i) => {
@@ -262,7 +275,11 @@ export function createQueryAgent(cards: AgentCardSource, query: Query, tables: s
         return `#${i + 1} [${id}] ${input.names?.[id] ? `${input.names[id]} - ` : ""}${c.title} @ ${c.jobs[0]?.company ?? "-"} | ${screenPlace.get(id) ?? c.place ?? "place not on file"} | ${c.years ?? "?"} yrs | ${c.gender}`;
       }).join("\n")}`);
     }
-    if (input.last?.sql) parts.push(`YOUR LAST SEARCH IN THIS CHAT, before the newest message: ${input.last.searched}\nIts query: ${input.last.sql}\nIf the newest message narrows or changes that search, start from this query. If it asks for a different job or kind of person, ignore it and search fresh.`);
+    if (askedAboutId) {
+      parts.push(`The newest message asks about ONE person: [${askedAboutId}] ${input.names?.[askedAboutId] ?? askedAboutId}. Answer ONLY about them (mention no other people) and set finish.about to "${askedAboutId}".`);
+    } else if (input.last?.sql) {
+      parts.push(`YOUR LAST SEARCH IN THIS CHAT, before the newest message: ${input.last.searched}\nIts query: ${input.last.sql}\nIf the newest message narrows or changes that search, start from this query. If it asks for a different job or kind of person, ignore it and search fresh.`);
+    }
     const messages: AgentMessage[] = [{ role: "user", content: parts.join("\n\n") }];
 
     let hurried = false;
@@ -306,7 +323,11 @@ export function createQueryAgent(cards: AgentCardSource, query: Query, tables: s
         // A question about one person (owner 30 Nov 2026: "Samith Daluwatta experience??" answered about him and
         // the other results, with the whole list under it): only that person is shown, and the last search is
         // kept for the next message.
-        const about = String(inp.about ?? "").trim();
+        const rawAbout = String(inp.about ?? "").trim();
+        const aboutByName = rawAbout && !byId.has(rawAbout)
+          ? current.find((id) => input.names?.[id]?.trim().toLowerCase() === rawAbout.toLowerCase()) ?? ""
+          : "";
+        const about = (rawAbout && byId.has(rawAbout) ? rawAbout : aboutByName) || askedAboutId;
         if (about && byId.has(about) && seen.has(about)) {
           return {
             ok: true,

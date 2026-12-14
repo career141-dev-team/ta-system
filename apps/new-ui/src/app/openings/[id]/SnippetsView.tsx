@@ -6,6 +6,9 @@ import Image from "next/image";
 // The card's six faces, as the old Snippets offered them (owner, 14 Nov: "install
 // properly"). Poppins 700 for the bold line - the layout loads 300 to 600. They come
 // with this view's own download, not the first one.
+import "@fontsource/poppins/300.css";
+import "@fontsource/poppins/400.css";
+import "@fontsource/poppins/500.css";
 import "@fontsource/poppins/700.css";
 import "@fontsource/outfit/300.css";
 import "@fontsource/outfit/400.css";
@@ -209,6 +212,23 @@ function ask(text: string, cur: Snip): { patch: Patch; reply: string } {
     if (from && onCard(cur, from)) return { patch: eachText(cur, (x) => replace(x, from, to)), reply: `Done — “${from}” now reads “${to}”.` };
   }
 
+  // 3b. Direct gender change ("change gender", "male only", "female", "any gender").
+  if (/^(?:change|edit|update|set)\s+(?:the\s+)?gender$/i.test(t)) {
+    return { patch: {}, reply: 'What should Gender say? For example "change gender to Male only", "Female", or "Any gender".' };
+  }
+  const directGender =
+    /^(?:(?:change|set|update|make)\s+)?(?:the\s+)?gender(?:\s*(?::|is|as|to))?\s+(.+)$/i.exec(t) ??
+    /^(?:(?:make\s+it|set\s+to)\s+)?(male(?:\s+only)?|female(?:\s+only)?|any(?:\s+gender)?|open|both|all\s+genders?)$/i.exec(t);
+  if (directGender) {
+    const val = unquote(directGender[1]).slice(0, 40);
+    if (val) {
+      return {
+        patch: { facts: cur.facts.map((x, i) => (FACT_NAMES[i] === "gender" ? val : x)) },
+        reply: `Done — the gender is changed to ${val}.`,
+      };
+    }
+  }
+
   // 4. Take words off: "remove procurement".
   const cut = /^(?:remove|delete|drop|take out)\s+(.+)$/i.exec(t);
   if (cut && onCard(cur, unquote(cut[1]))) {
@@ -330,12 +350,34 @@ export default function SnippetsView() {
     say(" downloaded", name);
   };
 
+  const [copied, setCopied] = useState(false);
   const copy = async () => {
+    const fallbackCopy = (text: string) => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    };
     try {
-      await navigator.clipboard.writeText(caption);
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(caption);
+      else if (!fallbackCopy(caption)) throw new Error("blocked");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
       say(" copied for LinkedIn", "Caption");
     } catch {
-      say("Copying was blocked by the browser.", undefined, true);
+      if (fallbackCopy(caption)) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+        say(" copied for LinkedIn", "Caption");
+      } else {
+        say("Copying was blocked by the browser.", undefined, true);
+      }
     }
   };
 
@@ -502,7 +544,7 @@ export default function SnippetsView() {
             </button>
             <button type="button" onClick={copy} className={GHOST}>
               <Icon d="M9 9h10v10H9zM5 15V5h10" className="size-[max(1rem,14px)]" />
-              Copy caption for LinkedIn
+              {copied ? "Copied" : "Copy caption for LinkedIn"}
             </button>
           </div>
           <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">

@@ -351,12 +351,13 @@ export async function researchViaSearch(input: ResearchInput, given: ResearchDep
       : [];
 
     // ── 3. Competitors named in what the search returned. ────────────────────
-    const compEvidence = [...compHits, ...marketHits].map((h) => `${h.title} — ${h.snippet}`).join("\n");
+    const compEvidence = [...compHits, ...marketHits, ...aboutHits, ...siteHits].map((h) => `${h.title} — ${h.snippet}`).join("\n");
     // Two kinds of competitor (25 Nov): the ones the results name, and the
     // well-known ones in the market the model knows. The results alone gave
     // Range Lanka none and CavinKare one, and a fabric mill and a retailer for
     // a garment maker. A known one is kept only when its own search below
     // finds its site or LinkedIn page under its name — so no invented company.
+    let modelNote: string | undefined;
     let competitors: string[] = [];
     let knownOnly: string[] = [];
     const cr = await deps.model(
@@ -366,6 +367,7 @@ export async function researchViaSearch(input: ResearchInput, given: ResearchDep
     );
     if (cr.ok) {
       const cj = parseJsonObject(cr.text);
+      if (!cj && !modelNote) modelNote = "Competitor summary could not be parsed.";
       competitors = compEvidence ? groundedCompetitors(list(cj?.fromResults ?? cj?.competitors), compEvidence, name) : [];
       const clientKey = nameTokens(name).join(" ");
       knownOnly = list(cj?.known)
@@ -376,6 +378,8 @@ export async function researchViaSearch(input: ResearchInput, given: ResearchDep
           return Boolean(key) && key !== clientKey && !notACompetitor(k, name) && !competitors.some((c) => nameTokens(c).join(" ") === key);
         })
         .slice(0, Math.max(0, MAX_COMPETITORS - competitors.length));
+    } else if (!modelNote) {
+      modelNote = cr.reason;
     }
 
     // ── 4. Search and read each competitor, in parallel. ─────────────────────
@@ -515,10 +519,9 @@ ${CITE}
     ]);
     if (bench) searches += bench.searches;
 
-    let modelNote: string | undefined;
     const j = clientAnswer.ok ? parseJsonObject(clientAnswer.text) : null;
     if (!clientAnswer.ok) modelNote = clientAnswer.reason;
-    else if (!j) modelNote = "bad_response";
+    else if (!j) modelNote ??= "bad_response";
     if (j) {
       // Role knowledge, not a fact about the client: kept without a source (25
       // Nov) — demanding one left it empty on every opening, and Suggestions

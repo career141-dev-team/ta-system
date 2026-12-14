@@ -224,7 +224,13 @@ export const setTask = mutation({
       reason: args.state === "skipped" ? reason : undefined,
       history: historyOf(task.history, { at: now, by: "ta", what: words }),
     });
-    await ctx.db.patch(plan._id, { version: plan.version + 1, updatedAt: now });
+    const undo = {
+      tasks: [{ key: task.key, existed: true, startMin: task.startMin, minutes: task.minutes, state: task.state, ...(task.reason ? { reason: task.reason } : {}) }],
+      finishMin: plan.finishMin,
+      said: `${task.title}: ${words}`,
+      at: now,
+    };
+    await ctx.db.patch(plan._id, { undo, version: plan.version + 1, updatedAt: now });
     await arm(ctx, plan._id);
     return { ok: true as const, message: args.state === "done" ? `“${task.title}” done.` : "Saved." };
   },

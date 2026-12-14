@@ -263,10 +263,11 @@ export const apply = internalMutation({
       const raw = op.after?.openingId ?? op.before?.openingId;
       if (raw && ctx.db.normalizeId("jobs", raw)) {
         affectedJobs.add(raw as Id<"jobs">);
-        if (["jobPosts", "profileSuggestions"].includes(op.table)) {
-          const relevant = op.table === "jobPosts" ? op.kind === "insert" || op.changed?.includes("externalUrl") : op.kind === "insert" || op.changed?.includes("status");
-          if (relevant) await ctx.db.insert("taWorkdayEvidence", { jobId: raw as Id<"jobs">, recordId: ids[op.key] ?? op.key, table: op.table, at: now,
-            ...(actorUser ? { by: actorUser._id } : {}), version: String(op.table === "jobPosts" ? op.after?.externalUrl ?? "" : op.after?.status ?? "deleted") });
+        const backend = TABLES[op.table]?.backend ?? op.table;
+        if (backend === "jobPosts" || backend === "profileSuggestions") {
+          const relevant = backend === "jobPosts" ? op.kind === "insert" || op.changed?.includes("externalUrl") : op.kind === "insert" || op.changed?.includes("status");
+          if (relevant) await ctx.db.insert("taWorkdayEvidence", { jobId: raw as Id<"jobs">, recordId: ids[op.key] ?? op.key, table: backend, at: now,
+            ...(actorUser ? { by: actorUser._id } : {}), version: String(backend === "jobPosts" ? op.after?.externalUrl ?? "" : op.after?.status ?? "deleted") });
         }
       }
     }

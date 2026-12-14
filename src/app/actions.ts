@@ -3912,7 +3912,7 @@ Never invent a person. Never claim experience the lines above do not show.`;
     // reported rather than applied, and they decide.
     const dropping = changes.filter((c) => c.drop).length;
     const wouldEmpty = open.length > 0 && dropping >= Math.max(3, Math.ceil(open.length * 0.7));
-    if (wouldEmpty) {
+    if (wouldEmpty && dropping >= open.length) {
       repo.addChat({
         openingId, role: "assistant",
         body: `Taken literally that removes ${dropping} of ${open.length} — the whole list. That is usually a preference rather than a rule, so I have left it alone.\n\nIf it really is a hard requirement, the honest answer is that nobody found so far meets it, and the next step is another round with those terms rather than an empty page. Otherwise tell me to treat it as a preference and I will re-tier instead of dropping.`,
@@ -3921,7 +3921,26 @@ Never invent a person. Never claim experience the lines above do not show.`;
       revalidatePath(`/openings/${openingId}/hh/suggestions`);
       return;
     }
-    affected = repo.applyRefinement(openingId, changes);
+    // Narrowing a list ("only CIMA") when matches exist re-tiers matches to priority
+    // and non-matches to screen instead of discarding almost everyone (QA 14 Dec 2026).
+    if (wouldEmpty) {
+      const dropped = new Set(
+        changes
+          .filter((c) => c.drop)
+          .map((c) => c.url.trim().replace(/\/+$/, "").toLowerCase())
+          .filter(Boolean),
+      );
+      if (dropped.size > 0) {
+        const retier = open.map((s) => {
+          const key = (s.linkedinUrl ?? s.name).trim().replace(/\/+$/, "").toLowerCase();
+          const isDropped = [...dropped].some((d) => key.includes(d));
+          return { url: s.linkedinUrl ?? s.name, tier: (isDropped ? "screen" : "priority") as "priority" | "screen" };
+        });
+        affected = repo.applyRefinement(openingId, retier);
+      }
+    } else {
+      affected = repo.applyRefinement(openingId, changes);
+    }
   } else if (/^\s*SEARCH\b/im.test(text)) {
     action = "search";
   } else {

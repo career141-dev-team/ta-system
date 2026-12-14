@@ -424,9 +424,9 @@ With `ANTHROPIC_API_KEY` set (and `C141_LLM_PROVIDER` not `openrouter`) the Deep
 - 2026-12-08 `hdbinath/chip-filters`: AURA candidate list filters read each listed person's chip card once per list load (`POST /facts` in `services/chip-search/facts.ts` + `server.ts`, capped at 200 ids, memory `cardById` or Postgres `cardsWithTextByIds` with `placeFromText` town recovery and zero PII/DOB; `POST /api/ui/chip-facts` in `src/app/api/ui/chip-facts/route.ts`, checking `opening.sourcing` / viewer `opening.read` when `openingId` is passed and `database.read` when omitted for Search "See all", 4 s timeout via `chipSearchClient.ts` `chipFacts`, falling back to `{ok:true,facts:{}}`). `useChipFacts` (`DatabaseCvsView.tsx`) batches unseen candidate ids across Opening Database CVs, Database Search "See all", LinkedIn Job and Scoops; pure filter rules live in `apps/new-ui/src/app/openings/[id]/filters.ts` (`CHIP_LEVELS` 9-step ladder + "Level not known", multi-select `AGE_BANDS` + "Age not known", unified multi-select Qualifications with `(qualified)`/`(part qualified)`, Company type, Worked in, Languages, top Skills chips + typing, stripped district names in `places`, and record fallback when a card is absent). Tests: `tests/chipfacts.test.ts`, `tests/uidatabase.test.ts`.
 
 <!-- skill-meta
-verified-commit: beeddcd7
-verified-hash: 8e5e880ba1f7f8ec03249bec6e7342a61fd53619
-verified-date: 2026-12-11
+verified-commit: bba8a247
+verified-hash: c84eb3853f5a80e095de749616e07c8e8d440345
+verified-date: 2026-12-14
 sources:
   convex/matching/startMatch.ts
   convex/lib/search/chipMatch.ts
