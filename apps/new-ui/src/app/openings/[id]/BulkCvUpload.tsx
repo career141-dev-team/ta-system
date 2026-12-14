@@ -2,81 +2,15 @@
 
 import { useRef, useState } from "react";
 import { cvHeaders, OLD_SERVER, useLive } from "@/lib/backend";
-
-export const MAX_BULK_CV = 30;
-export const MAX_CV_BYTES = 10 * 1048576;
-export const CV_EXT = /\.(pdf|docx?)$/i;
-
-export type BulkCandidate = {
-  id: string;
-  name: string;
-  noCv?: boolean;
-};
-
-export type MatchedRow = {
-  key: string;
-  file: File;
-  candidateId: string; // "" = no match
-  replaceOk: boolean; // for candidates who already have a CV (off by default)
-  invalid?: string;
-  status: "idle" | "uploading" | "done" | "error";
-  pct: number;
-  error?: string;
-};
-
-/** Normalize a string for name-in-filename matching (case, space, _, - insensitive). */
-function normTokens(s: string): string[] {
-  return s
-    .toLowerCase()
-    .replace(/\.[a-z0-9]+$/i, "")
-    .replace(/[_\-.,()[\]/\\]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(" ")
-    .filter(Boolean);
-}
-
-/** Match a filename to a candidate by first+last name in either order. */
-export function matchFileToCandidate(fileName: string, candidates: BulkCandidate[], taken: Set<string>): string {
-  const fileToks = normTokens(fileName);
-  const joined = ` ${fileToks.join(" ")} `;
-  for (const c of candidates) {
-    if (taken.has(c.id)) continue;
-    const parts = normTokens(c.name);
-    if (parts.length === 0) continue;
-    const first = parts[0];
-    const last = parts.length > 1 ? parts[parts.length - 1] : "";
-    if (!last) {
-      if (first.length >= 3 && joined.includes(` ${first} `)) return c.id;
-      continue;
-    }
-    const hasFirst = joined.includes(` ${first} `) || fileToks.some((t) => t === first);
-    const hasLast = joined.includes(` ${last} `) || fileToks.some((t) => t === last);
-    if (hasFirst && hasLast) return c.id;
-  }
-  return "";
-}
-
-/** Build the initial checklist rows from picked/dropped files and ticked candidates. */
-export function buildMatchRows(files: File[], candidates: BulkCandidate[]): MatchedRow[] {
-  const taken = new Set<string>();
-  return files.slice(0, MAX_BULK_CV).map((file, idx) => {
-    let invalid: string | undefined;
-    if (!CV_EXT.test(file.name)) invalid = "PDF or Word only";
-    else if (file.size > MAX_CV_BYTES) invalid = "Over 10 MB";
-    const candidateId = invalid ? "" : matchFileToCandidate(file.name, candidates, taken);
-    if (candidateId) taken.add(candidateId);
-    return {
-      key: `${file.name}-${file.size}-${idx}`,
-      file,
-      candidateId,
-      replaceOk: false,
-      invalid,
-      status: "idle",
-      pct: 0,
-    };
-  });
-}
+import {
+  buildMatchRows,
+  CV_EXT,
+  MAX_BULK_CV,
+  MAX_CV_BYTES,
+  type BulkCandidate,
+  type MatchedRow,
+} from "./bulkCvMatch";
+export { buildMatchRows, CV_EXT, matchFileToCandidate, MAX_BULK_CV, MAX_CV_BYTES, type BulkCandidate, type MatchedRow } from "./bulkCvMatch";
 
 /** Same per-card upload path as single CV upload (/api/ui/cv-upload). */
 export async function uploadSingleCv(
@@ -146,6 +80,14 @@ export default function BulkCvDialog({
   const matchedIds = new Set(rows.map((r) => r.candidateId).filter(Boolean));
   const unmatchedPeople = candidates.filter((c) => !matchedIds.has(c.id));
 
+  const countsByCandidate = new Map<string, number>();
+  for (const r of rows) {
+    if (!r.invalid && r.candidateId) countsByCandidate.set(r.candidateId, (countsByCandidate.get(r.candidateId) ?? 0) + 1);
+  }
+  const duplicateNames = [...countsByCandidate.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([id]) => byId.get(id)?.name ?? id);
+
   const readyRows = rows.filter((r) => {
     if (r.invalid || !r.candidateId || r.status === "done") return false;
     const c = byId.get(r.candidateId);
@@ -157,7 +99,7 @@ export default function BulkCvDialog({
   const failedRows = rows.filter((r) => r.status === "error");
 
   const runQueue = async (targets: MatchedRow[]) => {
-    if (targets.length === 0 || running) return;
+    if (targets.length === 0 || running || duplicateNames.length > 0) return;
     setRunning(true);
     let cursor = 0;
     const worker = async () => {
@@ -268,11 +210,14 @@ export default function BulkCvDialog({
                           className="max-w-[13rem] rounded border border-border bg-surface px-2 py-1 text-caption text-ink"
                         >
                           <option value="">No match — pick person</option>
-                          {candidates.map((cand) => (
-                            <option key={cand.id} value={cand.id}>
-                              {cand.name}
-                            </option>
-                          ))}
+                          {candidates.map((cand) => {
+                            const takenElsewhere = rows.some((other) => other.key !== r.key && !other.invalid && other.candidateId === cand.id);
+                            return (
+                              <option key={cand.id} value={cand.id} disabled={takenElsewhere}>
+                                {takenElsewhere ? `${cand.name} (already has a file)` : cand.name}
+                              </option>
+                            );
+                          })}
                         </select>
                         {willReplace && (
                           <label className="flex items-center gap-1.5 text-caption text-warn">
@@ -303,19 +248,26 @@ export default function BulkCvDialog({
           </div>
         )}
 
+        {duplicateNames.length > 0 && (
+          <p role="alert" className="text-caption font-medium text-danger">
+            One file per person: {duplicateNames.join(", ")} has more than one file selected.
+          </p>
+        )}
+
         <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
           {failedRows.length > 0 && !running && (
             <button
               type="button"
+              disabled={duplicateNames.length > 0}
               onClick={() => void runQueue(failedRows)}
-              className="rounded-full border border-danger/40 px-4 py-1.5 text-small font-medium text-danger hover:bg-danger/5"
+              className="rounded-full border border-danger/40 px-4 py-1.5 text-small font-medium text-danger hover:bg-danger/5 disabled:opacity-40"
             >
               Try again ({failedRows.length})
             </button>
           )}
           <button
             type="button"
-            disabled={running || readyRows.length === 0}
+            disabled={running || readyRows.length === 0 || duplicateNames.length > 0}
             onClick={() => void runQueue(readyRows)}
             className="rounded-full bg-brand px-5 py-1.5 text-small font-medium text-white hover:bg-brand-strong disabled:opacity-40"
           >
