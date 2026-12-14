@@ -3288,8 +3288,13 @@ const rawRepo = {
     let n = 0;
     mutate((db) => {
       for (const c of changes) {
+        const needle = c.url.trim().replace(/\/+$/, "").toLowerCase();
+        if (!needle) continue;
         const s = db.suggestions.find(
-          (x) => x.openingId === openingId && (x.linkedinUrl ?? "").includes(c.url),
+          (x) =>
+            x.openingId === openingId &&
+            ((x.linkedinUrl ?? "").trim().replace(/\/+$/, "").toLowerCase().includes(needle) ||
+              x.name.trim().toLowerCase() === needle),
         );
         if (!s) continue;
         if (c.drop) {

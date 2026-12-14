@@ -369,7 +369,7 @@ export default function SuggestionsView() {
     ? "Start your workday first."
     : left <= 0
       ? "Work the list, or widen the brief and start again."
-      : judged === 0 && round > 0
+      : judged === 0 && BENCHMARKED.length === 0 && round > 0
         ? "Select or mark a few as not this one first - a round with no decisions runs the same search again."
         : "";
   const refine = () => {

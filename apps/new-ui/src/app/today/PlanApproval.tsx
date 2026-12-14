@@ -366,7 +366,14 @@ function DayPlanCard() {
         </span>
         {closed && day.summary && <p className="w-full text-[14.5px] text-ink-2">{day.summary}</p>}
         {!closed && live && (
-          <button type="button" onClick={async () => petSay("done", (await snooze(undefined, 60)).message)} className="ml-auto text-[12.5px] text-ink-3 hover:text-ink">
+          <button
+            type="button"
+            onClick={async () => {
+              const a = await snooze(undefined, 60);
+              petSay(a.ok ? "done" : "failed", a.message);
+            }}
+            className="ml-auto text-[12.5px] text-ink-3 hover:text-ink"
+          >
             Pause reminders 1 h
           </button>
         )}

@@ -80,7 +80,25 @@ export default function PlanReminders() {
                 : []),
               open,
             ]
-          : [open, { label: "Quiet 1 hour", run: () => void snooze({ minutes: 60 }) }, { label: "Got it" }],
+          : [
+              open,
+              ...(last.moment === "approve"
+                ? []
+                : [
+                    {
+                      label: "Quiet 1 hour",
+                      run: () => {
+                        void snooze({ minutes: 60 })
+                          .then((a) => {
+                            const r = a as { ok?: boolean; message?: string } | undefined;
+                            if (r?.message) petSay(r.ok ? "done" : "failed", r.message);
+                          })
+                          .catch(() => petSay("failed", "Could not pause reminders. Try again."));
+                      },
+                    },
+                  ]),
+              { label: "Got it" },
+            ],
     );
     try {
       if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {

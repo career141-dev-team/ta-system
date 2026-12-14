@@ -100,7 +100,7 @@ export async function requiredChecks(ctx: QueryCtx | MutationCtx, day: Doc<"taWo
   const versions: Record<string, unknown> = {
     jd_review: [setup.jd.version, setup.jd.approved, setup.jd.reviewedVersion],
     linkedin_post: posts.map(p => [p._id, p.externalUrl]),
-    suggestions: [suggestionVersion, latest.map(s => [s._id, s.status])],
+    suggestions: [suggestionVersion],
     excel_profiles: unique.map(l => [l._id, l.linkedinUrl]),
     chatgpt: [ownNotes?.chatgptLink ?? null, ownNotes?.confirmedAt ?? null],
   };
