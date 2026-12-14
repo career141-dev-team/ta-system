@@ -3924,13 +3924,20 @@ Never invent a person. Never claim experience the lines above do not show.`;
     // Narrowing a list ("only CIMA") when matches exist re-tiers matches to priority
     // and non-matches to screen instead of discarding almost everyone (QA 14 Dec 2026).
     if (wouldEmpty) {
-      const dropped = new Set(changes.filter((c) => c.drop).map((c) => c.url.trim().replace(/\/+$/, "").toLowerCase()));
-      const retier = open.map((s) => {
-        const key = (s.linkedinUrl ?? s.name).trim().replace(/\/+$/, "").toLowerCase();
-        const isDropped = [...dropped].some((d) => key.includes(d));
-        return { url: s.linkedinUrl ?? s.name, tier: (isDropped ? "screen" : "priority") as "priority" | "screen" };
-      });
-      affected = repo.applyRefinement(openingId, retier);
+      const dropped = new Set(
+        changes
+          .filter((c) => c.drop)
+          .map((c) => c.url.trim().replace(/\/+$/, "").toLowerCase())
+          .filter(Boolean),
+      );
+      if (dropped.size > 0) {
+        const retier = open.map((s) => {
+          const key = (s.linkedinUrl ?? s.name).trim().replace(/\/+$/, "").toLowerCase();
+          const isDropped = [...dropped].some((d) => key.includes(d));
+          return { url: s.linkedinUrl ?? s.name, tier: (isDropped ? "screen" : "priority") as "priority" | "screen" };
+        });
+        affected = repo.applyRefinement(openingId, retier);
+      }
     } else {
       affected = repo.applyRefinement(openingId, changes);
     }

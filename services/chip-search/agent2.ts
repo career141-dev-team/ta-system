@@ -259,10 +259,14 @@ export function createQueryAgent(cards: AgentCardSource, query: Query, tables: s
     const newestLow = newest.toLowerCase();
     // Detect a question about ONE person on screen (QA 14 Dec 2026): match full name
     // in the newest turn so we steer the prompt and never backfill other people.
-    const namedOnScreen = current.filter((id) => {
-      const n = input.names?.[id]?.trim();
-      return !!n && n.length >= 4 && newestLow.includes(n.toLowerCase());
-    });
+    // Never fire on look-alike searches ("Find people like X", "not X themself").
+    const lookAlike = /\b(people|someone|others?|candidates?)\s+like\b|\bsimilar to\b|\bsame as\b|\blook-?alikes?\b|\bthemself\b/i.test(newest);
+    const namedOnScreen = lookAlike
+      ? []
+      : current.filter((id) => {
+          const n = input.names?.[id]?.trim();
+          return !!n && n.length >= 4 && newestLow.includes(n.toLowerCase());
+        });
     const askedAboutId = namedOnScreen.length === 1 ? namedOnScreen[0] : "";
     const parts = [`CONVERSATION (oldest first):\n${input.turns.map((t, i) => `${i + 1}. ${t}`).join("\n")}`];
     if (current.length) {

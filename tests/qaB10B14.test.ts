@@ -22,6 +22,8 @@ assert.match(suggestionsView, /judged === 0 && BENCHMARKED\.length === 0 && roun
 const actionsSrc = read("src/app/actions.ts");
 assert.match(actionsSrc, /if \(wouldEmpty && dropping >= open\.length\)/, "only blocks when literally 0 matches remain");
 assert.match(actionsSrc, /const retier = open\.map/, "narrowing re-tiers matches to priority and non-matches to screen");
+assert.match(actionsSrc, /\.filter\(Boolean\),/, "narrowing drops empty urls before matching");
+assert.match(actionsSrc, /if \(dropped\.size > 0\)/, "narrowing skips re-tier when dropped is empty");
 const storeSrc = read("src/data/store.ts");
 assert.match(storeSrc, /x\.name\.trim\(\)\.toLowerCase\(\) === needle/, "applyRefinement matches by name or URL case-insensitively");
 
