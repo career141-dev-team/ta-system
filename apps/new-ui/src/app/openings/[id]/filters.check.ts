@@ -1,7 +1,7 @@
 // The shared filter kit (meeting 26 Nov 2026). Run from apps/new-ui:
 // node --import ../../tests/alias.mjs "src/app/openings/[id]/filters.check.ts"
 import assert from "node:assert/strict";
-import { ANY, NOTICES, countryChoices, countryIn, educationChoices, educationText, factsMatch, inBand, isCountry, keep, locationChoices, localOf, nationalityOf, placeMatches, type ChipFacts } from "./filters.ts";
+import { ANY, NOTICES, collegeKey, countryChoices, countryIn, degreeGroup, educationChoices, educationText, factsMatch, inBand, industryGroup, industryGroups, isCountry, keep, locationChoices, localOf, nationalityOf, placeMatches, readFilters, type ChipFacts } from "./filters.ts";
 
 // The owner's notice list, "Can start now" first.
 assert.deepEqual(NOTICES.map((o) => o.label), ["Any notice", "Can start now", "1 week", "2 weeks", "1 month", "2 months", "3 months"]);
@@ -73,4 +73,42 @@ assert.ok(!keep({ ...ANY, gender: "Male" }, "Sri Lanka", factsMap)({ ...basePers
 assert.ok(keep({ ...ANY, pending: { level: ["Manager"] } })({ ...basePerson, level: 4 }));
 assert.ok(keep({ ...ANY, pending: { age: ["25 – 35"] } }, "Sri Lanka", factsMap)({ ...basePerson, age: 30 }));
 assert.ok(keep({ ...ANY, lists: { ...ANY.lists, languages: ["Tamil"] } }, "Sri Lanka", factsMap)({ ...basePerson, languages: ["tamil"] }));
+
+// 14 Dec 2026: degreeGroup, collegeKey, industryGroup/industryGroups, saved-filter migration, and keep().
+assert.equal(degreeGroup("Bachelor of Engineering (B.E.)"), "B.Tech / B.E");
+assert.equal(degreeGroup("B.E. Mechanical Engineering"), "B.Tech / B.E");
+assert.equal(degreeGroup("b.tech"), "B.Tech / B.E");
+assert.equal(degreeGroup("Master of Business Administration - MBA"), "MBA");
+assert.equal(degreeGroup("M.B.A."), "MBA");
+assert.equal(degreeGroup("Doctor of Business Administration"), "PhD");
+assert.equal(degreeGroup("G.C.E. Advanced Level"), "A/L");
+assert.equal(degreeGroup("B.Sc (Hons) in Computer Science"), "B.Sc");
+assert.equal(degreeGroup("CIMA Passed Finalist"), "Professional");
+assert.equal(degreeGroup("Higher National Diploma in IT"), "HND");
+assert.equal(degreeGroup(""), "");
+
+assert.equal(collegeKey("SLIIT"), "sliit");
+assert.equal(collegeKey("Sri Lanka Institute of Information Technology (SLIIT)"), "sliit");
+assert.equal(collegeKey("University of Kelaniya, Sri Lanka"), collegeKey("University of Kelaniya"));
+assert.equal(collegeKey("National School of Business Management (NSBM)"), "nsbm");
+assert.equal(collegeKey("Postgraduate Institute of Management"), "pim");
+
+assert.equal(industryGroup("Banking & Financial Services"), "Banking & Finance");
+assert.equal(industryGroup("BFSI"), "Banking & Finance");
+assert.deepEqual(
+  industryGroups("Banking Financial Services Insurance Technology Healthcare"),
+  ["Banking & Finance", "Insurance", "IT & Software", "Healthcare"],
+);
+assert.deepEqual(industryGroups("Apparel / Manufacturing"), ["Apparel & Textile", "Manufacturing"]);
+assert.equal(industryGroup("Unknown Niche Sector"), "Other");
+
+// Legacy saved filters map through canonical helpers on read.
+const migrated = readFilters(JSON.stringify({ lists: { qualifications: ["b.tech", "M.B.A."], industries: ["bfsi", "Banking & Finance"] } }));
+assert.deepEqual(migrated.lists.qualifications, ["B.Tech / B.E", "MBA"]);
+assert.deepEqual(migrated.lists.industries, ["Banking & Finance"]);
+
+// keep() matches degree groups, normalized colleges, and grouped industries.
+assert.ok(keep({ ...ANY, lists: { ...ANY.lists, qualifications: ["B.Tech / B.E"] } })({ ...basePerson, quals: ["Bachelor of Engineering (B.E.)"] }));
+assert.ok(keep({ ...ANY, lists: { ...ANY.lists, schools: ["SLIIT"] } })({ ...basePerson, school: "Sri Lanka Institute of Information Technology" }));
+assert.ok(keep({ ...ANY, lists: { ...ANY.lists, industries: ["Banking & Finance"] } })({ ...basePerson, industries: ["BFSI"] }));
 console.log("filters check: ok");

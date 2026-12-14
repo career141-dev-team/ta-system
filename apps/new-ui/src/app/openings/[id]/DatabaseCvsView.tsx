@@ -21,6 +21,7 @@ import TickBar from "./TickBar";
 import Toast from "./Toast";
 import { sendToPipeline } from "./pipelineInbox";
 import { useJdApproved, getJd } from "./jdState";
+import { EducationPicker, IndustriesPicker } from "./FilterPickers";
 import {
   ANY,
   FITS,
@@ -264,7 +265,7 @@ export type SearchResults = {
 /** A search card as this page reads a person: 99 months there means notice not on file. */
 const fromSearch = (p: Person): Person => {
   const unknown = !(p.notice < 99);
-  return { ...p, notice: unknown ? Number.NaN : p.notice, noticeDays: p.noticeDays ?? (unknown ? Number.NaN : p.notice * 30), quals: p.quals ?? (p.education ? [p.education] : []) };
+  return { ...p, notice: unknown ? Number.NaN : p.notice, noticeDays: p.noticeDays ?? (unknown ? Number.NaN : p.notice * 30), quals: p.quals ?? [] };
 };
 
 export default function DatabaseCvsView({ search }: { search?: SearchResults }) {
@@ -296,7 +297,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
           years: m.years ?? 0, // Not on file stays not on file (NaN), never "Immediate" (26 Nov).
           notice: m.noticeDays == null ? Number.NaN : Math.round(m.noticeDays / 30), noticeDays: m.noticeDays ?? Number.NaN,
           gender: m.gender ?? undefined, education: educationText(m) || undefined,
-          quals: [m.qualification, ...(m.certifications ?? [])].filter((v): v is string => !!v), industries: m.industries, school: m.school ?? undefined, nationality: m.nationality ?? undefined, country: m.country ?? undefined, tags: [], score: Math.round(m.overallScore),
+          quals: [m.qualification, ...(m.certifications ?? [])].filter((v): v is string => !!v), industries: m.industries, school: m.school ?? m.education ?? undefined, nationality: m.nationality ?? undefined, country: m.country ?? undefined, tags: [], score: Math.round(m.overallScore),
           away: m.distanceKm != null && m.nearPlace ? `${m.distanceKm} km from ${m.nearPlace}` : undefined,
           // The match's own reason and the desk's warning (chip search, 2 Dec 2026).
           why: m.reason?.trim() || undefined,
@@ -1221,6 +1222,8 @@ export function FiltersPanel(props: {
           </button>
         </form>
 
+        {active > 0 && <FilterChips chips={chipsOf(d, setD)} />}
+
         <div className="grid min-h-0 flex-1 grid-cols-1 content-start gap-x-[max(2.4rem,24px)] overflow-y-auto @min-[30rem]:grid-cols-2">
           <div className="flex min-w-0 flex-col">
             <FGroup>Experience and role</FGroup>
@@ -1250,13 +1253,29 @@ export function FiltersPanel(props: {
             {pend(1)}
             {words("titles")}
             {words("skills")}
-            {words("industries")}
-            {words("qualifications")}
+            {row(
+              "industries",
+              "Industries",
+              (d.lists.industries ?? []).join(" · "),
+              <IndustriesPicker rows={props.rows} values={d.lists.industries ?? []} onChange={listSet("industries")} />,
+            )}
+            {row(
+              "education",
+              "Education",
+              [...(d.lists.qualifications ?? []), ...(d.lists.schools ?? [])].join(" · "),
+              <EducationPicker
+                rows={props.rows}
+                facts={props.facts}
+                degrees={d.lists.qualifications ?? []}
+                colleges={d.lists.schools ?? []}
+                onDegrees={listSet("qualifications")}
+                onColleges={listSet("schools")}
+              />,
+            )}
             <FGroup>Company</FGroup>
             {words("company")}
             {words("past")}
             {words("companyTypes")}
-            {words("schools")}
           </div>
           <div className="flex min-w-0 flex-col">
             <FGroup>Person</FGroup>
@@ -1468,14 +1487,15 @@ function Pick(props: { options: { value: string; label: string }[]; value: strin
               type="button"
               aria-pressed={on}
               onClick={() => props.onChange(props.many ? o.value : on ? "" : o.value)}
-              className={"flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[max(0.8125rem,12px)] " + (on ? "bg-brand/10 font-medium text-brand" : "border border-border text-ink-2 hover:border-border-strong")}
+              title={o.label}
+              className={"flex max-w-[min(16rem,100%)] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[max(0.8125rem,12px)] " + (on ? "bg-brand/10 font-medium text-brand" : "border border-border text-ink-2 hover:border-border-strong")}
             >
               {on && (
-                <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg viewBox="0 0 12 12" className="size-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="m2.5 6.2 2.3 2.3 4.7-4.9" />
                 </svg>
               )}
-              {o.label}
+              <span className="truncate">{o.label}</span>
             </button>
           );
         })}
