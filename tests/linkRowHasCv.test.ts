@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { rowHasCv } from "../src/lib/linkRowHasCv.ts";
+import { rowHasCv } from "../src/lib/linkRowHasCv";
 
 // Undecided possible match -> hasCv is false even if matched person has a CV
 assert.equal(rowHasCv({ candidateId: null, cvMatch: { decided: null, hasCv: true } }), false);
