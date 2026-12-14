@@ -179,6 +179,162 @@ export const localOf = (p: { country?: string | null; nationality?: string | nul
   return null;
 };
 
+/** Canonical degree groups for the Education picker (14 Dec 2026). */
+export const DEGREE_GROUPS = [
+  "PhD", "MBA", "M.Sc", "MA", "Master's (general)",
+  "MBBS", "LLB", "B.Tech / B.E", "B.Sc", "BBA", "B.Com", "BA", "Bachelor's (general)",
+  "Professional", "HND", "Diploma", "Foundation", "Certificate", "A/L", "O/L", "School", "Other",
+] as const;
+
+const DEGREE_RULES: [string, RegExp][] = [
+  ["PhD", /\b(phd|dphil|dba|doctor of business administration|doctor of philosophy|doctorate|doctoral)\b/],
+  ["MBA", /\b(mba|emba|executive mba|master of business administration)\b/],
+  ["M.Sc", /\b(msc|m sc|master of science)\b|^ms$/],
+  ["MA", /\bmaster of arts\b|^ma\b/],
+  ["Master's (general)", /\b(masters?|master of|master in|meng|m eng|mcom|m com|mtech|m tech|mphil|m phil|llm|mca|mpa|med|pgdm|pgdba|post\s*graduate(?:\s+diploma)?|pgd)\b/],
+  ["MBBS", /\b(mbbs|bds|doctor of medicine)\b/],
+  ["LLB", /\b(llb|bachelor of laws|attorney at law)\b/],
+  ["B.Tech / B.E", /\b(btech|b tech|bachelor of technology|bachelor of (?:[a-z]+\s+){0,3}engineering|beng|b eng|be)\b/],
+  ["B.Sc", /\b(bsc|b sc|bachelor of science|bachelor of computer science)\b|^bs$/],
+  ["BBA", /\b(bba|bbm|bachelor of business administration|bachelor of business management)\b/],
+  ["B.Com", /\b(bcom|b com|bachelor of commerce)\b/],
+  ["BA", /\b(bachelor of arts|ba)\b/],
+  ["Bachelor's (general)", /\b(bachelors?|bit|bis|bca|bed|barch|bpharm|undergraduate|degree)\b/],
+  ["Professional", /\b(ca|cima|acca|aca|fca|cfa|cpa|aat|cim|cipm|cqhrm|slim|pmp|chartered|icasl|cma|acma|cgma|fcma|fcca|pqhrm|icma|icai|cisa|cissp|associate member|passed finalist|professional qualification)\b/],
+  ["HND", /\b(hnd|higher national diploma|hnc|ndt|hnba|hnde|hnda|hndit)\b/],
+  ["Diploma", /\b(diploma|dip|nvq)\b/],
+  ["Foundation", /\b(foundation)\b/],
+  ["Certificate", /\b(certificate|cert)\b/],
+  ["A/L", /\b(gce\s+advanc(?:ed|e)\s+level|gce\s+a\s+l|advanc(?:ed|e)\s+level|a\s+l|a\s+level)\b/],
+  ["O/L", /\b(gce\s+ordinary\s+level|gce\s+o\s+l|ordinary\s+level|o\s+l|o\s+level)\b/],
+  ["School", /\b(hsc|ssc|matric(?:ulation)?|10th|12th|high school|secondary education|intermediate)\b/],
+];
+
+/** Normalises any degree spelling into one canonical group (empty string -> ""). */
+export function degreeGroup(text: string | null | undefined): string {
+  const raw = (text ?? "").trim();
+  if (!raw) return "";
+  const exact = DEGREE_GROUPS.find((g) => low(g) === low(raw));
+  if (exact) return exact;
+  // Strip dots, brackets, "(hons)" / "honours", hyphens/slashes -> clean space-separated tokens.
+  const clean = raw
+    .toLowerCase()
+    .replace(/\(\s*hons\.?\s*\)|\bhonours?\b|\bhons\b/g, " ")
+    .replace(/\./g, "")
+    .replace(/[()[\]{},–—:/-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return "";
+  for (const [group, re] of DEGREE_RULES) {
+    if (re.test(clean)) return group;
+  }
+  return "Other";
+}
+
+const COLLEGE_ALIASES: [string, RegExp][] = [
+  ["sliit", /\b(sliit|sri lanka institute of information technology)\b/],
+  ["nsbm", /\b(nsbm|national school of business management)\b/],
+  ["pim", /\b(pim|postgraduate institute of management)\b/],
+  ["cipm", /\b(cipm|chartered institute of personnel management)\b/],
+  ["kdu", /\b(kdu|kotelawala defence university)\b/],
+  ["iit", /\b(iit|informatics institute of technology)\b/],
+  ["nibm", /\b(nibm|national institute of business management)\b/],
+  ["icbt", /\b(icbt|international college of business and technology)\b/],
+  ["apiit", /\b(apiit|asia pacific institute of information technology)\b/],
+  ["esoft", /\b(esoft|esoft metro campus)\b/],
+  ["cinec", /\b(cinec|cinec campus)\b/],
+  ["ousl", /\b(ousl|open university of sri lanka)\b/],
+];
+
+/** Stable key so different spellings of the same college collapse into one (14 Dec 2026). */
+export function collegeKey(text: string | null | undefined): string {
+  const raw = (text ?? "").trim();
+  if (!raw) return "";
+  const noBrackets = raw.replace(/\([^)]*\)|\[[^\]]*\]/g, " ");
+  const clean = noBrackets
+    .toLowerCase()
+    .replace(/[,\s–—-]+sri\s+lanka\s*$/i, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!clean) return "";
+  for (const [key, re] of COLLEGE_ALIASES) {
+    if (re.test(clean)) return key;
+  }
+  return clean;
+}
+
+/** Canonical industry groups for the Industries picker (14 Dec 2026). */
+export const INDUSTRY_GROUPS = [
+  "Banking & Finance", "Insurance", "Apparel & Textile", "Manufacturing", "FMCG",
+  "Retail", "Hospitality", "Healthcare", "Pharma", "Logistics & Supply Chain",
+  "Construction & Real Estate", "Telecom", "IT & Software", "BPO", "Education",
+  "Automotive", "E-commerce", "Media & Marketing", "Energy", "Oil & Gas",
+  "Agriculture", "Aviation", "Food & Beverage", "Government", "Consulting",
+  "HR & Recruitment", "Sales & Customer Service", "Legal", "Mining",
+  "Security & Defence", "Printing & Packaging", "Beauty & Cosmetics", "Other",
+] as const;
+
+const INDUSTRY_RULES: [string, RegExp][] = [
+  ["Banking & Finance", /\b(bank(?:ing|s)?|financial services?|finance|bfsi|microfinance|leasing|fintech|investment|capital markets?|wealth management|accounting|audit(?:ing)?|tax(?:ation)?)\b/],
+  ["Insurance", /\b(insurance|insurtech|underwriting|actuarial)\b/],
+  ["Apparel & Textile", /\b(apparel|textiles?|garments?|clothing|fashion|knitwear|fabric|footwear)\b/],
+  ["IT & Software", /\b(it|i\.t\.|information technology|software(?:\s+(?:engineering|development))?|saas|tech(?:nology)?|computer|cybersecurity|cloud|ai|data science)\b/],
+  ["BPO", /\b(bpo|kpo|shared services?|outsourcing|call cent(?:re|er)|contact cent(?:re|er))\b/],
+  ["Telecom", /\b(telecom(?:munications?)?|mobile network|isp)\b/],
+  ["FMCG", /\b(fmcg|fast moving consumer goods?|consumer goods?|consumer packaged|tobacco)\b/],
+  ["Food & Beverage", /\b(food|beverages?|f&b|dairy|confectionery|bakery|tea|coffee|brewery|spices)\b/],
+  ["Retail", /\b(retail|supermarket|hypermarket|merchandising|wholesale|trading|distribution)\b/],
+  ["E-commerce", /\b(e-?commerce|online retail|marketplace)\b/],
+  ["Hospitality", /\b(hospitality|hotels?|resorts?|tourism|travel|leisure|restaurants?|catering)\b/],
+  ["Healthcare", /\b(healthcare|health care|hospitals?|medical|clinical|diagnostics?|nursing|wellness)\b/],
+  ["Pharma", /\b(pharma(?:ceuticals?)?|biotech|life sciences?|drugs?)\b/],
+  ["Logistics & Supply Chain", /\b(logistics|supply chain|procurement|shipping|freight|maritime|courier|warehousing|transport(?:ation)?|cargo|3pl)\b/],
+  ["Construction & Real Estate", /\b(construction|real estate|property|civil engineering|architecture|building materials?)\b/],
+  ["Manufacturing", /\b(manufacturing|industrial|factory|production|plastics?|rubber|chemicals?|steel|cement|electronics)\b/],
+  ["Education", /\b(education|university|school|academy|edtech|training|higher education)\b/],
+  ["Automotive", /\b(automotive|automobile|vehicles?|motors?|tyres?|tires?)\b/],
+  ["Media & Marketing", /\b(media|marketing|advertising|pr|public relations|broadcasting|publishing|events?|creative|digital marketing)\b/],
+  ["Oil & Gas", /\b(oil|gas|petroleum|petrochemical|refinery)\b/],
+  ["Energy", /\b(energy|power|renewable|solar|wind|utilities|electricity)\b/],
+  ["Agriculture", /\b(agriculture|agri(?:business)?|plantation|farming|fisheries|aquaculture|livestock|forestry)\b/],
+  ["Aviation", /\b(aviation|airlines?|aerospace|airport)\b/],
+  ["Government", /\b(government|public sector|ministry|ngo|non-?profit|charity|united nations)\b/],
+  ["Consulting", /\b(consulting|consultancy|advisory|management consulting|professional services?)\b/],
+  ["HR & Recruitment", /\b(human resources?|hr|recruitment|staffing|talent acquisition)\b/],
+  ["Sales & Customer Service", /\b(sales|customer service|customer support|client servicing|business development)\b/],
+  ["Legal", /\b(legal|law firm|lawyers?|attorneys?|compliance|corporate secretarial)\b/],
+  ["Mining", /\b(mining|minerals?|quarrying|gems?|jewellery|jewelry)\b/],
+  ["Security & Defence", /\b(security|defence|defense|military|armed forces|surveillance)\b/],
+  ["Printing & Packaging", /\b(printing|packaging|corrugated|offset)\b/],
+  ["Beauty & Cosmetics", /\b(beauty|cosmetics?|skincare|personal care|salon|fragrance)\b/],
+];
+
+/** Splits long joined industry strings into their canonical groups (14 Dec 2026). */
+export function industryGroups(text: string | null | undefined): string[] {
+  const raw = (text ?? "").trim();
+  if (!raw) return [];
+  const exact = INDUSTRY_GROUPS.find((g) => low(g) === low(raw));
+  if (exact) return [exact];
+  const found = new Set<string>();
+  const scan = (clean: string) => {
+    for (const [group, re] of INDUSTRY_RULES) {
+      if (re.test(clean)) found.add(group);
+    }
+    if (/\binfrastructure\b/.test(clean) && !/\b(it|i\.t\.|software|cloud|network|cyber)\b/.test(clean)) {
+      found.add("Construction & Real Estate");
+    }
+  };
+  const parts = raw.split(/[,;|/]+|\s+(?:&|and)\s+/i).map((s) => s.trim()).filter(Boolean);
+  for (const part of parts) scan(part.toLowerCase());
+  if (!found.size) scan(raw.toLowerCase());
+  return found.size ? [...found] : ["Other"];
+}
+
+/** Primary canonical industry group for a string ("" if empty). */
+export function industryGroup(text: string | null | undefined): string {
+  return industryGroups(text)[0] ?? "";
+}
+
 /** Degree levels offered as fallback when a candidate has no chip card yet. */
 const EDU_LEVELS: [string, RegExp][] = [
   ["Doctorate (PhD)", /\b(phd|dphil|dba|doctorate|doctoral)\b/],
@@ -481,6 +637,9 @@ export function readFilters(text: string): Filters {
         .filter((x) => typeof x === "string" && AGE_SET.has(x));
       if (!savedPending.age.length) delete savedPending.age;
     }
+    // Map old saved qualifications and industries through the canonical helpers (14 Dec 2026).
+    lists.qualifications = distinct(lists.qualifications.map((q) => degreeGroup(q)).filter(Boolean));
+    lists.industries = distinct(lists.industries.flatMap((i) => industryGroups(i)).filter(Boolean));
     lists.nationality = lists.nationality.filter((w) => typeof w === "string" && !!w.trim());
     const rawCountries = Array.isArray(saved.countries) ? saved.countries.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
     const rawWhere = Array.isArray(saved.where) ? saved.where.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
@@ -584,16 +743,36 @@ export const keep = (
   const listsOk = LISTS.every(([k]) => {
     const wanted = f.lists[k];
     if (k === "nationality" || !wanted?.length) return true;
-    if (EXACT_TAG_LISTS.has(k)) {
+    if (k === "qualifications") {
       const have = valuesOf(k, p, chip).map(low);
       if (wanted.some((w) => have.includes(low(w)))) return true;
-      if (k === "qualifications") {
-        const hasEdu = Boolean(p.quals?.length || p.education);
-        return hasEdu && wanted.some((w) =>
-          factsMatch({ qualification: p.quals?.[0], education: p.education, certifications: p.quals?.slice(1) }, { education: w }),
-        );
-      }
-      return false;
+      const degs = distinct([...(p.quals ?? []), ...(chip?.quals ?? [])].map((q) => degreeGroup(q)).filter(Boolean));
+      const groupSet = new Set<string>(DEGREE_GROUPS);
+      if (degs.length && wanted.some((w) => groupSet.has(w) && degs.includes(w))) return true;
+      const hasEdu = Boolean(p.quals?.length || p.education);
+      return hasEdu && wanted.some((w) =>
+        factsMatch({ qualification: p.quals?.[0], education: p.education, certifications: p.quals?.slice(1) }, { education: w }),
+      );
+    }
+    if (k === "schools") {
+      const key = collegeKey(p.school);
+      if (!key) return false;
+      return wanted.some((w) => {
+        const wk = collegeKey(w);
+        return (!!wk && key === wk) || low(p.school).includes(low(w));
+      });
+    }
+    if (k === "industries") {
+      const groups = distinct((p.industries ?? []).flatMap((i) => industryGroups(i)));
+      if (!groups.length) return false;
+      return wanted.some((w) => {
+        const wg = industryGroups(w);
+        return wg.some((g) => groups.includes(g)) || text.industries.includes(low(w));
+      });
+    }
+    if (EXACT_TAG_LISTS.has(k)) {
+      const have = valuesOf(k, p, chip).map(low);
+      return wanted.some((w) => have.includes(low(w)));
     }
     const hay = text[k as keyof typeof text];
     return wanted.some((w) => hay.includes(low(w)));

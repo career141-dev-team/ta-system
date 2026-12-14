@@ -217,7 +217,7 @@ export default function ScoopsView() {
           sentBy: p.sentBy ? first(real.names[p.sentBy]) : undefined,
           gender: p.gender ?? undefined, age: p.age ?? undefined, level: p.level ?? undefined, languages: p.languages, education: educationText(p) || undefined,
           quals: [p.qualification, ...(p.certifications ?? [])].filter((v): v is string => !!v),
-          industries: p.industries, school: p.school ?? undefined, nationality: p.nationality ?? undefined, country: p.country ?? undefined,
+          industries: p.industries, school: p.school ?? p.education ?? undefined, nationality: p.nationality ?? undefined, country: p.country ?? undefined,
           career: p.jobs?.length ? p.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
           score: p.score == null ? undefined : Math.round(p.score),
           linkedin: p.linkedinUrl ?? undefined, phone: p.phone ?? undefined, email: p.email ?? undefined,
