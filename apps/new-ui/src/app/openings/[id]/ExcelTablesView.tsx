@@ -623,6 +623,13 @@ export default function ExcelTablesView() {
       if (!quiet) say(` was shortlisted first by ${x.shortlistedBy}`, x.name, true);
       return false;
     }
+    if (!x.hasCv && (x.matches?.length ?? 0) > 0) {
+      if (!quiet) {
+        say("Answer 'same person?' on the row first", undefined, true);
+        document.querySelector(`[data-cv-match="${x.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      return false;
+    }
     if (x.eye && !x.hasCv) {
       if (!quiet)
         say(
@@ -1604,6 +1611,36 @@ function PersonCard({
         )}
         <p className="mt-[2px] truncate text-[12.5px] text-ink-2" title={sub}>{sub}</p>
       </div>
+
+      {!x.hasCv && (x.matches?.length ?? 0) > 0 && (
+        <div
+          data-cv-match={x.id}
+          className="flex flex-wrap items-center gap-1.5 rounded-md border border-warn/40 bg-warn-soft/50 px-2.5 py-1.5 font-sans text-[11.5px] text-ink"
+        >
+          <span className="min-w-0 flex-1">
+            May be <b className="font-semibold">{x.matches![0].name}</b>
+            {x.matches![0].detail ? ` (${x.matches![0].detail})` : ""}
+          </span>
+          {mine && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => edit({ hasCv: true })}
+                className="rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-brand-strong"
+              >
+                Same person
+              </button>
+              <button
+                type="button"
+                onClick={() => (rl ? rl.different() : edit({ matches: [] }))}
+                className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11px] font-medium text-ink-2 hover:bg-surface-2"
+              >
+                Not this person
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="h-px shrink-0 bg-border" />
 
