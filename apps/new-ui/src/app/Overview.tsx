@@ -310,9 +310,14 @@ export default function Overview() {
   useEffect(() => {
     const onOpen = () => show(false);
     const onBoard = (e: Event) => showBoard((e as CustomEvent<BoardOpen>).detail);
+    const typing = (t: EventTarget | null) =>
+      t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    const isBackquote = (e: KeyboardEvent) =>
+      e.code === "Backquote" || e.code === "IntlBackslash" || e.key === "`" || e.key === "~";
     const down = (e: KeyboardEvent) => {
       const o = live.current.open;
-      if (e.altKey && e.code === "Backquote") {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && isBackquote(e)) {
+        if (!o && typing(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
         if (!o) show(true);

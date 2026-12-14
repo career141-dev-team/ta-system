@@ -89,13 +89,13 @@ export function NavLinks({ pathname = "" }: { pathname?: string }) {
   );
 }
 
-/** ⌘K or Ctrl+K puts the cursor in the top bar's search box, as its hint says. */
+/** ⌘K or Ctrl+K puts the cursor in the top bar's search box (or opens its popup on <1520px), as its hint says. */
 export function SearchShortcut() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        document.querySelector<HTMLInputElement>('#topnav input[name="q"]')?.focus();
+        window.dispatchEvent(new CustomEvent("aura:focus-search"));
       }
     };
     window.addEventListener("keydown", key);

@@ -15,6 +15,7 @@ import MoveForm from "./MoveForm";
 import AddCandidate from "./AddCandidate";
 import Toast from "./Toast";
 import TickBar, { TICK_PILL } from "./TickBar";
+import BulkCvDialog from "./BulkCvUpload";
 import CandidatePanel from "./CandidatePanel";
 import FollowUpChat from "./FollowUpChat";
 import { STAGES, checkMove, movesFrom, type Needs } from "./pipelineRules";
@@ -1545,6 +1546,17 @@ function ListView({
   const flip = (id: string) => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
   const tickedCards = rows.filter((p) => ticked.includes(p.id));
   const [sending, setSending] = useState(0);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkPct, setBulkPct] = useState<Record<string, number>>({});
+  const onCardPct = (applicationId: string, pct: number | null) =>
+    setBulkPct((prev) => {
+      if (pct === null) {
+        const next = { ...prev };
+        delete next[applicationId];
+        return next;
+      }
+      return { ...prev, [applicationId]: pct };
+    });
   // The owner's List design (17 Nov 2026): stages as soft rounded buttons on the left
   // behind a hairline, each candidate a rounded row with its details spread evenly.
   const pill = "shrink-0 rounded-full px-[max(0.5rem,6px)] py-0.5 text-[max(0.75rem,11px)] font-medium ";
@@ -1583,7 +1595,7 @@ function ListView({
             <TickBar
               candidateIds={tickedCards.map((p) => p.candidateId ?? p.id)}
               from="pipeline"
-              openingId={jobFromAddress()}
+              openingId={jobFromAddress() ?? ""}
               sample={() => ({
                 title: stage,
                 columns: ["Name", "Phone", "Email", "LinkedIn", "Current designation", "Current company"],
@@ -1591,6 +1603,13 @@ function ListView({
               })}
               onClear={() => setTicked([])}
             >
+              <button
+                type="button"
+                onClick={() => setBulkOpen(true)}
+                className={TICK_PILL}
+              >
+                Upload CVs · {tickedCards.length}
+              </button>
               {/Follow-Up$/.test(stage) && (
                 <button
                   type="button"
@@ -1640,6 +1659,7 @@ function ListView({
                     aria-label={`Tick ${p.name}`}
                     className="size-[max(1.1rem,15px)] shrink-0 cursor-pointer accent-brand"
                   />
+                  {bulkPct[p.id] !== undefined && <Ring pct={bulkPct[p.id]} />}
                   <span className="flex size-[max(2.25rem,30px)] shrink-0 items-center justify-center rounded-full bg-info-soft text-[max(0.875rem,12px)] font-semibold text-info">
                     {initials(p.name)}
                   </span>
@@ -1695,6 +1715,14 @@ function ListView({
           })}
         </div>
       </div>
+      {bulkOpen && tickedCards.length > 0 && (
+        <BulkCvDialog
+          candidates={tickedCards.map((p) => ({ id: p.id, name: p.name, noCv: p.noCv }))}
+          openingId={jobFromAddress() ?? ""}
+          onCardPct={onCardPct}
+          onClose={() => setBulkOpen(false)}
+        />
+      )}
     </div>
   );
 }

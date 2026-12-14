@@ -62,12 +62,20 @@ export const available = query({
       const lead = key ? leads.get(key) : null;
       const leadOk = !!lead?.isActive && roleOf(lead) === "ta_lead";
       const r = latest.get(job._id as string);
+      let declinedBy = "";
+      if (r?.status === "rejected" && r.decidedBy) {
+        const dk = r.decidedBy as string;
+        if (!leads.has(dk)) leads.set(dk, await ctx.db.get(r.decidedBy));
+        declinedBy = leads.get(dk)?.fullName ?? "";
+      }
       openings.push({
         id: job._id as string,
         title: job.title,
         clientName: job.clientName,
         leadName: leadOk ? lead!.fullName : "",
         status: (r?.status ?? null) as "pending" | "approved" | "rejected" | null,
+        declinedBy: r?.status === "rejected" ? declinedBy : undefined,
+        declineReason: r?.status === "rejected" ? (r.decisionReason ?? "") : undefined,
       });
     }
     openings.sort((a, b) => `${a.clientName} ${a.title}`.localeCompare(`${b.clientName} ${b.title}`));
