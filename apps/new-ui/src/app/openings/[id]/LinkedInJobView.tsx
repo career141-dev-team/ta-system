@@ -371,10 +371,19 @@ export default function LinkedInJobView() {
     };
   }
   // One backend answer: a refusal in words, or nothing (the lists re-read themselves).
-  const saved = async (call: Promise<unknown>, bold: string, rest: string) => {
-    const d = (await call) as DoorDone | undefined;
-    if (d && !d.ok) say("Not saved", ` - ${d.message}`, true);
-    else say(bold, rest);
+  const saved = async (call: Promise<unknown>, bold: string, rest: string): Promise<boolean> => {
+    try {
+      const d = (await call) as DoorDone | undefined;
+      if (d && !d.ok) {
+        say("Not saved", ` - ${d.message}`, true);
+        return false;
+      }
+      say(bold, rest);
+      return true;
+    } catch {
+      say("Not saved", " - the server could not complete this. Try again.", true);
+      return false;
+    }
   };
   // A LinkedIn link typed in by hand; false = not saved, so the box stays open.
   const saveLink = async (a: Applicant, postId: string, link: string) => {
@@ -513,8 +522,10 @@ export default function LinkedInJobView() {
   };
   const remove = (p: Post) => {
     if (job) {
-      setChosen(ALL);
-      return void saved(doDelete({ postId: p.id }), p.title, " deleted");
+      void saved(doDelete({ postId: p.id }), p.title, " deleted").then((ok) => {
+        if (ok) setChosen(ALL);
+      });
+      return;
     }
     setPosts((list) => list.filter((x) => x.id !== p.id));
     setChosen(ALL);

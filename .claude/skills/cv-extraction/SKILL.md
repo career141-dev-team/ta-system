@@ -279,6 +279,7 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` or any 
 - 2026-10-23 8c8cc77 secure candidate CV access (`mayOpenCv`/`mayChangeCv` on direct routes).
 - 2026-10-26 138de24 fair queue `cvExtractionQueue` after 800 CVs took 20-25 min; 56768fa urgent slot for HH/Scoop; 8942ad5 failures say why; ef9df4f one malformed list no longer rejects a CV; a730c71 re-upload of a failed CV is read.
 - 2026-10-28 DeepSeek reasoning off for CV tasks + cut-off JSON retried ("not readable JSON (323 characters)"); Try again / Remove on failed HH and Scoop cards.
+- 2026-12-14 `sanjeev200009/qa-a6-a8`: `ta/scoopUpload:fileScoop` upserts a `linkVault` row (`sourcingChannel: "SCOOP"`, `outcome: "cv_received"`) so Scoops CVs appear in L sheets; `status` tracks up to 50 uploads.
 
 ## Unreadable scans (3 Nov)
 
@@ -291,9 +292,9 @@ When `ANTHROPIC_API_KEY` is set on Convex and `C141_LLM_PROVIDER` is not `openro
 **Haiku only, and cached (5 Nov 2026, later):** with the key set there is no other model behind it: the adapter ignores the caller's model name, the DeepSeek and NVIDIA fallbacks and the CLI vision bridge (`callHaikuVisionOCR` returns "") are not used, so a Haiku failure throws after its 2 tries. The system prompt is sent as a block with `cache_control: ephemeral`; measured on the API, prompts of about 770 tokens and up are cached (473 is not), so the ~1,000-token structuring prompt is read from cache on repeats within the 5-minute window. A `cache_control` on a user content part is passed through for a repeated job block.
 
 <!-- skill-meta
-verified-commit: 779cec97
-verified-hash: 25cdb349595e7792c592fed0c60fcdd551fdbe0d
-verified-date: 2026-12-11
+verified-commit: 084c50dc
+verified-hash: 651ca618d2551ad4b0aa76e459a580e816553574
+verified-date: 2026-12-14
 sources:
   convex/candidates/place.ts
   src/components/HhUpload.tsx

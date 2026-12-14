@@ -103,7 +103,8 @@ const OPEN_SET = 3;
 const CAN_ACT = true;
 
 // The TA System's own limits for a scoop upload (ScoopUpload.tsx).
-const MAX_FILES = 10;
+const MAX_FILES = 30;
+const UPLOAD_CONCURRENCY = 3;
 const MAX_BYTES = 10 * 1048576;
 const CV_FILE = /\.(pdf|docx?)$/i;
 
@@ -267,7 +268,7 @@ export default function ScoopsView() {
         state: "reading" as const,
         live: true,
         uploading: true,
-        label: "Uploading CV…",
+        label: "Waiting to upload…",
         progress: 2,
         sentBy: sentBy || undefined,
       })),
@@ -276,9 +277,12 @@ export default function ScoopsView() {
       setUploads((all) => all.map((x) => (x.id === tempId ? { ...x, ...patch } : x)));
     let sent = 0;
     let failedCount = 0;
-    await Promise.all(
-      entries.map(async ({ file: f, tempId }) => {
+    let next = 0;
+    const worker = async () => {
+      while (next < entries.length) {
+        const { file: f, tempId } = entries[next++];
         try {
+          patchRow(tempId, { label: "Uploading CV…", progress: 3 });
           const u = (await uploadUrl({})) as { ok: boolean; url?: string; message?: string } | undefined;
           if (!u?.ok || !u.url) throw new Error(u?.message ?? "Could not start the upload.");
           patchRow(tempId, { label: "Uploading CV…", progress: 4 });
@@ -302,8 +306,9 @@ export default function ScoopsView() {
             ),
           );
         }
-      }),
-    );
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, entries.length) }, worker));
     if (sent) say(` - the real progress shows below.`, `${sent} CV${sent === 1 ? "" : "s"} sent for reading`);
     if (failedCount) say(`${failedCount} not sent - see the reason below`, undefined, true);
   };
@@ -586,7 +591,7 @@ export default function ScoopsView() {
     if (!CAN_ACT) return;
     if (gate) return say(gate + " Start it on Today, then upload scoops.", undefined, true);
     const all = Array.from(files);
-    const fits = all.filter((f) => CV_FILE.test(f.name) && f.size <= MAX_BYTES);
+    const fits = all.filter((f) => CV_FILE.test(f.name) && f.size > 0 && f.size <= MAX_BYTES);
     const ok = fits.slice(0, MAX_FILES);
     // Every file left out is named, signed in too: they used to vanish with no word (QA 9 Dec).
     const outs = all.filter((f) => !fits.includes(f));
@@ -854,7 +859,7 @@ export default function ScoopsView() {
               </button>
               <div className="min-w-0">
                 <p className="text-[max(1.15rem,14px)] font-medium text-ink">{dragging ? "Drop to upload" : "Drop scoop CVs here"}</p>
-                <p className="text-[max(0.9625rem,12.5px)] text-ink-2">PDF or Word · up to 10 at once · 10 MB each</p>
+                <p className="text-[max(0.9625rem,12.5px)] text-ink-2">PDF or Word · up to {MAX_FILES} at once · 10 MB each</p>
               </div>
               <div className="ml-auto flex flex-wrap items-center gap-[max(1.5rem,10px)]">
                 <PillMenu
@@ -914,7 +919,7 @@ export default function ScoopsView() {
                       <div className="flex flex-wrap items-center gap-x-[max(0.8rem,8px)] gap-y-1">
                         <span className="min-w-0 truncate font-medium text-ink">{u.name || u.file}</span>
                         {u.state === "failed" ? (
-                          <span className="rounded-full bg-danger-soft px-2 text-caption font-medium text-danger">{u.fault === "you" ? "Needs your action" : u.note ? "On our side" : "Could not be read"}</span>
+                          <span className="rounded-full bg-danger-soft px-2 text-caption font-medium text-danger">Could not be read</span>
                         ) : (
                           <span className={u.attention ? "text-warn" : u.state === "done" ? "text-success" : "text-ink-2"}>{u.label ?? (u.state === "done" ? "Read and added" : "Reading")}</span>
                         )}
