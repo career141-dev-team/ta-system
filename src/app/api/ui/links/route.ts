@@ -14,6 +14,7 @@
  */
 import { after, NextRequest, NextResponse } from "next/server";
 import { matchUnchecked } from "@/lib/cvMatch";
+import { rowHasCv } from "@/lib/linkRowHasCv";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import {
   addLeadNote, addLink, addLinkLevel, addLinksBulk, addLinksToPipeline, addLinkTaNote, addLinkToPipeline, assignSelectedWorkLocations,
@@ -132,7 +133,7 @@ export async function GET(req: NextRequest) {
         outcome: r.outcome,
         why: declined?.note ?? null,
         eye: !!r.isEyeMarked,
-        hasCv: r.cvMatch?.hasCv ?? !!r.candidateId,
+        hasCv: rowHasCv(r),
         // The linked candidate, so the new UI's "View CV" opens their real CV through
         // /api/ui/cv?candidate= (which checks the reader may open it) - 23 Nov 2026.
         cvId: r.candidateId ?? null,
