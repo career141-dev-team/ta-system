@@ -9,7 +9,7 @@
 // link, the workday checks refresh, and the mailbox re-read for a new link.
 
 import { v } from "convex/values";
-import { mutation, query, type MutationCtx } from "../_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { mapUser } from "../../src/data/convex/map";
@@ -226,17 +226,46 @@ export const setPostStatus = mutation({
   },
 });
 
+const DELETE_DETACH_BATCH = 200;
+
 export const deletePost = mutation({
   args: { postId: v.string() },
   handler: async (ctx, args): Promise<Done> => {
     const p = await postFor(ctx, args.postId);
     if (!p.ok) return p;
     // Its applicants stay on the opening, filed under no post (store.ts deleteJobPost).
-    const apps = await ctx.db.query("applications").withIndex("by_jobPostId", (q) => q.eq("jobPostId", p.postId)).collect();
+    // Bounded batch so a post with hundreds of applicants does not hit Convex's
+    // per-mutation read/write limits (QA 14 Dec 2026); the rest detach in the background.
+    const apps = await ctx.db
+      .query("applications")
+      .withIndex("by_jobPostId", (q) => q.eq("jobPostId", p.postId))
+      .take(DELETE_DETACH_BATCH);
     for (const a of apps) await ctx.db.patch(a._id, { jobPostId: undefined });
     await ctx.db.delete(p.postId);
+    if (apps.length === DELETE_DETACH_BATCH) {
+      await ctx.scheduler.runAfter(0, internal.ui.posts.detachDeletedPostApps, { postId: p.postId });
+    }
     await refreshWorkdayChecks(ctx, p.post.openingId, p.user._id);
-    return { ok: true, message: apps.length ? `Post deleted. Its ${apps.length} CVs stay on the job.` : "Post deleted." };
+    return {
+      ok: true,
+      message: apps.length
+        ? `Post deleted. Its ${apps.length === DELETE_DETACH_BATCH ? `${DELETE_DETACH_BATCH}+` : apps.length} CVs stay on the job.`
+        : "Post deleted.",
+    };
+  },
+});
+
+export const detachDeletedPostApps = internalMutation({
+  args: { postId: v.id("jobPosts") },
+  handler: async (ctx, args) => {
+    const apps = await ctx.db
+      .query("applications")
+      .withIndex("by_jobPostId", (q) => q.eq("jobPostId", args.postId))
+      .take(DELETE_DETACH_BATCH);
+    for (const a of apps) await ctx.db.patch(a._id, { jobPostId: undefined });
+    if (apps.length === DELETE_DETACH_BATCH) {
+      await ctx.scheduler.runAfter(0, internal.ui.posts.detachDeletedPostApps, { postId: args.postId });
+    }
   },
 });
 

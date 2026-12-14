@@ -17,7 +17,8 @@ import { enqueueExtraction } from "../cvs/cvUploads";
 import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { mapUser } from "../../src/data/convex/map";
-import { requireActor, assertJobAccess, optionalActor, WORKS_THE_DESK } from "./guard";
+import { requireActor, assertJobAccess, optionalActor, isDeskWideUser, WORKS_THE_DESK } from "./guard";
+import { profileSlug } from "../lib/samePerson";
 import { toTaStage } from "./stages";
 import { isScoopSender, scoopFlag } from "../lib/scoopMail";
 import { friendlyUploadError, uploadProgress } from "../lib/cvUploadProgress";
@@ -147,6 +148,47 @@ export const fileScoop = internalMutation({
       // Said on the upload card, or the same person's card just changes and one CV seems to have vanished.
       await ctx.db.patch(upload._id, { routeNote: `Already on this opening as ${candidate.fullName ?? "this person"} - no second card was added.` });
     }
+    // On the L sheets (linkVault), so a scoop CV shows in Excel Tables like headhunted CVs (QA 14 Dec 2026).
+    const rows = await ctx.db
+      .query("linkVault")
+      .withIndex("by_opening", (q) => q.eq("openingId", jobId))
+      .collect();
+    const slug = profileSlug(candidate.linkedinUrl);
+    let linked = rows.find((r) => r.candidateId === candidate._id && r.addedBy === upload.scoopedBy);
+    for (const r of rows) {
+      if (linked) break;
+      if (r.candidateId !== candidate._id) continue;
+      const adder = await ctx.db.get(r.addedBy);
+      if (adder && isDeskWideUser(adder)) linked = r;
+    }
+    const profiles = slug ? rows.filter((r) => !r.candidateId && r.addedBy === upload.scoopedBy && profileSlug(r.linkedinUrl) === slug) : [];
+    const row = linked ?? (profiles.length === 1 ? profiles[0] : undefined);
+    if (row) {
+      if (upload.workLocationId && !row.workLocationId) await ctx.db.patch(row._id, { workLocationId: upload.workLocationId, level: null });
+      if (!row.candidateId) await ctx.db.patch(row._id, { candidateId: candidate._id });
+      if (row.outcome !== "shortlisted" && row.outcome !== "cv_received") {
+        await ctx.db.patch(row._id, { outcome: "cv_received" });
+      }
+    } else {
+      await ctx.db.insert("linkVault", {
+        openingId: jobId,
+        workLocationId: upload.workLocationId,
+        addedBy: upload.scoopedBy,
+        linkedinUrl: candidate.linkedinUrl ?? "",
+        name: candidate.fullName ?? null,
+        title: candidate.currentTitle ?? candidate.currentJobTitle ?? null,
+        company: candidate.currentEmployer ?? null,
+        isEyeMarked: false,
+        phoneNumber: candidate.phone ?? null,
+        phoneSource: candidate.phone ? "internal_db" : null,
+        sourcingChannel: "SCOOP",
+        outcome: "cv_received",
+        candidateId: candidate._id,
+        conversationLog: [],
+        createdAt: Date.now(),
+      } as never);
+    }
+
     return { handled: true };
   },
 });
@@ -157,7 +199,7 @@ export const status = internalQuery({
   handler: async (ctx, args) => {
     await optionalActor(ctx, args.actorId);
     const out = [];
-    for (const raw of args.cvUploadIds.slice(0, 20)) {
+    for (const raw of args.cvUploadIds.slice(0, 50)) {
       const id = ctx.db.normalizeId("cvUploads", raw);
       const upload = id ? await ctx.db.get(id) : null;
       if (!upload) {

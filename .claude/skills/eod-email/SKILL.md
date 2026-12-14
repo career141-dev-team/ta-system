@@ -315,9 +315,9 @@ Short hashes from `git log`; dates are commit dates.
 - 2026-12-11 The Prepared CV box attached to these emails now prints `AGE - n` when the age is known; an age the TA changes on the email goes into that attachment.
 
 <!-- skill-meta
-verified-commit: cc2565db
-verified-hash: 2dd72c1870f0dce5eeeb030ad30d3bd6737d2cba
-verified-date: 2026-12-11
+verified-commit: 5df9f249
+verified-hash: dd6be701aac91b5792f6eb23ad7e63468ec54ba5
+verified-date: 2026-12-14
 sources:
   src/app/openings/[id]/eod/page.tsx
   src/app/openings/[id]/midday/page.tsx

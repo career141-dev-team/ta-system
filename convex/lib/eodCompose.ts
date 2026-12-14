@@ -106,9 +106,10 @@ export async function effortRow(
   }
   const scouted = vault.filter(
     (v) =>
-      ((v.addedBy as string) === me && v.createdAt >= since && v.createdAt < until) ||
-      ((v.addedBy as string) === me && (v.outcomeAt ?? 0) >= since && (v.outcomeAt ?? 0) < until) ||
-      v.conversationLog.some((l) => (l.by as string) === me && l.at >= since && l.at < until),
+      v.sourcingChannel !== "SCOOP" &&
+      (((v.addedBy as string) === me && v.createdAt >= since && v.createdAt < until) ||
+        ((v.addedBy as string) === me && (v.outcomeAt ?? 0) >= since && (v.outcomeAt ?? 0) < until) ||
+        v.conversationLog.some((l) => (l.by as string) === me && l.at >= since && l.at < until)),
   ).length;
   const headhunted = headhuntedCandidates(vault.map((v) => ({ candidateId: (v.candidateId ?? null) as string | null })) as never);
   const count: Record<EffortBucket, number> = { backUp: 0, addOns: 0, scoop: 0, da: 0, post: 0, l: 0 };

@@ -596,7 +596,7 @@ export const scoopStatus = query({
     }
     const mine: string[] = [];
     const raw = new Map<string, string | undefined>();
-    for (const id of args.cvUploadIds.slice(0, 20)) {
+    for (const id of args.cvUploadIds.slice(0, 50)) {
       const key = ctx.db.normalizeId("cvUploads", id);
       const up = key ? await ctx.db.get(key) : null;
       if (up && up.scoopedBy === user._id) {

@@ -89,6 +89,17 @@ function JdScreen({ live }: { live?: LiveJdData }) {
   const canEdit = CAN_WRITE;
   // A real JD is edited as its own text (lossless); one press of Done saves it through the door.
   const saveJd = useDoorMutation(door.saveJd);
+  const saveCheck = useDoorMutation(door.saveCheck);
+  const autoReviewed = useRef<string | null>(null);
+  // Opening an already-approved JD counts as reviewing it (QA 14 Dec 2026),
+  // so TAs sent here from End of Day do not have to return to Today to click "I reviewed the JD".
+  useEffect(() => {
+    if (!live || !live.approved) return;
+    const key = `${live.job}:${live.markdown}`;
+    if (autoReviewed.current === key) return;
+    autoReviewed.current = key;
+    void saveCheck({ jobId: live.job, kind: "jd" }).catch(() => {});
+  }, [live, saveCheck]);
   const [rawText, setRawText] = useState("");
   const [saving, setSaving] = useState(false);
   const me = useMe();

@@ -254,11 +254,12 @@ Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex impor
 - 2026-10-26 `56768fa` (PR #293, `0a5d8c4`) urgent lane: a TA's own HH/Scoop upload is read first with a slot kept for it; `enqueueExtraction` called inside the upload mutation (reading queue itself came in `138de24`, same day).
 - 2026-10-28 `d34d9a6` a scoop moved to Follow-up or Director Shortlist gets the opening's only active work location (`placeInOnlyLocation` in `ta/applications.ts`); Try again / Remove on failed scoop cards (`ta/hhUpload:retry`).
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
+- 2026-12-14 `sanjeev200009/qa-a6-a8` (QA A6): `ScoopsView.tsx` now queues uploads 3 at a time (up to 30 CVs), refuses 0-byte files before upload, and shows `"Could not be read"` on failed/scanned CVs with Try again. `ta/scoopUpload:status` and `ui/opening:scoopStatus` track up to 50 uploads. `ta/scoopUpload:fileScoop` now upserts a `linkVault` row (`sourcingChannel: "SCOOP"`, `outcome: "cv_received"`) so Scoops CVs appear in Excel Tables (L sheets).
 
 <!-- skill-meta
-verified-commit: 78ef8bd4
-verified-hash: f98f0608b0b8836543dfa0eb1fc2d5e5b1dfc54a
-verified-date: 2026-12-11
+verified-commit: 5df9f249
+verified-hash: 670016eb9e6e9adf28c0065c6a5bdc46953b9ec0
+verified-date: 2026-12-14
 sources:
   convex/ta/scoopUpload.ts
   convex/lib/scoopMail.ts

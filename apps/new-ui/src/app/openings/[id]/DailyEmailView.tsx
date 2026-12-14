@@ -331,7 +331,7 @@ function researchProblem(link: string) {
     !["chatgpt.com", "www.chatgpt.com", "chat.openai.com"].includes(u.hostname)
   )
     return "Use a chatgpt.com share link.";
-  if (!/^\/share\/(e\/)?[\w-]{8,}/.test(u.pathname))
+  if (!/^\/share\/(e\/)?[\w-]{8,}\/?$/.test(u.pathname))
     return "Use the Share link, not the chat's own address.";
   return null;
 }
