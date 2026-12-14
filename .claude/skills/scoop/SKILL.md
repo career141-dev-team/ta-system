@@ -257,8 +257,8 @@ Repo hard rules that apply: never run `convex deploy`/`convex run`/`convex impor
 - 2026-12-14 `sanjeev200009/qa-a6-a8` (QA A6): `ScoopsView.tsx` now queues uploads 3 at a time (up to 30 CVs), refuses 0-byte files before upload, and shows `"Could not be read"` on failed/scanned CVs with Try again. `ta/scoopUpload:status` and `ui/opening:scoopStatus` track up to 50 uploads. `ta/scoopUpload:fileScoop` now upserts a `linkVault` row (`sourcingChannel: "SCOOP"`, `outcome: "cv_received"`) so Scoops CVs appear in Excel Tables (L sheets).
 
 <!-- skill-meta
-verified-commit: 084c50dc
-verified-hash: f4bdeac253b093560b3af058869bfe35c9e836e1
+verified-commit: 5df9f249
+verified-hash: 670016eb9e6e9adf28c0065c6a5bdc46953b9ec0
 verified-date: 2026-12-14
 sources:
   convex/ta/scoopUpload.ts

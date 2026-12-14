@@ -61,7 +61,7 @@ export async function requiredChecks(ctx: QueryCtx | MutationCtx, day: Doc<"taWo
   ]);
   const postEvidence = post ? postRows.filter(p => p.table === "jobPosts" && p.version === post.externalUrl).sort((a,b) => b.at-a.at)[0] : undefined;
   const suggestionEvidence = suggestionRows.filter(p => p.table === "profileSuggestions" && latest.some(s => s._id === p.recordId && s.status === p.version)).sort((a,b) => b.at-a.at)[0];
-  const unique = [...new Map(links.filter(l => !!linkKey(l.linkedinUrl)).sort((a,b) => b.createdAt-a.createdAt)
+  const unique = [...new Map(links.filter(l => l.sourcingChannel !== "SCOOP" && !!linkKey(l.linkedinUrl)).sort((a,b) => b.createdAt-a.createdAt)
     .map(l => [linkKey(l.linkedinUrl) ?? l.linkedinUrl, l])).values()].sort((a,b) => a.createdAt-b.createdAt);
   const sentIds = new Set(rounds.filter(r => r.kind === "director" && !r.recoveryReopenedAt).flatMap(r => r.applicationIds as string[]));
   const since = workSessionStart(entry);

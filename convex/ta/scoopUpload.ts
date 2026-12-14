@@ -164,6 +164,7 @@ export const fileScoop = internalMutation({
     const profiles = slug ? rows.filter((r) => !r.candidateId && r.addedBy === upload.scoopedBy && profileSlug(r.linkedinUrl) === slug) : [];
     const row = linked ?? (profiles.length === 1 ? profiles[0] : undefined);
     if (row) {
+      if (upload.workLocationId && !row.workLocationId) await ctx.db.patch(row._id, { workLocationId: upload.workLocationId, level: null });
       if (!row.candidateId) await ctx.db.patch(row._id, { candidateId: candidate._id });
       if (row.outcome !== "shortlisted" && row.outcome !== "cv_received") {
         await ctx.db.patch(row._id, { outcome: "cv_received" });
@@ -171,6 +172,7 @@ export const fileScoop = internalMutation({
     } else {
       await ctx.db.insert("linkVault", {
         openingId: jobId,
+        workLocationId: upload.workLocationId,
         addedBy: upload.scoopedBy,
         linkedinUrl: candidate.linkedinUrl ?? "",
         name: candidate.fullName ?? null,

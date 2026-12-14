@@ -292,8 +292,8 @@ When `ANTHROPIC_API_KEY` is set on Convex and `C141_LLM_PROVIDER` is not `openro
 **Haiku only, and cached (5 Nov 2026, later):** with the key set there is no other model behind it: the adapter ignores the caller's model name, the DeepSeek and NVIDIA fallbacks and the CLI vision bridge (`callHaikuVisionOCR` returns "") are not used, so a Haiku failure throws after its 2 tries. The system prompt is sent as a block with `cache_control: ephemeral`; measured on the API, prompts of about 770 tokens and up are cached (473 is not), so the ~1,000-token structuring prompt is read from cache on repeats within the 5-minute window. A `cache_control` on a user content part is passed through for a repeated job block.
 
 <!-- skill-meta
-verified-commit: 084c50dc
-verified-hash: 651ca618d2551ad4b0aa76e459a580e816553574
+verified-commit: 5df9f249
+verified-hash: 386fe22cc0627e0b72679d4403dfa2fe3eb1553a
 verified-date: 2026-12-14
 sources:
   convex/candidates/place.ts

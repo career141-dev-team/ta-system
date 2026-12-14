@@ -20,6 +20,21 @@ const scoopUpload = read("convex/ta/scoopUpload.ts");
 assert.match(scoopUpload, /cvUploadIds\.slice\(0, 50\)/, "scoopUpload.status tracks up to 50 uploads");
 assert.match(scoopUpload, /ctx\.db\.insert\("linkVault"/, "fileScoop adds scoop CVs to linkVault (L sheets)");
 assert.match(scoopUpload, /sourcingChannel: "SCOOP"/, "linkVault row marks SCOOP channel");
+assert.match(scoopUpload, /workLocationId: upload\.workLocationId/, "fileScoop sets workLocationId on linkVault row");
+
+// A6 review: SCOOP rows in linkVault must NOT count as LinkedIn work.
+const targetsSrc = read("convex/ta/targets.ts");
+assert.match(targetsSrc, /linksToday: links\.filter\(\(l\) => l\.sourcingChannel !== "SCOOP"\)\.length/, "targets.linksToday excludes SCOOP rows");
+
+const eodComposeSrc = read("convex/lib/eodCompose.ts");
+assert.match(eodComposeSrc, /const scouted = vault\.filter\(\s*\(v\) =>\s*v\.sourcingChannel !== "SCOOP"/, "eodCompose scouted excludes SCOOP rows");
+
+const workdayChecksSrc = read("convex/lib/workdayChecks.ts");
+assert.match(workdayChecksSrc, /links\.filter\(l => l\.sourcingChannel !== "SCOOP" && !!linkKey\(l\.linkedinUrl\)\)/, "workdayChecks excel_profiles excludes SCOOP rows");
+
+// JD review auto-confirmation when opening an approved JD.
+const jdViewSrc = read("apps/new-ui/src/app/openings/[id]/JobDescriptionView.tsx");
+assert.match(jdViewSrc, /saveCheck\(\{ jobId: live\.job, kind: "jd" \}\)/, "JobDescriptionView auto-confirms approved JD review");
 
 const uiOpening = read("convex/ui/opening.ts");
 assert.match(uiOpening, /cvUploadIds\.slice\(0, 50\)/, "ui/opening:scoopStatus tracks up to 50 uploads");

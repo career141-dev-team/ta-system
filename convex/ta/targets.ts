@@ -57,7 +57,7 @@ async function build(ctx: QueryCtx, jobId: Id<"jobs">, userId: Id<"users">, sinc
     cvsPerDay: target?.cvsPerDay ?? null,
     linksPerDay: target?.linksPerDay ?? null,
     cvsToday: cvs.length,
-    linksToday: links.length,
+    linksToday: links.filter((l) => l.sourcingChannel !== "SCOOP").length,
   };
 }
 
