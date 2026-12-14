@@ -183,30 +183,31 @@ export const localOf = (p: { country?: string | null; nationality?: string | nul
 export const DEGREE_GROUPS = [
   "PhD", "MBA", "M.Sc", "MA", "Master's (general)",
   "MBBS", "LLB", "B.Tech / B.E", "B.Sc", "BBA", "B.Com", "BA", "Bachelor's (general)",
-  "Professional", "HND", "Diploma", "Foundation", "Certificate", "A/L", "O/L", "Other",
+  "Professional", "HND", "Diploma", "Foundation", "Certificate", "A/L", "O/L", "School", "Other",
 ] as const;
 
 const DEGREE_RULES: [string, RegExp][] = [
   ["PhD", /\b(phd|dphil|dba|doctor of business administration|doctor of philosophy|doctorate|doctoral)\b/],
-  ["MBA", /\b(mba|master of business administration)\b/],
-  ["M.Sc", /\b(msc|m sc|master of science)\b/],
-  ["MA", /\b(master of arts|ma)\b/],
-  ["Master's (general)", /\b(masters?|master of|master in|meng|m eng|mcom|m com|mtech|m tech|mphil|m phil|llm|mca|mpa|med|postgraduate|pgd)\b/],
+  ["MBA", /\b(mba|emba|executive mba|master of business administration)\b/],
+  ["M.Sc", /\b(msc|m sc|master of science)\b|^ms$/],
+  ["MA", /\bmaster of arts\b|^ma\b/],
+  ["Master's (general)", /\b(masters?|master of|master in|meng|m eng|mcom|m com|mtech|m tech|mphil|m phil|llm|mca|mpa|med|pgdm|pgdba|post\s*graduate(?:\s+diploma)?|pgd)\b/],
   ["MBBS", /\b(mbbs|bds|doctor of medicine)\b/],
-  ["LLB", /\b(llb|bachelor of laws)\b/],
-  ["B.Tech / B.E", /\b(btech|b tech|bachelor of technology|bachelor of engineering|beng|b eng|be)\b/],
-  ["B.Sc", /\b(bsc|b sc|bachelor of science)\b/],
+  ["LLB", /\b(llb|bachelor of laws|attorney at law)\b/],
+  ["B.Tech / B.E", /\b(btech|b tech|bachelor of technology|bachelor of (?:[a-z]+\s+){0,3}engineering|beng|b eng|be)\b/],
+  ["B.Sc", /\b(bsc|b sc|bachelor of science|bachelor of computer science)\b|^bs$/],
   ["BBA", /\b(bba|bbm|bachelor of business administration|bachelor of business management)\b/],
   ["B.Com", /\b(bcom|b com|bachelor of commerce)\b/],
   ["BA", /\b(bachelor of arts|ba)\b/],
   ["Bachelor's (general)", /\b(bachelors?|bit|bis|bca|bed|barch|bpharm|undergraduate|degree)\b/],
-  ["Professional", /\b(ca|cima|acca|aca|cfa|cpa|aat|cim|cipm|slim|pmp|chartered|icasl|cma|acma|cgma|fcma|fcca|pqhrm|icma|icai|cisa|cissp)\b/],
+  ["Professional", /\b(ca|cima|acca|aca|fca|cfa|cpa|aat|cim|cipm|cqhrm|slim|pmp|chartered|icasl|cma|acma|cgma|fcma|fcca|pqhrm|icma|icai|cisa|cissp|associate member|passed finalist|professional qualification)\b/],
   ["HND", /\b(hnd|higher national diploma|hnc|ndt|hnba|hnde|hnda|hndit)\b/],
   ["Diploma", /\b(diploma|dip|nvq)\b/],
   ["Foundation", /\b(foundation)\b/],
   ["Certificate", /\b(certificate|cert)\b/],
-  ["A/L", /\b(gce advanced level|gce a l|advanced level|a l|a level)\b/],
-  ["O/L", /\b(gce ordinary level|gce o l|ordinary level|o l|o level)\b/],
+  ["A/L", /\b(gce\s+advanc(?:ed|e)\s+level|gce\s+a\s+l|advanc(?:ed|e)\s+level|a\s+l|a\s+level)\b/],
+  ["O/L", /\b(gce\s+ordinary\s+level|gce\s+o\s+l|ordinary\s+level|o\s+l|o\s+level)\b/],
+  ["School", /\b(hsc|ssc|matric(?:ulation)?|10th|12th|high school|secondary education|intermediate)\b/],
 ];
 
 /** Normalises any degree spelling into one canonical group (empty string -> ""). */
@@ -262,32 +263,34 @@ export function collegeKey(text: string | null | undefined): string {
   return clean;
 }
 
-/** ~26 canonical industry groups for the Industries picker (14 Dec 2026). */
+/** Canonical industry groups for the Industries picker (14 Dec 2026). */
 export const INDUSTRY_GROUPS = [
   "Banking & Finance", "Insurance", "Apparel & Textile", "Manufacturing", "FMCG",
   "Retail", "Hospitality", "Healthcare", "Pharma", "Logistics & Supply Chain",
   "Construction & Real Estate", "Telecom", "IT & Software", "BPO", "Education",
   "Automotive", "E-commerce", "Media & Marketing", "Energy", "Oil & Gas",
-  "Agriculture", "Aviation", "Food & Beverage", "Government", "Consulting", "Other",
+  "Agriculture", "Aviation", "Food & Beverage", "Government", "Consulting",
+  "HR & Recruitment", "Sales & Customer Service", "Legal", "Mining",
+  "Security & Defence", "Printing & Packaging", "Beauty & Cosmetics", "Other",
 ] as const;
 
 const INDUSTRY_RULES: [string, RegExp][] = [
-  ["Banking & Finance", /\b(bank(?:ing)?|financial services?|finance|bfsi|microfinance|leasing|fintech|investment|capital markets?|wealth management|accounting|audit|tax)\b/],
+  ["Banking & Finance", /\b(bank(?:ing|s)?|financial services?|finance|bfsi|microfinance|leasing|fintech|investment|capital markets?|wealth management|accounting|audit(?:ing)?|tax(?:ation)?)\b/],
   ["Insurance", /\b(insurance|insurtech|underwriting|actuarial)\b/],
   ["Apparel & Textile", /\b(apparel|textiles?|garments?|clothing|fashion|knitwear|fabric|footwear)\b/],
-  ["IT & Software", /\b(it|i\.t\.|information technology|software|saas|tech(?:nology)?|computer|cybersecurity|cloud|ai|data science|digital)\b/],
+  ["IT & Software", /\b(it|i\.t\.|information technology|software(?:\s+(?:engineering|development))?|saas|tech(?:nology)?|computer|cybersecurity|cloud|ai|data science)\b/],
   ["BPO", /\b(bpo|kpo|shared services?|outsourcing|call cent(?:re|er)|contact cent(?:re|er))\b/],
   ["Telecom", /\b(telecom(?:munications?)?|mobile network|isp)\b/],
-  ["FMCG", /\b(fmcg|fast moving consumer goods?|consumer goods?|consumer packaged)\b/],
-  ["Food & Beverage", /\b(food|beverage|f&b|dairy|confectionery|bakery|tea|coffee|brewery|spices)\b/],
+  ["FMCG", /\b(fmcg|fast moving consumer goods?|consumer goods?|consumer packaged|tobacco)\b/],
+  ["Food & Beverage", /\b(food|beverages?|f&b|dairy|confectionery|bakery|tea|coffee|brewery|spices)\b/],
   ["Retail", /\b(retail|supermarket|hypermarket|merchandising|wholesale|trading|distribution)\b/],
   ["E-commerce", /\b(e-?commerce|online retail|marketplace)\b/],
   ["Hospitality", /\b(hospitality|hotels?|resorts?|tourism|travel|leisure|restaurants?|catering)\b/],
   ["Healthcare", /\b(healthcare|health care|hospitals?|medical|clinical|diagnostics?|nursing|wellness)\b/],
   ["Pharma", /\b(pharma(?:ceuticals?)?|biotech|life sciences?|drugs?)\b/],
-  ["Logistics & Supply Chain", /\b(logistics|supply chain|shipping|freight|maritime|courier|warehousing|transport(?:ation)?|cargo|3pl)\b/],
-  ["Construction & Real Estate", /\b(construction|real estate|property|civil engineering|architecture|infrastructure|building materials?)\b/],
-  ["Manufacturing", /\b(manufacturing|industrial|engineering|factory|production|plastics?|rubber|packaging|chemicals?|steel|cement|electronics)\b/],
+  ["Logistics & Supply Chain", /\b(logistics|supply chain|procurement|shipping|freight|maritime|courier|warehousing|transport(?:ation)?|cargo|3pl)\b/],
+  ["Construction & Real Estate", /\b(construction|real estate|property|civil engineering|architecture|building materials?)\b/],
+  ["Manufacturing", /\b(manufacturing|industrial|factory|production|plastics?|rubber|chemicals?|steel|cement|electronics)\b/],
   ["Education", /\b(education|university|school|academy|edtech|training|higher education)\b/],
   ["Automotive", /\b(automotive|automobile|vehicles?|motors?|tyres?|tires?)\b/],
   ["Media & Marketing", /\b(media|marketing|advertising|pr|public relations|broadcasting|publishing|events?|creative|digital marketing)\b/],
@@ -295,8 +298,15 @@ const INDUSTRY_RULES: [string, RegExp][] = [
   ["Energy", /\b(energy|power|renewable|solar|wind|utilities|electricity)\b/],
   ["Agriculture", /\b(agriculture|agri(?:business)?|plantation|farming|fisheries|aquaculture|livestock|forestry)\b/],
   ["Aviation", /\b(aviation|airlines?|aerospace|airport)\b/],
-  ["Government", /\b(government|public sector|ministry|ngo|non-?profit|charity|development|united nations)\b/],
-  ["Consulting", /\b(consulting|consultancy|advisory|management consulting|professional services?|recruitment|staffing|hr services?)\b/],
+  ["Government", /\b(government|public sector|ministry|ngo|non-?profit|charity|united nations)\b/],
+  ["Consulting", /\b(consulting|consultancy|advisory|management consulting|professional services?)\b/],
+  ["HR & Recruitment", /\b(human resources?|hr|recruitment|staffing|talent acquisition)\b/],
+  ["Sales & Customer Service", /\b(sales|customer service|customer support|client servicing|business development)\b/],
+  ["Legal", /\b(legal|law firm|lawyers?|attorneys?|compliance|corporate secretarial)\b/],
+  ["Mining", /\b(mining|minerals?|quarrying|gems?|jewellery|jewelry)\b/],
+  ["Security & Defence", /\b(security|defence|defense|military|armed forces|surveillance)\b/],
+  ["Printing & Packaging", /\b(printing|packaging|corrugated|offset)\b/],
+  ["Beauty & Cosmetics", /\b(beauty|cosmetics?|skincare|personal care|salon|fragrance)\b/],
 ];
 
 /** Splits long joined industry strings into their canonical groups (14 Dec 2026). */
@@ -306,20 +316,17 @@ export function industryGroups(text: string | null | undefined): string[] {
   const exact = INDUSTRY_GROUPS.find((g) => low(g) === low(raw));
   if (exact) return [exact];
   const found = new Set<string>();
-  // Split on explicit delimiters first; also scan the whole string when >40 chars with no delimiters.
-  const parts = raw.split(/[,;|/]+|\s+(?:&|and)\s+/i).map((s) => s.trim()).filter(Boolean);
-  for (const part of parts) {
-    const clean = part.toLowerCase();
+  const scan = (clean: string) => {
     for (const [group, re] of INDUSTRY_RULES) {
       if (re.test(clean)) found.add(group);
     }
-  }
-  if (!found.size) {
-    const whole = raw.toLowerCase();
-    for (const [group, re] of INDUSTRY_RULES) {
-      if (re.test(whole)) found.add(group);
+    if (/\binfrastructure\b/.test(clean) && !/\b(it|i\.t\.|software|cloud|network|cyber)\b/.test(clean)) {
+      found.add("Construction & Real Estate");
     }
-  }
+  };
+  const parts = raw.split(/[,;|/]+|\s+(?:&|and)\s+/i).map((s) => s.trim()).filter(Boolean);
+  for (const part of parts) scan(part.toLowerCase());
+  if (!found.size) scan(raw.toLowerCase());
   return found.size ? [...found] : ["Other"];
 }
 

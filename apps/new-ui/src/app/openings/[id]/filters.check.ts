@@ -86,6 +86,24 @@ assert.equal(degreeGroup("B.Sc (Hons) in Computer Science"), "B.Sc");
 assert.equal(degreeGroup("CIMA Passed Finalist"), "Professional");
 assert.equal(degreeGroup("Higher National Diploma in IT"), "HND");
 assert.equal(degreeGroup(""), "");
+// Review additions (96,684 live texts):
+assert.equal(degreeGroup("G.C.E Advance Level"), "A/L");
+assert.equal(degreeGroup("GCE A/L"), "A/L");
+assert.equal(degreeGroup("HSC"), "School");
+assert.equal(degreeGroup("12th Standard"), "School");
+assert.equal(degreeGroup("PGDM"), "Master's (general)");
+assert.equal(degreeGroup("Post Graduate Diploma in Marketing"), "Master's (general)");
+assert.equal(degreeGroup("EMBA"), "MBA");
+assert.equal(degreeGroup("Executive MBA"), "MBA");
+assert.equal(degreeGroup("M.S."), "M.Sc");
+assert.equal(degreeGroup("B.S."), "B.Sc");
+assert.equal(degreeGroup("FCA"), "Professional");
+assert.equal(degreeGroup("CQHRM"), "Professional");
+assert.equal(degreeGroup("Attorney-at-Law"), "LLB");
+assert.equal(degreeGroup("Bachelor of Mechanical Engineering"), "B.Tech / B.E");
+assert.equal(degreeGroup("Bachelor of Computer Science"), "B.Sc");
+assert.equal(degreeGroup("CIMA Dip MA"), "Professional");
+assert.equal(degreeGroup("MA Economics"), "MA");
 
 assert.equal(collegeKey("SLIIT"), "sliit");
 assert.equal(collegeKey("Sri Lanka Institute of Information Technology (SLIIT)"), "sliit");
@@ -101,6 +119,23 @@ assert.deepEqual(
 );
 assert.deepEqual(industryGroups("Apparel / Manufacturing"), ["Apparel & Textile", "Manufacturing"]);
 assert.equal(industryGroup("Unknown Niche Sector"), "Other");
+// Review additions (industry groups):
+assert.deepEqual(industryGroups("Software Engineering"), ["IT & Software"]);
+assert.deepEqual(industryGroups("Software Development"), ["IT & Software"]);
+assert.deepEqual(industryGroups("Civil Engineering"), ["Construction & Real Estate"]);
+assert.deepEqual(industryGroups("Digital Marketing"), ["Media & Marketing"]);
+assert.deepEqual(industryGroups("IT Infrastructure"), ["IT & Software"]);
+assert.deepEqual(industryGroups("Auditing"), ["Banking & Finance"]);
+assert.deepEqual(industryGroups("Beverages"), ["Food & Beverage"]);
+assert.deepEqual(industryGroups("Human Resources & Recruitment"), ["HR & Recruitment"]);
+assert.deepEqual(industryGroups("Procurement"), ["Logistics & Supply Chain"]);
+assert.deepEqual(industryGroups("Tobacco"), ["FMCG"]);
+assert.deepEqual(industryGroups("Cosmetics"), ["Beauty & Cosmetics"]);
+assert.deepEqual(industryGroups("Printing & Packaging"), ["Printing & Packaging"]);
+assert.deepEqual(industryGroups("Legal"), ["Legal"]);
+assert.deepEqual(industryGroups("Mining"), ["Mining"]);
+assert.deepEqual(industryGroups("Security & Defence"), ["Security & Defence"]);
+assert.deepEqual(industryGroups("Sales & Customer Service"), ["Sales & Customer Service"]);
 
 // Legacy saved filters map through canonical helpers on read.
 const migrated = readFilters(JSON.stringify({ lists: { qualifications: ["b.tech", "M.B.A."], industries: ["bfsi", "Banking & Finance"] } }));

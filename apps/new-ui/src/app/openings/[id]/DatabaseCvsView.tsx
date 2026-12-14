@@ -265,7 +265,8 @@ export type SearchResults = {
 /** A search card as this page reads a person: 99 months there means notice not on file. */
 const fromSearch = (p: Person): Person => {
   const unknown = !(p.notice < 99);
-  return { ...p, notice: unknown ? Number.NaN : p.notice, noticeDays: p.noticeDays ?? (unknown ? Number.NaN : p.notice * 30), quals: p.quals ?? [] };
+  const qual = (p as { qualification?: string }).qualification;
+  return { ...p, notice: unknown ? Number.NaN : p.notice, noticeDays: p.noticeDays ?? (unknown ? Number.NaN : p.notice * 30), quals: p.quals ?? (qual ? [qual] : []), school: p.school };
 };
 
 export default function DatabaseCvsView({ search }: { search?: SearchResults }) {
