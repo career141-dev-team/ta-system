@@ -3,7 +3,7 @@ import { after, NextResponse } from "next/server";
 import { cvPdfInfo, keepCvPdf } from "@/data/convex/backend";
 import type { User } from "@/data/types";
 import { isConvex } from "@/data/mode";
-import { cvBytes, cvDirectLink, cvStream, mayOpenCv } from "@/lib/cvAccess";
+import { cvBytes, cvDirectLink, cvOwnerOtherTa, cvStream, mayOpenCv } from "@/lib/cvAccess";
 import { isWordFile, wordToPdf } from "@/lib/wordToPdf";
 
 /**
@@ -20,7 +20,11 @@ export async function serveCv(
   appId: string | null,
   opts: { download: boolean; pdf: boolean; stream?: boolean; link?: boolean; step?: (name: string) => void },
 ): Promise<NextResponse> {
-  if (!mayOpenCv(user, candidateId, appId)) return new NextResponse("Not found.", { status: 404 });
+  if (!mayOpenCv(user, candidateId, appId)) {
+    const owner = cvOwnerOtherTa(user, appId);
+    if (owner) return new NextResponse(`Shortlisted by ${owner}`, { status: 403 });
+    return new NextResponse("Not found.", { status: 404 });
+  }
 
   if (!isConvex()) {
     return new NextResponse("CV files are held by the candidate database, which this build is not connected to.", {

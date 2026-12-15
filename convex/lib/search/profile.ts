@@ -152,7 +152,7 @@ export function yearsFromJobs(jobs: ProfileJob[], today = now()): { years: numbe
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9+#&./ -]+/g, " ").replace(/\s+/g, " ").trim();
 
 /** Turn Haiku's answer into a checked profile. Anything off-list is dropped and noted as a gap. */
-export function finishProfile(rec: { id: string; cvText: string; cvDate: string; taYears: number | null; mergedInto: string | null; cvFileMissing: boolean }, raw: Raw | null): Profile {
+export function finishProfile(rec: { id: string; cvText: string; cvDate: string; taYears: number | null; mergedInto: string | null; cvFileMissing: boolean; asOf?: Date | null }, raw: Raw | null): Profile {
   const gaps: string[] = [];
   const r = raw ?? {};
   const roles = (r.roles ?? []).filter((x) => ROLE_BY_ID.has(x)).slice(0, 2);
@@ -203,10 +203,13 @@ export function finishProfile(rec: { id: string; cvText: string; cvDate: string;
   if (!gender) gaps.push("gender");
   if (!dob) gaps.push("dob");
 
-  // Years: a TA's figure wins; else the dates; else what the CV claims.
-  const counted = yearsFromJobs(jobs.filter((j) => !sideJob(j)));
+  // Years: a TA's figure wins; else the dates; else what the CV claims. An old CV from the
+  // library (15 Dec 2026) passes asOf = its own date, so "2012 to present" on a 2013 CV is
+  // about a year, not 13 (the 200-CV trial gave one such person 17.9).
+  const asOf = rec.asOf && rec.asOf < now() ? rec.asOf : now();
+  const counted = yearsFromJobs(jobs.filter((j) => !sideJob(j)), asOf);
   const side = jobs.filter(sideJob);
-  const freelanceYears = side.length ? yearsFromJobs(side).years : null;
+  const freelanceYears = side.length ? yearsFromJobs(side, asOf).years : null;
   let years = counted.years, yearsSource: Profile["yearsSource"] = years != null ? "job_dates" : null;
   if (rec.taYears != null) { years = rec.taYears; yearsSource = "ta"; }
   else if (years == null && typeof r.statedYears === "number") { years = r.statedYears; yearsSource = "stated"; }
