@@ -201,6 +201,7 @@ import type * as lib_sharePointFiles from "../lib/sharePointFiles.js";
 import type * as lib_graphRead from "../lib/graphRead.js";
 import type * as lib_pastList from "../lib/pastList.js";
 import type * as pastWork_copySharePoint from "../pastWork/copySharePoint.js";
+import type * as pastWork_cvRead from "../pastWork/cvRead.js";
 import type * as pastWork_fingerprints from "../pastWork/fingerprints.js";
 import type * as pastWork_fingerprintsDb from "../pastWork/fingerprintsDb.js";
 import type * as pastWork_handover from "../pastWork/handover.js";
@@ -869,6 +870,7 @@ declare const fullApi: ApiFromModules<{
   "lib/graphRead": typeof lib_graphRead;
   "lib/pastList": typeof lib_pastList;
   "pastWork/copySharePoint": typeof pastWork_copySharePoint;
+  "pastWork/cvRead": typeof pastWork_cvRead;
   "pastWork/fingerprints": typeof pastWork_fingerprints;
   "pastWork/fingerprintsDb": typeof pastWork_fingerprintsDb;
   "pastWork/handover": typeof pastWork_handover;

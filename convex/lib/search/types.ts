@@ -14,7 +14,11 @@ export interface ProfileJob {
   /** "YYYY-MM", "YYYY", "present", or null when not written. */
   end: string | null;
   internship: boolean;
+  /** 15 Dec 2026: full_time / part_time / freelance / contract / internship; null when the CV does not say (counted as full time). */
+  type?: JobType | null;
 }
+
+export type JobType = "full_time" | "part_time" | "freelance" | "contract" | "internship";
 
 export interface Profile {
   id: string;
@@ -29,7 +33,8 @@ export interface Profile {
   country: string | null;
   nationality: string | null;
   gender: "male" | "female" | null;
-  genderSource: "cv" | "nic" | null;
+  /** cv = a Gender/Sex line; cv_title = their own Mr/Mrs/Ms/Miss; cv_pronoun = he/she about them (15 Dec 2026). */
+  genderSource: "cv" | "nic" | "cv_title" | "cv_pronoun" | null;
   /** ISO date; with "stated_age" only the year is meaningful. */
   dob: string | null;
   dobSource: "cv" | "nic" | "stated_age" | null;
@@ -37,10 +42,19 @@ export interface Profile {
   yearsSource: "ta" | "job_dates" | "stated" | null;
   /** True when some dates were years only, or an open job was not the latest. */
   yearsApprox: boolean;
+  /** Freelance and part-time work, counted apart so it never inflates `years` (15 Dec 2026). */
+  freelanceYears?: number | null;
   jobs: ProfileJob[];
   workedCountries: string[];
   quals: { id: string; status: QualStatus }[];
+  /** The first 15 only, so every card is ranked on the same number of skills. */
   skills: string[];
+  /** Skills 16-30: in `text` for word search, never ranked (15 Dec 2026). */
+  moreSkills?: string[];
+  certifications?: { name: string; issuer: string | null; year: number | null }[];
+  awards?: string[];
+  /** Values that look wrong ("years", "level"): kept, but marked for a person to look at. */
+  checks?: string[];
   companyTypesNow: string[];
   companyTypesEver: string[];
   employers: string[];

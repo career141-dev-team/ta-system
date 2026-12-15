@@ -63,7 +63,8 @@ export function card(r: { id: string; text: string; date: string; c: any }, answ
   const t = p.title || "";
   if ((IT.test(t) && BOSS.test(t) && !/project|product|program|sales|account|business|audit|risk|security officer|recruit|talent|hr|human|training|teacher|lecturer/i.test(t)) || /\b(cio|chief information officer|head of it)\b/i.test(t)) { p.roles = ["it_manager"]; p.family = "IT & Software"; }
   const age = p.dob ? (Date.now() - Date.parse(p.dob)) / (365.25 * 864e5) : null;
-  if (p.years != null && (p.years > 45 || (age != null && p.years > age - 14))) { p.years = null; p.yearsSource = null; }
+  if (p.years != null && (p.years > 45 || (age != null && p.years > age - 14))) { p.years = null; p.yearsSource = null; (p.checks ??= []).push("years"); }
+  else if (p.years != null && p.years > 40) (p.checks ??= []).push("years");
   const now = p.jobs?.[0]?.company ?? "";
   p.personKey = r.c.fileHash || `${norm(t)}|${norm(now)}|${p.years ?? ""}|${p.place ?? ""}`;
   p.titleKey = `${norm(t)}|${norm(now)}|${p.years ?? ""}`;
