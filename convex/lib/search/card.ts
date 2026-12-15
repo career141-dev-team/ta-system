@@ -53,8 +53,8 @@ export function correctGender(p: any, r: { text: string; c: any }): boolean {
 }
 
 /** The model's answer into a card, with the same checks the first build ran (run.ts + fix4). */
-export function card(r: { id: string; text: string; date: string; c: any }, answer: string | null): any {
-  const p: any = finishProfile({ id: r.id, cvText: r.text, cvDate: r.date, taYears: taYears(r.c), mergedInto: merged(r.c) ? "merged" : null, cvFileMissing: false }, jsonOf(answer));
+export function card(r: { id: string; text: string; date: string; c: any; asOf?: Date | null }, answer: string | null): any {
+  const p: any = finishProfile({ id: r.id, cvText: r.text, cvDate: r.date, taYears: taYears(r.c), mergedInto: merged(r.c) ? "merged" : null, cvFileMissing: false, asOf: r.asOf }, jsonOf(answer));
   if (!p.gender && (r.c.gender === "Female" || r.c.gender === "Male")) { p.gender = r.c.gender.toLowerCase(); p.genderSource = `record:${r.c.genderSource ?? "unknown"}`; }
   if (!p.dob && typeof r.c.dateOfBirth === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.c.dateOfBirth)) { p.dob = r.c.dateOfBirth; p.dobSource = `record:${r.c.dateOfBirthSource ?? "unknown"}`; }
   p.answered = answer != null;

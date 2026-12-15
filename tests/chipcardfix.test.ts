@@ -7,7 +7,7 @@
  */
 import { finishProfile, jsonOf, skillName } from "../convex/lib/search/profile";
 import { card } from "../convex/lib/search/card";
-import { IMPORT_SYSTEM, batchUsd, filled, detailsOf } from "../convex/lib/search/importRead";
+import { IMPORT_SYSTEM, batchUsd, filled, detailsOf, cvAsOf, importUser } from "../convex/lib/search/importRead";
 
 let pass = 0, fail = 0;
 const ok = (l: string, cond: boolean, detail = "") => {
@@ -58,6 +58,20 @@ const ans = JSON.stringify({ title: "Accountant", roles: ["accountant"], jobs: [
 const f = filled(card({ id: "d", text: "", date: "2026-12-01", c: {} }, ans), detailsOf(ans));
 ok("fill counts name, email and referees, not phone", f.name && f.email && f.referees && !f.phone && f.role);
 ok("no details in an old answer is null, not a crash", detailsOf("not json") === null);
+ok("an answer that is only the details object is read as the details", detailsOf(JSON.stringify({ isCv: false, name: null }))?.isCv === false);
+ok("a card answer with details null stays null", detailsOf(JSON.stringify({ jobs: [], details: null })) === null);
+ok("prompt asks for details always and short duties", IMPORT_SYSTEM.includes("always, even when this is not a CV") && IMPORT_SYSTEM.includes("at most 15 words"));
+ok("no today's date sent with an imported CV", importUser("CV text") === "CV text");
+
+// Years stop at the CV's own date (15 Dec 2026 trial: "2012 to present" on a ~2013 CV gave 17.9).
+const oldCv = { roles: ["accountant"], title: "Accountant", jobs: [{ role: "accountant", level: 2, title: "Accountant", company: "Y", start: "2012-01", end: "present", internship: false }, { role: "accountant", level: 1, title: "Clerk", company: "Z", start: "2010-01", end: "2011-12", internship: false }] };
+const at = cvAsOf({ cvDate: "2013-06" }, oldCv);
+ok("CV date read as the end of that month", at?.toISOString().slice(0, 10) === "2013-06-30", String(at?.toISOString()));
+const stopped = card({ id: "e", text: "", date: "2013-06-30", asOf: at, c: {} }, JSON.stringify(oldCv));
+ok("years stop at the CV's date", stopped.years != null && stopped.years > 3 && stopped.years < 4, String(stopped.years));
+ok("without a CV date, the latest job date is used", cvAsOf({ cvDate: null }, oldCv)?.toISOString().slice(0, 7) === "2012-01");
+ok("a CV date after today is ignored", cvAsOf({ cvDate: "2099-01" }, { jobs: [] }) === null);
+ok("a live card (no asOf) still counts to today", card({ id: "f", text: "", date: "2026-12-01", c: {} }, JSON.stringify(oldCv)).years! > 14);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

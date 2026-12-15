@@ -11,9 +11,9 @@ export const IMPORT_MODEL = "claude-haiku-5-5";
 
 export const IMPORT_SYSTEM = `${PROFILE_SYSTEM}
 
-THIS CV IS BEING IMPORTED: add two things to the same JSON.
-1. In every item of "jobs" also give "industry" (the employer's business in 1-3 words, e.g. "bank", "apparel", "hotel", "software") and "duties" (what they did, at most 2 short lines).
-2. A top-level "details" object. Only what the CV states; not written = null or []; never guess:
+THIS CV IS BEING IMPORTED: add two things to the same JSON. Keep it short: one line of JSON, no line breaks or indents, no code fence.
+1. In every item of "jobs" also give "industry" (the employer's business in 1-3 words, e.g. "bank", "apparel", "hotel", "software") and "duties" (what they did, one line, at most 15 words).
+2. A top-level "details" object, always, even when this is not a CV. Only what the CV states; not written = null or []; never guess:
 "details": {
  "isCv": true|false (false for a cover letter alone, a certificate, a form, a blank page),
  "name": "full name as written" or null,
@@ -21,7 +21,7 @@ THIS CV IS BEING IMPORTED: add two things to the same JSON.
  "nic": "as written" or null, "passport": "as written" or null,
  "religion": "as written" or null, "maritalStatus": "as written" or null, "ethnicity": "as written" or null,
  "languages": [{"name": "...", "level": "as written" or null}],
- "summary": "2-3 plain lines about the person",
+ "summary": "one plain line about the person, at most 25 words",
  "address": "home address as written" or null, "town": "..." or null, "district": "..." or null, "province": "..." or null, "country": "code" or null,
  "relocate": true|false|null, "abroad": true|false|null (willing to work abroad),
  "workingNow": true|false|null,
@@ -31,11 +31,31 @@ THIS CV IS BEING IMPORTED: add two things to the same JSON.
  "specialist": ["specialist words: systems, standards, tools, e.g. SAP FICO, Oracle, ICU, HVAC, IFRS"],
  "hobbies": ["short"],
  "referees": [{"name": "...", "title": "..." or null, "company": "..." or null, "phone": "..." or null, "email": "..." or null, "relationship": "..." or null}] (a two-column referee block is two people),
- "cvDate": "YYYY-MM of the latest date written in the CV" or null,
+ "cvDate": "YYYY-MM of the latest date written in the CV" or null (only a date the CV itself shows; "present" is not a date),
  "language": "language the CV is written in, ISO code"
 }`;
 
-export const importUser = (cvText: string, cvDate: string) => `CV received: ${cvDate}\n\n${cvText.slice(0, 12000)}`;
+// No "CV received" line (15 Dec 2026): these CVs are years old, and giving today's date made
+// Claude write today as the CV's date. Years stop at the CV's own date instead (cvAsOf).
+export const importUser = (cvText: string) => cvText.slice(0, 12000);
+
+const ym = (s: unknown): Date | null => {
+  const m = typeof s === "string" ? s.match(/^(\d{4})(?:-(\d{1,2}))?/) : null;
+  if (!m || +m[1] < 1970) return null;
+  // The end of that month (or year): a CV dated 2013-05 counts May too.
+  return m[2] ? new Date(Date.UTC(+m[1], +m[2], 0)) : new Date(Date.UTC(+m[1], 11, 31));
+};
+/**
+ * The day an imported CV's years stop at: the latest of the date it shows (details.cvDate) and
+ * every job date written (not "present"); none = null = today. A date after today is ignored.
+ * ponytail: a CV whose only date is the "2012 -" of its current job counts that job as ~0 years;
+ * an undercount beats the 17.9 the trial gave. Upgrade: the file's own date when the import has it.
+ */
+export function cvAsOf(details: any, raw: any): Date | null {
+  const dates = [ym(details?.cvDate), ...((raw?.jobs ?? []) as any[]).flatMap((j) => [ym(j?.start), j?.end === "present" ? null : ym(j?.end)])]
+    .filter((d): d is Date => !!d && d.getTime() < Date.now());
+  return dates.length ? new Date(Math.max(...dates.map((d) => d.getTime()))) : null;
+}
 
 /** Haiku 5.5 dollars per million tokens (as services/chip-search/server.ts); the Batch API takes half. */
 const RATE = { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 };
@@ -66,5 +86,12 @@ export function filled(card: any, details: any): Record<(typeof FIELDS)[number],
   };
 }
 
-/** The details object out of a model answer, or null. */
-export const detailsOf = (answer: string | null): any => (jsonOf<any>(answer) ?? {}).details ?? null;
+/**
+ * The details object out of a model answer, or null. The trial (15 Dec 2026) had 2 of 200 answers
+ * that were only the details object (no card around it): those are taken as the details.
+ */
+export function detailsOf(answer: string | null): any {
+  const j = jsonOf<any>(answer) ?? {};
+  if (j.details && typeof j.details === "object") return j.details;
+  return "isCv" in j && !("jobs" in j) ? j : null;
+}
