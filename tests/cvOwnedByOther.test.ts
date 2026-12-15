@@ -37,4 +37,7 @@ const pages = read("apps/new-ui/src/app/openings/[id]/CvPages.tsx");
 assert.match(pages, /if \(res\.status === 403\)/, "CvPages surfaces 403 text from /api/ui/cv");
 assert.match(pages, /\{failReason \|\| "This CV could not be opened\."\}/, "CvPages shows server 403 reason");
 
+const uiRules = read("convex/ui/rules.ts");
+assert.match(uiRules, /lockedBy: locked \?/, "toCard only sets lockedBy when locked (never for leads/admins)");
+
 console.log("cvOwnedByOther: all checks passed");
