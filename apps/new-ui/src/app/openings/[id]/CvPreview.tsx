@@ -56,6 +56,7 @@ export default function CvPreview({
   title,
   src,
   noCv,
+  lockedBy,
   start = NO_DETAILS,
   from,
   appId,
@@ -76,6 +77,8 @@ export default function CvPreview({
   /** No CV on file yet (e.g. added from an L sheet): an empty page, the green box and
    *  AURA open, so the TA gives the details by chat (owner, 10 Dec 2026). */
   noCv?: boolean;
+  /** Owned by another TA: do not fetch CV/details; show one plain explanation line. */
+  lockedBy?: string;
   /** What the desk holds for the green box (the TA System's CAREER141 box). */
   start?: BoxContent;
   onClose: () => void;
@@ -98,6 +101,7 @@ export default function CvPreview({
   // with Try again (QA 11 Dec 2026: a failed read silently stopped every save).
   const [loadTry, setLoadTry] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState<"" | "saving" | "saved" | "failed">("");
   const [saveTick, setSaveTick] = useState(0);
   // Signed in (D6): where the box sits is saved on the application, as the old
@@ -159,20 +163,25 @@ export default function CvPreview({
     return page.current;
   };
   useEffect(() => {
-    if (!live || !appId) return;
+    if (!live || !appId || lockedBy) return;
     let off = false;
     const url = `${OLD_SERVER}/api/ui/cv-box?app=${encodeURIComponent(appId)}`;
     void (async () => {
-      type Got = { ok?: boolean; content?: RecordBox; at?: Saved | null; ageFromBirth?: boolean } | null;
+      type Got = { ok?: boolean; message?: string; content?: RecordBox; at?: Saved | null; ageFromBirth?: boolean } | null;
       let got = null as Got;
       for (const wait of [0, 1500, 4000]) {
         if (wait) await new Promise((r) => setTimeout(r, wait));
         if (off) return;
-        got = (await fetch(url, { headers: await cvHeaders(url) }).then((res) => res.json()).catch(() => null)) as Got;
+        const r = await fetch(url, { headers: await cvHeaders(url) }).catch(() => null);
+        got = r ? ((await r.json().catch(() => null)) as Got) : null;
         if (got?.ok && got.content) break;
+        if (r?.status === 403) break;
       }
       if (off) return;
-      if (!got?.ok || !got.content) return setLoadFailed(true);
+      if (!got?.ok || !got.content) {
+        setLoadError(got?.message ?? null);
+        return setLoadFailed(true);
+      }
       const c = fromRecord(got.content);
       savedText.current = JSON.stringify(c);
       // A box put on this CV before is on it again (1 Dec 2026: it was gone on reopening).
@@ -189,7 +198,7 @@ export default function CvPreview({
     return () => {
       off = true;
     };
-  }, [live, appId, loadTry]);
+  }, [live, appId, loadTry, lockedBy]);
   useEffect(() => {
     waitingText.current = null;
     if (!live || !appId || !openingId || !held || !box) return;
@@ -536,7 +545,13 @@ export default function CvPreview({
         {/* The CV scrolls inside the dark frame; the scrollbar sits in the frame's right gutter.
             AURA shares the CV's box, so its chat opens exactly as wide as the CV. */}
         <div className="relative flex min-h-0 flex-1 flex-col">
-        {noCv && !localSrc ? (
+        {lockedBy ? (
+          <div className={"flex min-h-0 flex-1 items-center justify-center px-6 text-center " + (full ? "bg-surface-3" : "rounded-t-[2.6rem] bg-paper max-md:rounded-t-md")}>
+            <p className="max-w-md text-body text-ink-2">
+              {name} was shortlisted by {lockedBy}. Only they or a TA Lead can open this CV.
+            </p>
+          </div>
+        ) : noCv && !localSrc ? (
           <div className="min-h-0 flex-1 overflow-y-auto rounded-t-[2.6rem] bg-ink max-md:rounded-t-md">
             {/* The same page shape as a CV, with nothing on it yet but the green box. */}
             <div className="relative mx-auto aspect-[595/842] w-full bg-paper">
@@ -625,33 +640,37 @@ export default function CvPreview({
         )}
         {/* The green box's details, typed (owner, 10 Dec 2026: on every CV, with or
             without a file; the chat is a shortcut, not the only way). */}
-        <DetailFields
-          key={full ? "full" : "normal"}
-          startShut={full}
-          content={box?.content ?? held ?? start}
-          set={(content) => put(box ? { ...box, content } : runAgent("add the green box", null, content, "").box)}
-          room={auraOpen}
-          ageFixed={ageFixed}
-          status={
-            !live || !appId ? null : loadFailed ? (
-              <SaveLine tone="bad" text="Could not load the saved details, so nothing saves yet." act="Try again" onAct={() => (setLoadFailed(false), setLoadTry((n) => n + 1))} />
-            ) : !held ? (
-              <SaveLine tone="busy" text="Loading saved details…" />
-            ) : saving === "saving" ? (
-              <SaveLine tone="busy" text="Saving…" />
-            ) : saving === "failed" ? (
-              <SaveLine tone="bad" text="Not saved." act="Try again" onAct={() => setSaveTick((n) => n + 1)} />
-            ) : saving === "saved" ? (
-              <SaveLine tone="ok" text="Saved" />
-            ) : null
-          }
-        />
-        <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={shownSrc} start={held ?? start} box={box} setBox={put} onUndo={undo} sampleText={noCv ? "" : sampleText(name, title)} ai={live && !!appId} note={saveNote} reading={live && !!appId && !held} />
+        {!lockedBy && (
+          <>
+            <DetailFields
+              key={full ? "full" : "normal"}
+              startShut={full}
+              content={box?.content ?? held ?? start}
+              set={(content) => put(box ? { ...box, content } : runAgent("add the green box", null, content, "").box)}
+              room={auraOpen}
+              ageFixed={ageFixed}
+              status={
+                !live || !appId ? null : loadFailed ? (
+                  <SaveLine tone="bad" text={loadError ?? "Could not load the saved details, so nothing saves yet."} act={loadError ? undefined : "Try again"} onAct={loadError ? undefined : () => (setLoadFailed(false), setLoadError(null), setLoadTry((n) => n + 1))} />
+                ) : !held ? (
+                  <SaveLine tone="busy" text="Loading saved details…" />
+                ) : saving === "saving" ? (
+                  <SaveLine tone="busy" text="Saving…" />
+                ) : saving === "failed" ? (
+                  <SaveLine tone="bad" text="Not saved." act="Try again" onAct={() => setSaveTick((n) => n + 1)} />
+                ) : saving === "saved" ? (
+                  <SaveLine tone="ok" text="Saved" />
+                ) : null
+              }
+            />
+            <CvAgent open={auraOpen} onClose={() => setAuraOpen(false)} src={shownSrc} start={held ?? start} box={box} setBox={put} onUndo={undo} sampleText={noCv ? "" : sampleText(name, title)} ai={live && !!appId} note={saveNote} reading={live && !!appId && !held} />
+          </>
+        )}
         </div>
       </section>
       {/* One set beside the CV (owner, 11 Dec 2026): Replace CV, Prepared CV and AURA as
           three round buttons of one size, each named under it. */}
-      {!auraOpen && (
+      {!auraOpen && !lockedBy && (
         <div
           data-aura-button
           className={

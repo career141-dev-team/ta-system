@@ -32,6 +32,7 @@ export default function CardMenu({
   at,
   name,
   from,
+  lockedBy,
   moves,
   addOn,
   backup,
@@ -50,6 +51,8 @@ export default function CardMenu({
   at: DOMRect;
   name: string;
   from: string;
+  /** Another TA owns this card: show explanation and keep only actions that work. */
+  lockedBy?: string | null;
   moves: { name: string; verdict: Verdict }[];
   addOn: boolean;
   backup: boolean;
@@ -114,6 +117,11 @@ export default function CardMenu({
       aria-label={`Actions for ${name}`}
       className="fixed z-[75] w-[max(16rem,220px)] rounded-md border border-border bg-surface p-1.5 shadow-float"
     >
+      {lockedBy && (
+        <p className="px-3 py-2 text-caption text-ink-2">
+          Shortlisted by {lockedBy} - only they or a TA Lead can work this candidate.
+        </p>
+      )}
       {onShortlist && (
         <button type="button" role="menuitem" onClick={onShortlist} className={ITEM + " hover:bg-surface-2"}>
           <span aria-hidden="true" className="size-[max(0.5rem,7px)] shrink-0 rounded-full bg-info" />
@@ -142,8 +150,8 @@ export default function CardMenu({
           </button>
         );
       })}
-      {!onShortlist && <div className="mx-2 my-1.5 h-px bg-border" />}
-      {!onShortlist && (
+      {!onShortlist && !lockedBy && <div className="mx-2 my-1.5 h-px bg-border" />}
+      {!onShortlist && !lockedBy && (
         [
           ["addOn", "Add-on", addOn],
           ["backup", "Backup", backup],

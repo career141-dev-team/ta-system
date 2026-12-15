@@ -75,6 +75,8 @@ type Card = Person & {
   id: string;
   mine: boolean;
   owned: boolean;
+  /** Another TA owns this card (and viewer is not a lead/admin): their name. */
+  lockedBy?: string | null;
   channel: string;
   /** The candidate has replied to the desk (the pipeline's reply stats). */
   replied: boolean;
@@ -152,6 +154,7 @@ const fromDoor = (c: DoorCard): Card => ({
   email: c.email ?? "Not on record",
   mine: c.mine,
   owned: c.owned,
+  lockedBy: c.lockedBy ?? null,
   channel: c.channel ?? "",
   replied: c.replied ?? false,
   missing: c.missing.map((m) => MISSING[m] ?? m),
@@ -1068,8 +1071,9 @@ export default function PipelineBoard() {
           name={cvFor.name}
           title={cvFor.title}
           // Sample: the two demo CVs in public/cvs; the real board reads each candidate's own.
-          src={cvFor.noCv ? undefined : cvFileOf(cvFor)}
+          src={cvFor.noCv || cvFor.lockedBy ? undefined : cvFileOf(cvFor)}
           noCv={cvFor.noCv}
+          lockedBy={cvFor.lockedBy ?? undefined}
           appId={live ? cvFor.id : undefined}
           openingId={jobId ?? undefined}
           // What the desk holds for the green box; a detail still missing is left out.
@@ -1104,17 +1108,18 @@ export default function PipelineBoard() {
           at={menu.at}
           name={menu.card.name}
           from={menu.stage}
-          moves={movesFrom(menu.card, menu.stage, role)}
+          lockedBy={menu.card.lockedBy}
+          moves={menu.card.lockedBy ? [] : movesFrom(menu.card, menu.stage, role)}
           addOn={!!menu.card.addOn}
           backup={!!menu.card.backup}
           onMove={menuMove}
           onToggle={toggleMark}
-          onShortlist={menu.card.owned ? undefined : shortlistCard}
+          onShortlist={menu.card.owned || menu.card.lockedBy ? undefined : shortlistCard}
           onAddToJob={addToJob}
-          onFollowUp={live && /Follow-Up$/.test(menu.stage) ? () => { setChatWith({ id: menu.card.id, name: menu.card.name }); closeMenu(); } : undefined}
-          followUp={/Follow-Up$/.test(menu.stage) ? { stopped: !!menu.card.stopped, onToggle: () => void setStopped(menu.card, menu.stage, !menu.card.stopped) } : undefined}
-          onRemove={live && menu.card.owned ? () => void removeCard(menu.card) : undefined}
-          onDetails={live && jobId && menu.card.candidateId ? () => { setDetailsOf(menu.card); closeMenu(); } : undefined}
+          onFollowUp={!menu.card.lockedBy && live && /Follow-Up$/.test(menu.stage) ? () => { setChatWith({ id: menu.card.id, name: menu.card.name }); closeMenu(); } : undefined}
+          followUp={!menu.card.lockedBy && /Follow-Up$/.test(menu.stage) ? { stopped: !!menu.card.stopped, onToggle: () => void setStopped(menu.card, menu.stage, !menu.card.stopped) } : undefined}
+          onRemove={!menu.card.lockedBy && live && menu.card.owned ? () => void removeCard(menu.card) : undefined}
+          onDetails={!menu.card.lockedBy && live && jobId && menu.card.candidateId ? () => { setDetailsOf(menu.card); closeMenu(); } : undefined}
           onClose={closeMenu}
         />
       )}
@@ -1431,6 +1436,18 @@ const CandidateCard = memo(function CandidateCard({
         {p.backup && <span className="shrink-0 rounded-md bg-violet-soft px-1.5 py-0.5 text-chip font-medium text-violet">Backup</span>}
         {/* In the top row like Backup, so every card keeps the same rows and height (owner, 11 Dec 2026). */}
         {p.fromJobs && <span title="From LinkedIn Jobs" className="shrink-0 rounded-md bg-info-soft px-1.5 py-0.5 text-chip font-medium text-info">LI Jobs</span>}
+        {p.lockedBy && (
+          <span
+            title={`Shortlisted by ${p.lockedBy} - only they or a TA Lead can work this candidate.`}
+            className="inline-flex max-w-[11rem] shrink-0 items-center gap-1 rounded-md bg-surface-2 px-1.5 py-0.5 text-chip font-medium text-ink-2"
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="size-3 shrink-0" aria-hidden="true">
+              <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+              <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+            </svg>
+            <span className="truncate">Shortlisted by {p.lockedBy}</span>
+          </span>
+        )}
         <LinkedInLink url={p.linkedin} name={p.name} />
       </div>
 
@@ -1696,6 +1713,18 @@ function ListView({
                   {chip("Notice Period")}
                   {p.stopped && <span title="Nothing is sent to them until follow-up is resumed (card menu)" className={pill + "bg-warn-soft text-warn"}>Follow-up stopped</span>}
                   {p.fromJobs && <span className={pill + "bg-info-soft text-info"}>From LinkedIn Jobs</span>}
+                  {p.lockedBy && (
+                    <span
+                      title={`Shortlisted by ${p.lockedBy} - only they or a TA Lead can work this candidate.`}
+                      className={pill + "inline-flex items-center gap-1 bg-surface-2 text-ink-2"}
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="size-3 shrink-0" aria-hidden="true">
+                        <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+                        <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+                      </svg>
+                      Shortlisted by {p.lockedBy}
+                    </span>
+                  )}
                 </span>
                 <button
                   type="button"

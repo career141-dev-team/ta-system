@@ -30,6 +30,20 @@ export function mayOpenCv(user: User, candidateId: string, appId: string | null)
   );
 }
 
+/** When mayOpenCv refuses only because another TA owns the application, returns that TA's name (14 Dec 2026). */
+export function cvOwnerOtherTa(user: User, appId: string | null): string | null {
+  if (!appId) return null;
+  const app = repo.application(appId);
+  if (!app || !app.ownerTaId || app.ownerTaId === user.id) return null;
+  const assignment = repo.assignmentFor(app.openingId, user.id) ?? null;
+  const onStrategy = repo.strategyAssignments(app.openingId).some((r) => r.doneBy.includes(user.id));
+  const seat = seatFor(user, assignment?.role ?? null, onStrategy);
+  if (!allows(user, "opening.read", { openingId: app.openingId, assignment, onStrategy })) return null;
+  if (seat.stages !== null && !seat.stages.includes(app.stage)) return null;
+  if (visibleToSeat([app], seat).length === 1) return null;
+  return repo.user(app.ownerTaId)?.name ?? "another TA";
+}
+
 /** Replacing a CV is also candidate-scoped: another TA's address is not authority. */
 export function mayChangeCv(user: User, applicationId: string): boolean {
   const app = repo.application(applicationId);

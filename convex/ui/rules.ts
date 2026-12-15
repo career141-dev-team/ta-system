@@ -152,7 +152,7 @@ export function toCard(
     owned: app.ownerTaId !== null,
     mine: app.ownerTaId === me,
     /** First name of the TA who claimed them first (the collision lock), when it is not you. */
-    lockedBy: app.ownerTaId && app.ownerTaId !== me ? (ownerName?.split(/\s+/)[0] ?? "another recruiter") : null,
+    lockedBy: locked ? (ownerName?.split(/\s+/)[0] ?? "another recruiter") : null,
     /** Still needed before Director Review ("a CV", "expected salary", ...). */
     missing,
     movedAt: app.lastStageChangedAt ?? null,
