@@ -6,15 +6,17 @@
  *
  * Gender and date of birth are recorded only when the CV states them (a
  * "Gender"/"Sex" line, a date of birth or a stated age) or the NIC encodes
- * them. Never from a name, a photo or "Mr/Mrs".
+ * them; since 15 Dec 2026 also from the person's OWN title (Mr/Mrs/Ms/Miss
+ * before their own name) or he/she written about them, after the NIC. Never
+ * from a first name or a photo.
  */
 import { ROLES, ROLE_BY_ID } from "./lists/roles";
-import { LEVELS, LEVEL_RULES_BY_COUNTRY } from "./lists/levels";
+import { LEVELS, LEVEL_RULES_BY_COUNTRY, levelFromTitle } from "./lists/levels";
 import { QUALIFICATIONS, QUAL_BY_ID, VISA_STATUSES, DRIVING_LICENCES } from "./lists/qualifications";
 import { COMPANY_TYPES, EMPLOYERS } from "./lists/companies";
 import { COUNTRIES, COUNTRY_BY_CODE, resolvePlace, resolveNationality, countryOf, PLACE_BY_ID } from "./lists/places";
 import { toUsdMonthly } from "./lists/money";
-import type { Profile, ProfileJob, QualStatus } from "./types";
+import type { JobType, Profile, ProfileJob, QualStatus } from "./types";
 
 import { now } from "./today";
 
@@ -44,12 +46,15 @@ Return exactly this JSON:
  "title": "current or latest job title as written",
  "residence": {"place": "city or town where the person LIVES NOW, as written (not a permanent or home-country address when a current location is given; never copy a city from an employer or school — if no home/current city is stated, set place to null and keep only country)", "country": "code"} or null,
  "nationality": "code" or null,
- "gender": "male" | "female" | null   (ONLY from an explicit Gender/Sex line; never from the name or a title such as Mr/Mrs),
+ "gender": "male" | "female" | null,
+ "genderFrom": "line" (an explicit Gender/Sex line) | "title" (Mr/Mrs/Ms/Miss written before the person's OWN name, never a referee's) | "pronoun" (he/she/his/her written about the person, never about someone else) | null. Never from the first name or a photo; if none of these three, gender and genderFrom are null,
  "dob": "YYYY-MM-DD" or null   (ONLY from an explicit date of birth),
  "statedAge": number or null   (ONLY from an explicit "Age: N"),
- "jobs": [ every job, newest first: {"role": id, "level": rank, "title": "...", "company": "...", "companyTypes": [ids], "country": "code or null", "start": "YYYY-MM" or "YYYY" or null, "end": "YYYY-MM" or "YYYY" or "present" or null, "internship": true|false } ],
+ "jobs": [ every job, newest first: {"role": id, "level": rank, "title": "...", "company": "...", "companyTypes": [ids], "country": "code or null", "start": "YYYY-MM" or "YYYY" or null, "end": "YYYY-MM" or "YYYY" or "present" or null, "internship": true|false, "type": "full_time"|"part_time"|"freelance"|"contract"|"internship" or null (freelance = self-employed, gigs, Fiverr/Upwork, "freelance"; null when not clear) } ],
  "qualifications": [{"id": id, "status": "member"|"finalist"|"part_qualified"|"studying"|"holds"}],
- "skills": [up to 15 skills as plain standard names, e.g. "Excel" for "MS Excel", "Microsoft Office" for "MS Office"],
+ "skills": [up to 30 skills as plain standard names, most important first, e.g. "Excel" for "MS Excel", "Microsoft Office" for "MS Office"],
+ "certifications": [{"name": "...", "issuer": "..." or null, "year": number or null}],
+ "awards": ["award as written, short"],
  "salary": {"amount": number in full units (1.5 lakhs = 150000; 12 LPA = 1200000), "currency": "ISO code", "period": "month"|"year", "kind": "current"|"expected"} or null,
  "noticeDays": number or null (immediate = 0, one month = 30),
  "visa": id or null,
@@ -65,7 +70,9 @@ interface Raw {
   roles?: string[]; level?: number | null; title?: string;
   residence?: { place?: string | null; country?: string | null } | null;
   nationality?: string | null; gender?: string | null; dob?: string | null; statedAge?: number | null;
-  jobs?: { role?: string | null; level?: number | null; title?: string; company?: string; companyTypes?: string[]; country?: string | null; start?: string | null; end?: string | null; internship?: boolean }[];
+  genderFrom?: string | null;
+  jobs?: { role?: string | null; level?: number | null; title?: string; company?: string; companyTypes?: string[]; country?: string | null; start?: string | null; end?: string | null; internship?: boolean; type?: string | null }[];
+  certifications?: { name?: string; issuer?: string | null; year?: number | null }[]; awards?: string[];
   qualifications?: { id?: string; status?: string }[];
   skills?: string[]; salary?: { amount?: number; currency?: string; period?: string; kind?: string } | null;
   noticeDays?: number | null; visa?: string | null; drivingLicence?: string | null; languages?: string[]; statedYears?: number | null;
@@ -73,6 +80,22 @@ interface Raw {
 
 const COMPANY_TYPE_IDS = new Set<string>(COMPANY_TYPES.map((c) => c.id));
 const STATUS = new Set(["studying", "part_qualified", "finalist", "member", "holds"]);
+const JOB_TYPES = new Set<JobType>(["full_time", "part_time", "freelance", "contract", "internship"]);
+/** Freelance and part-time work is counted apart from `years` (15 Dec 2026: 4,187 live cards counted it as full time). */
+export const sideJob = (j: ProfileJob) => j.type === "freelance" || j.type === "part_time";
+
+/** One spelling per common skill, so "MS Excel" and "Excel" are one skill (79,695 spellings on 15 Dec 2026). */
+const SKILL_NAMES: [RegExp, string][] = [
+  [/^(ms|microsoft) ?excel$/i, "Excel"], [/^(ms|microsoft) ?word$/i, "Word"], [/^(ms|microsoft) ?power ?point$/i, "PowerPoint"],
+  [/^(ms|microsoft) ?office( suite| package)?$/i, "Microsoft Office"], [/^(ms|microsoft) ?outlook$/i, "Outlook"],
+  [/^(ms|microsoft) ?access$/i, "Access"], [/^(ms|microsoft) ?project$/i, "Microsoft Project"],
+  [/^js$/i, "JavaScript"], [/^ts$/i, "TypeScript"], [/^node(\.?js)?$/i, "Node.js"], [/^react(\.?js)?$/i, "React"],
+];
+export function skillName(s: string): string {
+  const t = s.trim().replace(/\s+/g, " ");
+  for (const [re, name] of SKILL_NAMES) if (re.test(t)) return name;
+  return t;
+}
 
 /** Sri Lankan NIC: YYDDD…V or YYYYDDD…; day over 500 is a woman. */
 export function decodeNic(text: string): { dob: string; gender: "male" | "female" } | null {
@@ -145,7 +168,8 @@ export function finishProfile(rec: { id: string; cvText: string; cvDate: string;
     country: j.country && COUNTRY_BY_CODE.has(j.country) ? j.country : null,
     start: j.start ?? null,
     end: j.end ?? null,
-    internship: !!j.internship,
+    internship: !!j.internship || j.type === "internship",
+    type: JOB_TYPES.has(j.type as JobType) ? (j.type as JobType) : null,
   }));
   // Company types we know by name, whatever the model said (Big 4 is never missed).
   for (const j of jobs) {
@@ -161,11 +185,14 @@ export function finishProfile(rec: { id: string; cvText: string; cvDate: string;
   const nationality = r.nationality && COUNTRY_BY_CODE.has(r.nationality) ? r.nationality : resolveNationality(r.nationality ?? null);
   if (!nationality) gaps.push("nationality");
 
-  // Gender and birth: stated on the CV, else the NIC.
+  // Gender and birth: a Gender line, else the NIC, else their own title, else he/she (15 Dec 2026).
   const nic = decodeNic(rec.cvText);
-  let gender: Profile["gender"] = r.gender === "male" || r.gender === "female" ? r.gender : null;
+  const said: Profile["gender"] = r.gender === "male" || r.gender === "female" ? r.gender : null;
+  const from = r.genderFrom === "title" ? "cv_title" : r.genderFrom === "pronoun" ? "cv_pronoun" : said ? "cv" : null;
+  let gender: Profile["gender"] = from === "cv" ? said : null;
   let genderSource: Profile["genderSource"] = gender ? "cv" : null;
   if (!gender && nic) { gender = nic.gender; genderSource = "nic"; }
+  if (!gender && said && from) { gender = said; genderSource = from; }
   let dob: string | null = r.dob && /^\d{4}-\d{2}-\d{2}$/.test(r.dob) ? r.dob : null;
   let dobSource: Profile["dobSource"] = dob ? "cv" : null;
   if (!dob && nic) { dob = nic.dob; dobSource = "nic"; }
@@ -177,7 +204,9 @@ export function finishProfile(rec: { id: string; cvText: string; cvDate: string;
   if (!dob) gaps.push("dob");
 
   // Years: a TA's figure wins; else the dates; else what the CV claims.
-  const counted = yearsFromJobs(jobs);
+  const counted = yearsFromJobs(jobs.filter((j) => !sideJob(j)));
+  const side = jobs.filter(sideJob);
+  const freelanceYears = side.length ? yearsFromJobs(side).years : null;
   let years = counted.years, yearsSource: Profile["yearsSource"] = years != null ? "job_dates" : null;
   if (rec.taYears != null) { years = rec.taYears; yearsSource = "ta"; }
   else if (years == null && typeof r.statedYears === "number") { years = r.statedYears; yearsSource = "stated"; }
@@ -191,24 +220,35 @@ export function finishProfile(rec: { id: string; cvText: string; cvDate: string;
   const salary = s && typeof s.amount === "number" && s.amount > 0 && s.currency
     ? { amount: s.amount, currency: s.currency.toUpperCase(), period: (s.period === "year" ? "year" : "month") as "month" | "year", kind: (s.kind === "current" ? "current" : "expected") as "current" | "expected", usdMonthly: toUsdMonthly(s.amount, s.currency.toUpperCase(), s.period === "year" ? "year" : "month") }
     : null;
-  const skills = [...new Set((r.skills ?? []).map((x) => String(x).trim()).filter(Boolean))].slice(0, 15);
+  // Ranking reads the first 15 skills on every card, old and new; 16-30 are for word search only.
+  const allSkills = [...new Map((r.skills ?? []).map((x) => skillName(String(x))).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()].slice(0, 30);
+  const skills = allSkills.slice(0, 15), moreSkills = allSkills.slice(15);
+  const certifications = (r.certifications ?? []).filter((c) => c?.name && String(c.name).trim()).slice(0, 20)
+    .map((c) => ({ name: String(c.name).trim(), issuer: c.issuer ? String(c.issuer).trim() : null, year: typeof c.year === "number" ? c.year : null }));
+  const awards = (r.awards ?? []).map((a) => String(a).trim()).filter(Boolean).slice(0, 10);
   const title = String(r.title ?? latest?.title ?? "");
-  const text = words([title, ...jobs.map((j) => `${j.title} ${j.company}`), ...skills, ...quals.map((q) => QUAL_BY_ID.get(q.id)!.label)].join(" | "));
+  // Level: the model's, else the title rule; marked for a look when the two are far apart (5,404 cards had none).
+  const checks: string[] = [];
+  const byTitle = title ? levelFromTitle(title) : null;
+  let lv = level;
+  if (lv == null && byTitle != null) { lv = byTitle; gaps.splice(gaps.indexOf("level"), 1); }
+  else if (lv != null && byTitle != null && Math.abs(lv - byTitle) >= 2) checks.push("level");
+  const text = words([title, ...jobs.map((j) => `${j.title} ${j.company}`), ...allSkills, ...quals.map((q) => QUAL_BY_ID.get(q.id)!.label), ...certifications.map((c) => c.name), ...awards].join(" | "));
   return {
     id: rec.id,
     searchable: !rec.mergedInto && !rec.cvFileMissing,
     roles,
     family: roles[0] ? ROLE_BY_ID.get(roles[0])!.family : null,
-    level,
+    level: lv,
     title,
     place,
     country: place ? PLACE_BY_ID.get(place)?.country ?? null : null,
     nationality,
     gender, genderSource, dob, dobSource,
-    years, yearsSource, yearsApprox: counted.approx && yearsSource === "job_dates",
+    years, yearsSource, yearsApprox: counted.approx && yearsSource === "job_dates", freelanceYears,
     jobs,
     workedCountries: [...new Set(jobs.filter((j) => !j.internship && j.country).map((j) => j.country!))],
-    quals, skills,
+    quals, skills, moreSkills, certifications, awards, checks,
     companyTypesNow, companyTypesEver,
     employers: [...new Set(jobs.map((j) => j.company).filter(Boolean))],
     salary,

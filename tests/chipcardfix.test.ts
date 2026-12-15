@@ -1,0 +1,63 @@
+/**
+ * The card fixes of 15 Dec 2026 (found on a real run of the owner's own CV and
+ * on read-only counts of the 96,684 live cards): freelance years apart, 30
+ * skills with ranking on 15, certifications and awards kept, gender from the
+ * person's own title or he/she after the NIC, level from the title when the
+ * model gives none, strange years marked.
+ */
+import { finishProfile, jsonOf, skillName } from "../convex/lib/search/profile";
+import { card } from "../convex/lib/search/card";
+import { IMPORT_SYSTEM, batchUsd, filled, detailsOf } from "../convex/lib/search/importRead";
+
+let pass = 0, fail = 0;
+const ok = (l: string, cond: boolean, detail = "") => {
+  if (cond) { pass++; console.log(`  ok   ${l}`); }
+  else { fail++; console.log(`  FAIL ${l} ${detail}`); }
+};
+const rec = (cvText = "") => ({ id: "a", cvText, cvDate: "2026-12-01", taYears: null, mergedInto: null, cvFileMissing: false });
+const job = (o: object) => ({ role: "software_engineer", level: 1, title: "Developer", company: "X", start: "2025-06", end: "present", internship: false, ...o });
+
+const p = finishProfile(rec(), {
+  roles: ["software_engineer"], level: 1, title: "Developer",
+  jobs: [job({ type: "full_time", start: "2026-06" }), job({ title: "Freelance developer", type: "freelance", start: "2020-01", end: "present" }), job({ type: "internship", start: "2024-01", end: "2024-06" })],
+  skills: ["MS Excel", "Excel", ...Array.from({ length: 40 }, (_, i) => `Skill ${i}`)],
+  certifications: [{ name: "AWS Cloud Practitioner", issuer: "AWS", year: 2024 }, { name: "" }],
+  awards: ["Best Intern 2024"],
+} as never);
+ok("freelance years kept apart, not in years", p.years != null && p.freelanceYears != null && p.years < p.freelanceYears - 3, `${p.years} / ${p.freelanceYears}`);
+ok("internship type marks the job as internship", p.jobs[2].internship === true);
+ok("MS Excel and Excel are one skill", p.skills.filter((s) => s === "Excel").length === 1 && !p.skills.includes("MS Excel"));
+ok("ranking keeps 15 skills, 16-30 kept apart", p.skills.length === 15 && p.moreSkills?.length === 15);
+ok("skills 16-30 are in the search text", p.text.includes("skill 20"));
+ok("certification and award kept, empty one dropped", p.certifications?.length === 1 && p.awards?.[0] === "Best Intern 2024");
+ok("certification name is searchable", p.text.includes("aws cloud practitioner"));
+ok("skillName maps spellings", skillName("Microsoft PowerPoint") === "PowerPoint" && skillName("nodejs") === "Node.js");
+
+const g = (raw: object, text = "") => finishProfile(rec(text), { jobs: [], ...raw } as never);
+ok("gender line counts as cv", g({ gender: "female", genderFrom: "line" }).genderSource === "cv");
+ok("own title used when no line and no NIC", g({ gender: "female", genderFrom: "title" }).genderSource === "cv_title");
+ok("he/she used last", g({ gender: "male", genderFrom: "pronoun" }).genderSource === "cv_pronoun");
+const nicWins = g({ gender: "female", genderFrom: "title" }, "NIC NO : 922420300V");
+ok("the NIC wins over the title", nicWins.gender === "male" && nicWins.genderSource === "nic");
+ok("an old answer with no genderFrom still reads as a gender line", g({ gender: "male" }).genderSource === "cv");
+
+const noLevel = finishProfile(rec(), { title: "Finance Manager", jobs: [] } as never);
+ok("level from the title when the model gives none", noLevel.level === 4 && !noLevel.gaps.includes("level"), String(noLevel.level));
+const farLevel = finishProfile(rec(), { title: "Finance Manager", level: 0, jobs: [] } as never);
+ok("a level far from the title is marked for a look", farLevel.level === 0 && !!farLevel.checks?.includes("level"));
+
+const c = card({ id: "b", text: "", date: "2026-12-01", c: {} }, JSON.stringify({ title: "Driver", statedYears: 42, jobs: [] }));
+ok("years over 40 marked for a look", c.years === 42 && c.checks?.includes("years"));
+const old = card({ id: "c", text: "", date: "2026-12-01", c: {} }, jsonOf<string>(null));
+ok("a card with no answer still builds", old.answered === false && Array.isArray(old.skills));
+
+console.log("\nthe import read");
+ok("import prompt carries the card rules and the details", IMPORT_SYSTEM.includes("ROLE ids") && IMPORT_SYSTEM.includes('"details"'));
+ok("batch cost is half price", Math.abs(batchUsd({ input_tokens: 1e6, output_tokens: 1e6 }) - 0.3) < 1e-9);
+const ans = JSON.stringify({ title: "Accountant", roles: ["accountant"], jobs: [], details: { name: "A B", emails: ["a@b.lk"], phones: [], referees: [{ name: "R" }] } });
+const f = filled(card({ id: "d", text: "", date: "2026-12-01", c: {} }, ans), detailsOf(ans));
+ok("fill counts name, email and referees, not phone", f.name && f.email && f.referees && !f.phone && f.role);
+ok("no details in an old answer is null, not a crash", detailsOf("not json") === null);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);
