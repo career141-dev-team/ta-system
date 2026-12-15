@@ -17,7 +17,7 @@ export type LiveRow = {
   hasCv: boolean;
   /** The linked candidate (backend 23 Nov); missing from an older backend. */
   cvId?: string | null;
-  cvMatch: { name: string; strength: string; reasons: string[] } | null;
+  cvMatch: { name: string; strength: string; reasons: string[]; candidateId?: string; held?: Held | null } | null;
   addOn: boolean;
   pipeline: string | null;
   shortlistedBy: string | null;
@@ -164,3 +164,27 @@ export function sheetsOf(
   }
   return [...out.values()].map((s) => ({ ...s, at: s.at === Infinity ? 0 : s.at })).sort((a, b) => a.n - b.n);
 }
+
+/** What AURA holds on a "may be X" person (Compare panel, QA 15 Dec 2026). */
+export type Held = {
+  name: string;
+  title: string | null;
+  company: string | null;
+  location: string | null;
+  years: number | null;
+  phone: string | null;
+  email: string | null;
+  linkedin: string | null;
+  hasCv: boolean;
+  jobs: { title: string; company: string; years: string }[];
+  openings: string[];
+};
+
+/** One side against the other: "same", "differs", or "missing" when either side is empty. */
+export function sameField(a: string | null | undefined, b: string | null | undefined): "same" | "differs" | "missing" {
+  const n = (v: string | null | undefined) => (v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const x = n(a), y = n(b);
+  if (!x || !y) return "missing";
+  return x === y || x.includes(y) || y.includes(x) ? "same" : "differs";
+}
+

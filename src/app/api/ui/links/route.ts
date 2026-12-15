@@ -56,6 +56,27 @@ const cors = (req: Request) => uiCors(req.headers.get("origin"), "GET, POST, OPT
 const answer = (req: Request, body: unknown, status = 200) => NextResponse.json(body, { status, headers: cors(req) });
 const signIn = (req: Request) => answer(req, { ok: false, message: "Sign in to continue." }, 401);
 
+/** What AURA holds on a "may be X" person, so a TA can tell whether the LinkedIn row is
+ *  them before pressing Same person (QA 15 Dec 2026: a name alone decided nothing). */
+function heldOf(candidateId: string, hasCv: boolean) {
+  const c = repo.candidate(candidateId);
+  if (!c) return null;
+  const openings = [...new Set(repo.applicationsForCandidate(candidateId).map((a) => repo.opening(a.openingId)?.title).filter((t): t is string => !!t))].slice(0, 3);
+  return {
+    name: c.fullName,
+    title: c.currentTitle,
+    company: c.currentEmployer,
+    location: c.location,
+    years: c.totalExperienceYears,
+    phone: c.phone,
+    email: c.email,
+    linkedin: c.linkedinUrl,
+    hasCv: hasCv && !c.cvFileMissing,
+    jobs: (c.workHistory ?? []).slice(0, 4).map((w) => ({ title: w.title, company: w.employer, years: `${w.fromYear}-${w.toYear ?? "now"}` })),
+    openings,
+  };
+}
+
 export function OPTIONS(req: Request) {
   return new NextResponse(null, { status: 204, headers: cors(req) });
 }
@@ -106,7 +127,8 @@ export async function GET(req: NextRequest) {
   // The linked people's own facts for the shared filters (gender, education, where
   // they live, notice - meeting 26 Nov 2026): every linked candidate fetched in ONE
   // batch, then read from memory - never one lookup per row (up to 2,000 rows).
-  const linked = [...new Set(repo.linkVault(openingId).map((r) => r.candidateId).filter((x): x is string => !!x))];
+  // Undecided "may be X" people too, so the Compare panel can show who they are (QA 15 Dec 2026).
+  const linked = [...new Set(repo.linkVault(openingId).flatMap((r) => [r.candidateId, r.cvMatch && !r.cvMatch.decided ? r.cvMatch.candidateId : null]).filter((x): x is string => !!x))];
   if (linked.length) await primeStore({ openingId, candidateIds: linked });
   const rows = scopeLinks(repo.linkVault(openingId), user, (id) => deskWide.has(id))
     .filter(({ row }) => location === null || inWorkLocation(row, location))
@@ -143,7 +165,7 @@ export async function GET(req: NextRequest) {
         education: person?.educationInstitution ?? null,
         home: person?.location ?? r.capture?.location ?? null,
         noticeDays: person?.noticePeriodDays ?? null,
-        cvMatch: r.cvMatch && !r.cvMatch.decided ? { name: r.cvMatch.fullName, strength: r.cvMatch.strength, reasons: r.cvMatch.reasons } : null,
+        cvMatch: r.cvMatch && !r.cvMatch.decided ? { name: r.cvMatch.fullName, strength: r.cvMatch.strength, reasons: r.cvMatch.reasons, candidateId: r.cvMatch.candidateId, held: heldOf(r.cvMatch.candidateId, r.cvMatch.hasCv) } : null,
         addOn: !!r.isAddOn,
         pipeline: app ? STAGE_LABEL[app.stage as keyof typeof STAGE_LABEL] ?? app.stage : null,
         appId: app?.id ?? null,

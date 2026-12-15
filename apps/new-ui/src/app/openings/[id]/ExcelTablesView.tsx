@@ -15,6 +15,7 @@ import { GENDERS, NOTICES, educationChoices, factsMatch, inBand, locationChoices
 import { useFilters } from "@/lib/filters";
 import { cvUrl, jobFromAddress, LIVE, useLive } from "@/lib/backend";
 import { actionFor, addedBucket, askLink, CHANNELS, downloadExport, OUTCOMES, sendLink, sheetDate, sheetsOf, uploadHeadhunted, useLiveLinks, VIA_FROM, type LiveLinks, type LiveRow, type RefCall } from "./excelLive";
+import { sameField, type Held } from "./excelRules";
 import { ask } from "@/lib/ask";
 import { useKept } from "@/lib/useKept";
 import { classifyFeedback } from "./refereeLive";
@@ -65,7 +66,7 @@ type Row = {
   added: "today" | "yesterday" | "week" | "older";
   location?: string;
   notes: string[];
-  matches?: { name: string; detail: string }[];
+  matches?: { name: string; detail: string; candidateId?: string; held?: Held | null }[];
   /** Read from LinkedIn by "Extract with AI". */
   profile?: Profile;
   /** Another TA shortlisted this person first: nothing to send to the pipeline. */
@@ -255,7 +256,7 @@ function liveRow(l: LiveRow, where: Map<string, string>): Row {
     added: addedBucket(l.createdAt),
     location: l.workLocationId ? where.get(l.workLocationId) : undefined,
     notes: l.notes.map((n) => n.note),
-    matches: l.cvMatch ? [{ name: l.cvMatch.name, detail: l.cvMatch.reasons.join(" · ") }] : undefined,
+    matches: l.cvMatch ? [{ name: l.cvMatch.name, detail: l.cvMatch.reasons.join(" · "), candidateId: l.cvMatch.candidateId, held: l.cvMatch.held }] : undefined,
     shortlistedBy: l.shortlistedBy ?? undefined,
     gender: l.gender,
     qualification: l.qualification,
@@ -1533,6 +1534,10 @@ function PersonCard({
   // The linked CV, read in a window over the table (the name opens it). The backend row
   // carries no candidate id yet, so until it does the viewer shows the sample layout.
   const [cvOpen, setCvOpen] = useState(false);
+  // Compare the row with the "may be X" person AURA holds, and read that person's CV
+  // (QA 15 Dec 2026: Same person / Not this person was a guess from a name).
+  const [comparing, setComparing] = useState(false);
+  const [matchCv, setMatchCv] = useState(false);
   // Signed in, "View CV" opens the linked candidate's own CV; a row with no linked
   // candidate never opens the sample CV under a real person's name (23 Nov 2026).
   const live = useLive();
@@ -1621,6 +1626,15 @@ function PersonCard({
             May be <b className="font-semibold">{x.matches![0].name}</b>
             {x.matches![0].detail ? ` (${x.matches![0].detail})` : ""}
           </span>
+          {x.matches![0].held && (
+            <button
+              type="button"
+              onClick={() => setComparing(true)}
+              className="shrink-0 rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11px] font-medium text-ink hover:bg-surface-2"
+            >
+              Compare
+            </button>
+          )}
           {mine && (
             <div className="flex shrink-0 items-center gap-1.5">
               <button
@@ -1770,6 +1784,21 @@ function PersonCard({
         )}
       </div>
       {cvShown && <CvPreview ref={cvBox} name={x.name} title={x.title} src={x.cv} onClose={() => setCvOpen(false)} />}
+      {comparing && x.matches?.[0]?.held && (
+        <CompareDialog
+          x={x}
+          held={x.matches[0].held}
+          mine={mine}
+          onCv={() => (setComparing(false), setMatchCv(true))}
+          onSame={() => (setComparing(false), edit({ hasCv: true }))}
+          onNot={() => (setComparing(false), rl ? rl.different() : edit({ matches: [] }))}
+          onClose={() => setComparing(false)}
+        />
+      )}
+      {matchCv && x.matches?.[0]?.candidateId && (
+        // Closing the CV goes back to the comparison, so the TA decides with both in mind.
+        <CvPreview name={x.matches[0].name} title={x.matches[0].held?.title ?? ""} src={cvUrl({ candidate: x.matches[0].candidateId })} onClose={() => (setMatchCv(false), setComparing(true))} />
+      )}
     </li>
   );
 }
@@ -1810,6 +1839,107 @@ function brief(t: string, max = 500) {
   const cut = t.slice(0, max);
   const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(".\n"));
   return (stop > max / 2 ? cut.slice(0, stop + 1) : cut.replace(/\s+\S*$/, "") + "…").trim();
+}
+
+/** The LinkedIn row beside what AURA holds on the "may be X" person: each line marked
+ *  same / differs / not known, the CV one press away, then Same person / Not this person
+ *  (QA 15 Dec 2026). A row that holds only a link says so and offers the profile itself. */
+function CompareDialog({ x, held, mine, onCv, onSame, onNot, onClose }: { x: Row; held: Held; mine: boolean; onCv: () => void; onSame: () => void; onNot: () => void; onClose: () => void }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [onClose]);
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = root.current?.querySelector("[data-box]");
+    if (el) gsap.fromTo(el, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: DUR.base, ease: EASE.out, clearProps: "transform,opacity" });
+  }, []);
+  // An extract read earlier in this browser fills the LinkedIn side.
+  const p = x.profile ?? heldProfile(x.url);
+  const li = { name: p?.name || x.name, title: p?.title || x.title, company: p?.company || x.company, place: p?.place || x.home || "" };
+  const onlyLink = !li.title && !li.company && !li.place;
+  const lines: [string, string, string | null][] = [
+    ["Name", li.name, held.name],
+    ["Title", li.title, held.title],
+    ["Company", li.company, held.company],
+    ["Place", li.place, held.location],
+  ];
+  const mark = { same: "✓", differs: "≠", missing: "–" } as const;
+  const tone = { same: "text-brand", differs: "text-warn", missing: "text-ink-3" } as const;
+  const cell = "min-w-0 truncate py-1.5 text-[13px]";
+  return createPortal(
+    <div ref={root} className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-surface/20 backdrop-blur-[6px]" onClick={onClose} />
+      <div data-box role="dialog" aria-modal="true" aria-label={`Is ${x.name} ${held.name}?`} className="relative flex max-h-[calc(100dvh-32px)] w-[min(46rem,100%)] flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-surface p-6 shadow-float">
+        <div>
+          <h2 className="text-h3 text-ink">Is this the same person?</h2>
+          <p className="mt-1 text-small text-ink-2">Matched on: {x.matches?.[0]?.detail || "the name"}</p>
+        </div>
+        <div className="grid grid-cols-[6rem_1fr_1.5rem_1fr] items-center gap-x-3 border-y border-border py-2">
+          <span />
+          <span className="text-caption font-medium text-ink-3">THIS LINKEDIN PROFILE</span>
+          <span />
+          <span className="text-caption font-medium text-ink-3">ALREADY IN AURA</span>
+          {lines.map(([k, a, b]) => {
+            const m = sameField(a, b);
+            return (
+              <div key={k} className="contents">
+                <span className="text-caption text-ink-3">{k}</span>
+                <span className={cell + (a ? " text-ink" : " text-ink-3")} title={a}>{a || "Not saved"}</span>
+                <span className={"text-center font-semibold " + tone[m]} title={m === "same" ? "Same" : m === "differs" ? "Different" : "Cannot compare"}>{mark[m]}</span>
+                <span className={cell + (b ? " text-ink" : " text-ink-3")} title={b ?? ""}>{b || "Not on record"}</span>
+              </div>
+            );
+          })}
+        </div>
+        {onlyLink && (
+          <p className="rounded-md bg-warn-soft/50 px-3 py-2 text-small text-ink">
+            Only the link is saved for this row. Open the LinkedIn profile and check the current job and past companies against AURA&apos;s side.
+          </p>
+        )}
+        <div className="grid gap-2 text-small text-ink-2">
+          {held.years != null && <p>Experience: <b className="font-medium text-ink">{held.years} years</b></p>}
+          {held.jobs.length > 0 && (
+            <div>
+              <p className="text-caption font-medium text-ink-3">WORK HISTORY IN AURA</p>
+              <ul className="mt-1 grid gap-0.5">
+                {held.jobs.map((j, i) => <li key={i}>{j.title}{j.company ? ` at ${j.company}` : ""} <span className="text-ink-3">({j.years})</span></li>)}
+              </ul>
+            </div>
+          )}
+          {(held.phone || held.email) && <p>Contact: <span className="text-ink">{[held.phone, held.email].filter(Boolean).join(" · ")}</span></p>}
+          {held.openings.length > 0 && <p>In AURA for: <span className="text-ink">{held.openings.join(", ")}</span></p>}
+          {held.linkedin && (
+            <p>
+              LinkedIn on record: {sameField(held.linkedin.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), x.url.replace(/^https?:\/\/(www\.)?/, "").split("?")[0].replace(/\/$/, "")) === "same" ? <b className="font-medium text-brand">the same link</b> : <span className="text-warn">a different link</span>}
+            </p>
+          )}
+          {held.phone && held.company && <p className="text-ink-3">Still not sure? Call and ask: &ldquo;Have you worked at {held.company}?&rdquo;</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+          <a href={x.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-small font-medium text-ink hover:bg-surface-2">
+            <LinkedInIcon className="size-4" /> Open LinkedIn profile
+          </a>
+          {held.hasCv && (
+            <button type="button" onClick={onCv} className="rounded-full border border-border bg-surface px-3.5 py-1.5 text-small font-medium text-ink hover:bg-surface-2">
+              View {held.name.split(" ")[0]}&apos;s CV
+            </button>
+          )}
+          <span className="flex-1" />
+          {mine ? (
+            <>
+              <button type="button" onClick={onNot} className="rounded-full border border-border bg-surface px-3.5 py-1.5 text-small font-medium text-ink-2 hover:bg-surface-2">Not this person</button>
+              <button type="button" onClick={onSame} className="rounded-full bg-brand px-3.5 py-1.5 text-small font-medium text-white hover:bg-brand-strong">Same person</button>
+            </>
+          ) : (
+            <span className="text-caption text-ink-3">Only the TA who added this row decides.</span>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 function DetailsButton({ x, edit }: { x: Row; edit: (patch: Partial<Row>) => void }) {
