@@ -23,7 +23,7 @@ import { saveReviewDetails } from "@/app/actions";
 import { primeStore } from "@/data/prime";
 import { primeApplication } from "@/lib/primeApplication";
 import { repo } from "@/data/store";
-import { mayOpenCv } from "@/lib/cvAccess";
+import { cvOwnerOtherTa, mayOpenCv } from "@/lib/cvAccess";
 import { inline } from "@/lib/inlineResult";
 import { boxContent } from "@/lib/preparedCv";
 import { currentUser } from "@/lib/session";
@@ -47,7 +47,11 @@ export async function GET(req: NextRequest) {
   await primeApplication(appId, user.id);
   const app = repo.application(appId);
   // A candidate's details are personal data: the same test as the Prepared CV.
-  if (!app || !mayOpenCv(user, app.candidateId, app.id)) return answer(req, { ok: false, message: "That CV is not open to you." }, 404);
+  if (!app || !mayOpenCv(user, app.candidateId, app.id)) {
+    const owner = app ? cvOwnerOtherTa(user, app.id) : null;
+    if (owner) return answer(req, { ok: false, message: `Shortlisted by ${owner}` }, 403);
+    return answer(req, { ok: false, message: "That CV is not open to you." }, 404);
+  }
   await primeStore({ candidateIds: [app.candidateId] });
   const c = repo.candidate(app.candidateId);
   if (!c) return answer(req, { ok: false, message: "That candidate no longer exists." }, 404);

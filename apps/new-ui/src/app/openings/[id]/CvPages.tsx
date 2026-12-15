@@ -79,6 +79,12 @@ function plainCv(src: string) {
       const res = await fetch(src, { headers });
       // Not remembered: a CV asked for while it was still being filed stayed "could
       // not be opened" until a refresh (1 Dec 2026).
+      if (res.status === 403) {
+        const msg = (await res.text().catch(() => "")).trim();
+        const err = new Error(msg || "CV 403");
+        (err as Error & { forbidden?: boolean }).forbidden = true;
+        throw err;
+      }
       if (!res.ok) throw new Error(`CV ${res.status}`);
       const b = new Uint8Array(await res.arrayBuffer());
       const head = String.fromCharCode(...b.slice(0, 4));
@@ -191,6 +197,7 @@ export default function CvPages({
   const box = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [failed, setFailed] = useState(false);
+  const [failReason, setFailReason] = useState<string | null>(null);
   const [text, setText] = useState<string | null>(null);
   // Page 1 is on screen: until then the CV-shaped skeleton stands in for it.
   const [ready, setReady] = useState(false);
@@ -201,14 +208,17 @@ export default function CvPages({
     let again: ReturnType<typeof setTimeout> | undefined;
     // A CV just uploaded can be a few seconds behind its row: asked for again, five times.
     const load = (left: number) => {
-      const fail = () => {
+      const fail = (err?: unknown) => {
         if (off) return;
+        const forbidden = !!(err as { forbidden?: boolean } | null)?.forbidden;
+        const msg = forbidden && err instanceof Error ? err.message : null;
+        setFailReason(msg);
         setFailed(true);
-        if (left) again = setTimeout(() => load(left - 1), 3000);
+        if (left && !forbidden) again = setTimeout(() => load(left - 1), 3000);
       };
       openPdf(src).then(
-        (d) => !off && (setFailed(false), setDoc(d)),
-        () => plainCv(src).then((t) => (t ? !off && (setFailed(false), setText(t)) : fail()), fail),
+        (d) => !off && (setFailed(false), setFailReason(null), setDoc(d)),
+        () => plainCv(src).then((t) => (t ? !off && (setFailed(false), setFailReason(null), setText(t)) : fail()), fail),
       );
     };
     load(5);
@@ -334,7 +344,7 @@ export default function CvPages({
     // the end of a CV sat under the screen's edge and its buttons, with no sign of more).
     <div ref={box} className={"h-full w-full overflow-y-auto " + (fit === "width" ? (room ? "pb-28" : "pb-6 max-md:pb-24") + " [scrollbar-width:thin]" : "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden")}>
       {failed ? (
-        <p className="flex h-full items-center justify-center text-[max(0.9125rem,13px)] text-ink-2">This CV could not be opened.</p>
+        <p className="flex h-full items-center justify-center px-6 text-center text-[max(0.9125rem,13px)] text-ink-2">{failReason || "This CV could not be opened."}</p>
       ) : text ? (
         // The CV's words only (no file of its own on record), on a page like a CV.
         <div className="mx-auto w-full whitespace-pre-wrap break-words rounded-sm bg-white p-[6%] text-[max(0.9rem,12.5px)] leading-relaxed text-ink shadow-float">
