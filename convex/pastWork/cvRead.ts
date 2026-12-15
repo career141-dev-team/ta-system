@@ -25,8 +25,9 @@ import { v } from "convex/values";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { internalAction } from "../_generated/server";
 import { getS3Client } from "../storage/r2";
-import { IMPORT_MODEL, IMPORT_SYSTEM, importUser, batchUsd, filled, detailsOf, FIELDS, type Usage } from "../lib/search/importRead";
+import { IMPORT_MODEL, IMPORT_SYSTEM, importUser, batchUsd, filled, detailsOf, cvAsOf, FIELDS, type Usage } from "../lib/search/importRead";
 import { card } from "../lib/search/card";
+import { jsonOf } from "../lib/search/profile";
 
 const ROOT = "handover/batch-001/";
 const API = "https://api.anthropic.com/v1/messages/batches";
@@ -94,7 +95,7 @@ export const submit = internalAction({
         params: {
           model: IMPORT_MODEL, max_tokens: 8000, thinking: { type: "disabled" },
           system: [{ type: "text", text: IMPORT_SYSTEM, cache_control: { type: "ephemeral" } }],
-          messages: [{ role: "user", content: importUser(t!, date) }],
+          messages: [{ role: "user", content: importUser(t!) }],
         },
       })),
     };
@@ -128,6 +129,7 @@ export const collect = internalAction({
     const noRole: Record<string, number> = {}; // titles that matched no role: the new-values list
     const samples: unknown[] = [];
     let ok = 0, failed = 0, unreadable = 0;
+    const toReadAgain: string[] = []; // answers with no details part: send these again (hashes only)
     const saves: Promise<unknown>[] = [];
 
     const res = await fetch(st.results_url, { headers: headers() });
@@ -142,9 +144,12 @@ export const collect = internalAction({
       tokens.cacheRead += u.cache_read_input_tokens ?? 0; tokens.cacheWrite += u.cache_creation_input_tokens ?? 0;
       const answer = (msg.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
       const details = detailsOf(answer);
-      if (!details) unreadable++;
+      if (!details) { unreadable++; toReadAgain.push(row.custom_id); }
       const p = people.get(row.custom_id) ?? { fileHash: row.custom_id };
-      const c = card({ id: `b1:${row.custom_id}`, text: "", date: run.date ?? "", c: { fileHash: row.custom_id, hasEmail: !!p.emails?.length || !!details?.emails?.length, hasPhone: !!p.phones?.length || !!details?.phones?.length } }, answer);
+      // Years stop at the CV's own date, not the day it was read (15 Dec 2026 trial: 17.9 years
+      // for a "2012 to present" job on a ~2013 CV).
+      const asOf = cvAsOf(details, jsonOf<any>(answer));
+      const c = card({ id: `b1:${row.custom_id}`, text: "", date: asOf?.toISOString().slice(0, 10) ?? run.date ?? "", asOf, c: { fileHash: row.custom_id, hasEmail: !!p.emails?.length || !!details?.emails?.length, hasPhone: !!p.phones?.length || !!details?.phones?.length } }, answer);
       for (const [f, yes] of Object.entries(filled(c, details))) if (yes) fill[f]++;
       if (c.gaps?.includes("role") && c.title) noRole[c.title] = (noRole[c.title] ?? 0) + 1;
       ok++;
@@ -161,8 +166,9 @@ export const collect = internalAction({
       usdFor87448: ok ? Math.round((usd.total / ok) * 87448 * 100) / 100 : null,
       tokens, fillPercent: Object.fromEntries(FIELDS.map((f) => [f, per(f)])),
       titlesWithNoRole: Object.keys(noRole).length,
+      toReadAgain: toReadAgain.length,
     };
-    await put(s3, `${ROOT}runs/${batchId}-report.json`, { ...report, samples, noRole });
+    await put(s3, `${ROOT}runs/${batchId}-report.json`, { ...report, samples, noRole, toReadAgain });
     console.log(`[cvRead collect] ${JSON.stringify(report)}`);
     return report;
   },
