@@ -7,7 +7,7 @@
  */
 import { finishProfile, jsonOf, skillName } from "../convex/lib/search/profile";
 import { card } from "../convex/lib/search/card";
-import { IMPORT_SYSTEM, batchUsd, filled, detailsOf, cvAsOf, importUser } from "../convex/lib/search/importRead";
+import { IMPORT_SYSTEM, batchUsd, filled, detailsOf, cvAsOf, importUser, committedUsd, mayAddBatch, PER_CV_TRIAL } from "../convex/lib/search/importRead";
 
 let pass = 0, fail = 0;
 const ok = (l: string, cond: boolean, detail = "") => {
@@ -71,6 +71,15 @@ const stopped = card({ id: "e", text: "", date: "2013-06-30", asOf: at, c: {} },
 ok("years stop at the CV's date", stopped.years != null && stopped.years > 3 && stopped.years < 4, String(stopped.years));
 ok("without a CV date, the latest job date is used", cvAsOf({ cvDate: null }, oldCv)?.toISOString().slice(0, 7) === "2012-01");
 ok("a CV date after today is ignored", cvAsOf({ cvDate: "2099-01" }, { jobs: [] }) === null);
+// readAll's $55 cap (owner 15 Dec 2026).
+const money = (usd: number, read: number, open: { cvs: number; line: number }[] = []) => ({ capUsd: 55, total: { usd, read }, batches: open.map((b) => ({ ...b, done: false })) });
+ok("a fresh run may send a batch", mayAddBatch(money(0, 0), 2000));
+ok("sent-but-not-collected batches count towards the cap", Math.abs(committedUsd(money(0, 0, [{ cvs: 2000, line: 0 }])) - 2000 * PER_CV_TRIAL) < 1e-9);
+ok("half-collected batch counts only the rest", Math.abs(committedUsd(money(0.5, 1000, [{ cvs: 2000, line: 1000 }])) - (0.5 + 1000 * 0.0005)) < 1e-9);
+ok("no batch that would pass $55", !mayAddBatch(money(54, 80000), 2000) && mayAddBatch(money(50, 80000), 2000));
+ok("a measured price lower than the trial still prices new batches at the trial", !mayAddBatch(money(53.95, 200000), 2000));
+ok("prompt keeps every skill while short", IMPORT_SYSTEM.includes("never fewer items") && IMPORT_SYSTEM.includes("up to 30"));
+ok("driving licence counted", "licence" in filled(card({ id: "g", text: "", date: "2026-12-01", c: {} }, JSON.stringify({ drivingLicence: "light", jobs: [] })), null));
 ok("a live card (no asOf) still counts to today", card({ id: "f", text: "", date: "2026-12-01", c: {} }, JSON.stringify(oldCv)).years! > 14);
 
 console.log(`\n${pass} passed, ${fail} failed`);
