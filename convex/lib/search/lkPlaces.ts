@@ -74,6 +74,14 @@ const SPELLINGS: Record<string, string> = {
   gothatuwa: "kolonnawa", // not in the place list; Gothatuwa sits in Kolonnawa
   boralasgamuwa: "boralesgamuwa",
   battharamulla: "battaramulla", // owner, 1 Dec 2026: a record spelled it so; the AI said "no town on file"
+  // CV import, first 200 (16 Dec 2026): towns written so on CVs the list holds under another spelling.
+  thambuththegama: "tambuttegama",
+  thambuttegama: "tambuttegama",
+  pittakotte: "pita kotte",
+  "mount lavania": "mount lavinia",
+  hokandara: "hokandara south", // North and South are both Colombo District
+  addalaichenai: "addalachenai",
+  akuregoda: "battaramulla", // not in the place list; Akuregoda sits in Battaramulla
 };
 
 export function placeOfText(raw: string | null | undefined): CandidatePlace {

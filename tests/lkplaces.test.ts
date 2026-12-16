@@ -108,6 +108,11 @@ ok("the browser's list = the backend's", json.rows.split("\n").length === all.le
     ["werahera, boralasgamuwa 10290 sri lanka", "town"],
     ["Dhaka -1212", "abroad"],
     ["Delhi-110006", "abroad"],
+    // CV import spellings (16 Dec 2026).
+    ["Thambuththegama, Sri Lanka", "town", "Tambuttegama"],
+    ["Pittakotte, Sri Lanka", "town", "Pita Kotte"],
+    ["Mount Lavania, Sri Lanka", "town", "Dehiwala-Mount Lavinia"],
+    ["Addalaichenai", "town", "Addalachenai"],
   ];
   console.log("candidate places from text");
   for (const [s, precision, name] of c) {
