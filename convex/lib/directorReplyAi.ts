@@ -21,12 +21,15 @@ export interface RosterRow {
   name: string;
 }
 
-export function directorReplyPrompt(roster: RosterRow[], replyText: string, reviewer: "director" | "client" = "director"): string {
+export function directorReplyPrompt(roster: RosterRow[], replyText: string, reviewer: "director" | "client" = "director", attached: string[] = []): string {
   const list = roster.map((r, i) => `${i + 1}. ${r.name}`).join("\n");
   const who = reviewer === "client" ? "The client company" : "A recruitment Director";
+  // The Director often answers by attaching the CVs he picked (16 Dec): the
+  // model is told whose, so "Other two shortlisted" reads against them.
+  const picked = attached.length ? `\nThe reply attached the CVs of: ${attached.join(", ")}. The reviewer attaches the CVs of the people they pick.\n` : "";
   return `${who} replied to a recruitment agency's email that submitted these candidates:
 ${list}
-
+${picked}
 The reply:
 """
 ${replyText.slice(0, 6000)}
@@ -153,4 +156,45 @@ export function matchCvFiles<T extends { applicationId: string; name: string }>(
     roster.push(best.c);
   }
   return { roster, unmatched };
+}
+
+/**
+ * The Director's reply read as a whole: his words AND the CVs he attached
+ * (16 Dec). Sir answers from Apple Mail and attaches the CVs he picks; until
+ * today such a reply skipped the thread and the words, guessed the opening
+ * from the subject and moved only the people whose CVs came back ("All
+ * shortlisted" with one CV moved one of four).
+ *
+ *   attached                         -> shortlisted (the words' note kept, e.g. "Optional")
+ *   attached, but the words say no   -> held for a lead (owner's rule to confirm)
+ *   not attached                     -> what the words say ("all", "other two - no relevance")
+ *   not attached, words say nothing  -> no decision; stays where they are (silence is never a no)
+ *
+ * Clear (safe without a person) when every attached CV is somebody in the set.
+ */
+export function combineReply(
+  roster: RosterRow[],
+  attachedFiles: string[],
+  words: ReplyDecision[],
+): { decisions: ReplyDecision[]; clear: boolean; problems: string[]; conflicts: string[] } {
+  const { roster: picked, unmatched } = matchCvFiles(attachedFiles, roster);
+  const pickedIds = new Set(picked.map((r) => r.applicationId));
+  const said = new Map(words.map((d) => [d.applicationId, d]));
+  const conflicts: string[] = [];
+  // Nobody the reply is silent about gets a decision: a "hold" here would
+  // overwrite what an earlier reply in the thread decided for them.
+  const decisions = roster.flatMap((row): ReplyDecision[] => {
+    const w = said.get(row.applicationId);
+    if (pickedIds.has(row.applicationId)) {
+      if (w?.outcome === "rejected") {
+        conflicts.push(row.name);
+        return [{ applicationId: row.applicationId, outcome: "hold", evidence: "CV attached in the reply, but the words say not shortlisted - a lead decides." }];
+      }
+      return [{ applicationId: row.applicationId, outcome: "shortlisted", evidence: ["CV attached in the reply", w?.evidence].filter(Boolean).join(" - ").slice(0, 240) }];
+    }
+    return w ? [w] : [];
+  });
+  const problems = unmatched.map((name) => `The attached CV "${name}" is not anybody in this set.`);
+  if (picked.length === 0 && problems.length === 0) problems.push("None of the attached CVs could be told apart in this set.");
+  return { decisions, clear: problems.length === 0, problems, conflicts };
 }

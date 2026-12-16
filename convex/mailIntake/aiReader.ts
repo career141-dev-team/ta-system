@@ -19,7 +19,11 @@ import { stripReplyPrefixes } from "../lib/shortlistReply";
 const rosterArg = v.array(v.object({ applicationId: v.string(), name: v.string() }));
 
 export const readDirectorReply = internalAction({
-  args: { text: v.string(), roster: rosterArg, reviewer: v.optional(v.union(v.literal("director"), v.literal("client"))) },
+  args: {
+    text: v.string(), roster: rosterArg, reviewer: v.optional(v.union(v.literal("director"), v.literal("client"))),
+    /** Names on the CVs the reply attached (16 Dec). */
+    attached: v.optional(v.array(v.string())),
+  },
   handler: async (_ctx, args): Promise<AiReading> => {
     if (args.roster.length === 0) return { decisions: [], clear: false, problems: ["There is no set to read the reply against."] };
     try {
@@ -28,7 +32,7 @@ export const readDirectorReply = internalAction({
         model: getModelForTask("shortlist_reply"),
         temperature: 0,
         response_format: { type: "json_object" },
-        messages: [{ role: "user", content: directorReplyPrompt(args.roster, args.text, args.reviewer ?? "director") }],
+        messages: [{ role: "user", content: directorReplyPrompt(args.roster, args.text, args.reviewer ?? "director", args.attached ?? []) }],
       });
       return readAiAnswer(res.choices[0]?.message?.content ?? "", args.roster);
     } catch (e) {

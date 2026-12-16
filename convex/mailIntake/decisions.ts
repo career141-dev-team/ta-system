@@ -16,7 +16,7 @@ import { resolveActor } from "../lib/auth";
 import { toTaStage } from "../ta/stages";
 import { getGraphToken } from "../lib/graphClient";
 import { DIRECTOR_MAILBOXES } from "../lib/shortlistMail";
-import type { AiReading } from "../lib/directorReplyAi";
+import { combineReply, isCvFile, nameFromCvFile, type AiReading } from "../lib/directorReplyAi";
 import { SHORTLIST_MAILBOX } from "./model";
 import { compareReplies, type AutoApplyReport, type ComparedReply } from "../lib/autoApplyCompare";
 
@@ -348,6 +348,8 @@ type ReplyArgs = {
   inReplyTo?: string; receivedAt: number; fromAddress: string; subject: string; body: string; historical?: boolean;
   /** Dry run only: the threads the TAs' copies would teach, round by conversation. */
   taught?: { conversationId: string; roundId: string }[];
+  /** File names of the CVs the reply attached (16 Dec): the Director's picks. */
+  attachedFiles?: string[];
 };
 
 /**
@@ -414,8 +416,35 @@ async function planReply(ctx: ActionCtx, args: ReplyArgs, dryRun: boolean) {
       reviewReasons = [...new Set([...reviewReasons, ...ai.problems])];
     }
   }
+  // A reply that attached CVs is read as a whole: words and attachments
+  // together (lib/directorReplyAi combineReply, 16 Dec). The words count when
+  // the strict reader or the AI reader reads them clearly; otherwise only the
+  // attachments decide and everybody else stays where they are.
+  let conflicts: string[] = [];
+  const attached = (args.attachedFiles ?? []).filter(isCvFile);
+  if (assessed.chosen && attached.length > 0) {
+    const roster = assessed.chosen.roster.map((row) => ({ applicationId: row.applicationId, name: row.name }));
+    let words: ReplyDecision[] = assessed.parsed.autoSafe ? assessed.parsed.decisions : [];
+    readBy = "rules";
+    if (!assessed.parsed.autoSafe && assessed.chosen.senderAuthorized && newestReplyText(args.body).trim()) {
+      const ai: AiReading = await ctx.runAction(internal.mailIntake.aiReader.readDirectorReply, {
+        text: newestReplyText(args.body) || args.body, roster, reviewer: assessed.chosen.kind,
+        attached: attached.map(nameFromCvFile),
+      });
+      if (ai.clear) { words = ai.decisions; readBy = "ai"; }
+    }
+    const combined = combineReply(roster, attached, words);
+    conflicts = combined.conflicts;
+    decisions = combined.decisions;
+    reviewReasons = [
+      ...(assessed.chosen.senderAuthorized ? [] : ["The sender is not the recorded Director or client contact."]),
+      ...(assessed.matched.method === "subject" ? ["This reply matched only by subject and needs confirmation."] : []),
+      ...combined.problems,
+    ];
+    clear = reviewReasons.length === 0 && combined.clear;
+  }
   if (!assessed.chosen && rebuilt) reviewReasons = [...new Set([...reviewReasons, rebuilt])];
-  return { ...assessed, decisions, reviewReasons, clear, readBy };
+  return { ...assessed, decisions, reviewReasons, clear, readBy, conflicts };
 }
 
 export const processReply = internalAction({
@@ -429,6 +458,10 @@ export const processReply = internalAction({
     /** Report what the reply would do; write nothing (the catch-up's dry run). */
     dryRun: v.optional(v.boolean()),
     taught: v.optional(v.array(v.object({ conversationId: v.string(), roundId: v.string() }))),
+    /** The CVs the reply attached (16 Dec). With them, a reply that is not in a
+     *  set's thread is left alone (status "unmatched", nothing written) so the
+     *  caller can read it the old way, by its subject. */
+    attachedFiles: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args): Promise<{
     reviewId: string; status: "auto_applied" | "review_required" | "would_move" | "would_review" | "unmatched"; note: string;
@@ -466,6 +499,9 @@ export const processReply = internalAction({
     };
     const plan = await planReply(ctx, args, false);
     const { matched, chosen, reviewReasons, clear } = plan;
+    if (args.attachedFiles?.length && (!chosen || matched.method === "subject" || matched.method === "none")) {
+      return { reviewId: "", status: "unmatched", note: matched.note, candidateIds: [] };
+    }
     const decisions = plan.decisions.map((decision) => ({ ...decision, applicationId: decision.applicationId as Id<"applications"> }));
     const reviewId = await ctx.runMutation(internal.mailIntake.decisions.createReview, {
       sourceMessageId, graphMessageId: args.graphMessageId,
@@ -481,6 +517,17 @@ export const processReply = internalAction({
     const automatic = clear && (args.historical ? args.applyClear === true : process.env.C141_SHORTLIST_AUTO_APPLY === "on");
     if (automatic) {
       const result: ApplyResult = await ctx.runMutation(internal.mailIntake.decisions.applyAutomatic, { reviewId });
+      // Somebody whose CV came back but whom the words turned down stayed
+      // where they are; the TA and lead are told who (16 Dec).
+      if (chosen && plan.conflicts.length) {
+        for (const userId of [...new Set([chosen.sentBy, chosen.taLeadId].filter((id): id is string => Boolean(id)))]) {
+          await ctx.runMutation(internal.ta.notifications.create, {
+            userId, type: "candidate_replied", title: "Director reply: check one person",
+            body: `${chosen.clientName} · ${chosen.openingTitle}: ${plan.conflicts.join(", ")} - CV attached but the reply says not shortlisted. Left in place for you to decide.`,
+            jobId: chosen.openingId,
+          });
+        }
+      }
       return { reviewId: reviewId as string, status: "auto_applied", note: `${result.moved} shortlisted, ${result.rejected} rejected; ${result.stale} stale.`, openingId: chosen?.openingId, candidateIds: chosen?.roster.map((row) => row.candidateId).filter(Boolean) as string[] ?? [] };
     }
     await ctx.runMutation(internal.mailIntake.decisions.requireReview, { reviewId });
@@ -687,6 +734,8 @@ async function reconcileOne(
     applyClear?: boolean;
     /** Dry run only: threads the copies would teach, round id by conversation. */
     taught?: Map<string, string>;
+    /** The reply carries CVs: their names are read with the words (16 Dec). */
+    hasAttachments?: boolean;
   },
 ): Promise<Record<string, unknown>> {
   if (m.sourceMessageId) {
@@ -702,6 +751,12 @@ async function reconcileOne(
     from?: { emailAddress?: { address?: string } };
   };
   const inReplyTo = graph.internetMessageHeaders?.find((header) => header.name?.toLowerCase() === "in-reply-to")?.value;
+  let attachedFiles: string[] | undefined;
+  if (m.hasAttachments) {
+    const att = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(m.mailbox)}/messages/${encodeURIComponent(m.graphMessageId)}/attachments?$select=name,isInline`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!att.ok) return { messageId: m.graphMessageId, subject: m.subject, result: `graph_${att.status}` };
+    attachedFiles = (((await att.json()).value ?? []) as { name?: string; isInline?: boolean }[]).filter((a) => !a.isInline).map((a) => a.name ?? "").filter(isCvFile);
+  }
   const base = {
     graphMessageId: m.graphMessageId,
     conversationId: graph.conversationId,
@@ -712,6 +767,7 @@ async function reconcileOne(
     subject: graph.subject ?? m.subject,
     body: newestReplyText(graph.body?.content ?? "") || graph.subject || m.subject,
     historical: true,
+    ...(attachedFiles?.length ? { attachedFiles } : {}),
   };
   if (m.dryRun) {
     const planned = await ctx.runAction(internal.mailIntake.decisions.processReply, {
@@ -768,6 +824,10 @@ export const reconcileFromMailbox = internalAction({
     applyClear: v.optional(v.boolean()),
     /** Also read the client replies, after the Director's. */
     clients: v.optional(v.boolean()),
+    /** The repair of 16 Dec: also the Director's replies that attached CVs,
+     *  read up to now (not only before the reader started). Each is read in its
+     *  set's thread, words and CVs together; one in no set's thread is skipped. */
+    withCvs: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<{
     dryRun: boolean; days: number; listed: number; copiesTaught: number; fromDirectors: number;
@@ -781,7 +841,7 @@ export const reconcileFromMailbox = internalAction({
     const days = Math.min(Math.max(Math.floor(args.days ?? 21), 1), 60);
     const box = await ctx.runQuery(internal.mailIntake.model.mailbox, { mailbox: SHORTLIST_MAILBOX });
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
-    const until = new Date(box?.backfillFrom ?? Date.now()).toISOString();
+    const until = new Date(args.withCvs ? Date.now() : box?.backfillFrom ?? Date.now()).toISOString();
     const token = await getGraphToken();
     const directors = new Set<string>(DIRECTOR_MAILBOXES);
     const listed: { id: string; subject?: string; receivedDateTime?: string; hasAttachments?: boolean; conversationId?: string; internetMessageId?: string; from?: { emailAddress?: { address?: string } } }[] = [];
@@ -824,7 +884,7 @@ export const reconcileFromMailbox = internalAction({
     //    threads failed 45 replies with "Too many concurrent requests" (24
     //    October), so two, and a busy backend or Graph 429 is tried again.
     //    Client replies (3.) join the same queue after the Director's.
-    const replies = listed.filter((m) => !m.hasAttachments && directors.has(from(m))).sort(oldestFirst);
+    const replies = listed.filter((m) => (args.withCvs || !m.hasAttachments) && directors.has(from(m))).sort(oldestFirst);
     const clientMail = listed.filter((m) => !m.hasAttachments && !from(m).endsWith("@career141.com")).sort(oldestFirst);
     const byThread = (mail: typeof replies) => {
       const threads = new Map<string, typeof replies>();
@@ -851,6 +911,7 @@ export const reconcileFromMailbox = internalAction({
                 dryRun: args.dryRun,
                 applyClear: args.applyClear,
                 taught,
+                hasAttachments: Boolean(m.hasAttachments),
               });
             } catch (e) {
               row = { messageId: m.id, subject: m.subject ?? "", result: "error", error: String((e as Error)?.message ?? e).slice(0, 200) };

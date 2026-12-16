@@ -20,7 +20,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getGraphToken } from "../lib/graphClient";
 import { isAutoReply, isCvAttachment, isNotAnApplication, parseApplicationEmail, type MailAttachmentMeta } from "../lib/mailParse";
-import { inferOpening, matchHouseSubject, parseHouseSubject, type OpeningLite, type ShortlistKind } from "../lib/shortlistMail";
+import { DIRECTOR_MAILBOXES, inferOpening, matchHouseSubject, parseHouseSubject, type OpeningLite, type ShortlistKind } from "../lib/shortlistMail";
 import { newestReplyText, reviewToken } from "../lib/shortlistReply";
 import { routeShared, type PostPick } from "../lib/postRouting";
 
@@ -382,8 +382,27 @@ async function handleShortlistMessage(
     });
     return;
   }
-  if (cvs.length === 0) {
-    const reply = await ctx.runAction(internal.mailIntake.decisions.processReply, {
+  // A reply with CVs attached (the Director re-attaching the CVs he picks,
+  // 16 Dec) is first read against the set in its own thread, words and
+  // attachments together; nobody's CV is read in again. Only a reply in no
+  // set's thread goes on to the subject below.
+  const reviewerWrote = (DIRECTOR_MAILBOXES as readonly string[]).includes(fromAddress.toLowerCase()) || !fromAddress.toLowerCase().endsWith("@career141.com");
+  const threadReply = cvs.length > 0 && reviewerWrote && (transport.inReplyTo || /^\s*(re|fw|fwd)\s*:/i.test(subject))
+    ? await ctx.runAction(internal.mailIntake.decisions.processReply, {
+      sourceMessageId: m._id,
+      graphMessageId: m.messageId,
+      conversationId: transport.conversationId,
+      internetMessageId: transport.internetMessageId,
+      inReplyTo: transport.inReplyTo,
+      receivedAt: m.receivedAt,
+      fromAddress,
+      subject,
+      body: newestReplyText(transport.rawBody) || text || subject,
+      attachedFiles: cvs.map((a) => a.name ?? ""),
+    })
+    : null;
+  if (cvs.length === 0 || (threadReply && threadReply.status !== "unmatched")) {
+    const reply = threadReply ?? await ctx.runAction(internal.mailIntake.decisions.processReply, {
       sourceMessageId: m._id,
       graphMessageId: m.messageId,
       conversationId: transport.conversationId,

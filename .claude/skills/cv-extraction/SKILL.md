@@ -240,6 +240,7 @@ Pre-merge checklist: schema field added optional; `processingStage` union kept i
 Repo hard rules that apply: never run `convex deploy/run/import/env set` or any call against api.career141.com / the VPS from a laptop; live changes go through `.github/workflows/deploy-production.yml`; any data repair of existing CVs (re-read, re-link, backfill gender, clear `cvMissingUploadId`) is an internal mutation with a `dryRun` argument run by the pipeline (`run_function`), as `ta/cvFiles2809:run` is; outbound only via `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`, never set `OUTREACH_LIVE`; work on `<person>/<topic>`, merge by PR. Flag to the owner anything that changes what a TA/Director sees (stage labels, which candidates appear, box contents) or what reaches candidates (a changed score threshold moves people into AI Follow-up and starts outreach).
 
 ## History
+- 2026-12-16 `sanjeev200009/director-reply-reader`: a Director's reply with CVs in a set's thread no longer ingests its CVs (read by name against the set; sets-shortlist). Nothing else in this feature changed.
 - 2026-12-11 `sanjeev200009/replace-cv-overwrite` (owner: "Overwrite details"): a CV the TA replaced (`ta/cv:attach`, `replaceKeepDetails`) is saved with `replacedCv` instead of `fillBlanksOnly` - its details and work history overwrite the held ones; still no ghost merge, status kept, no matching to other jobs, referees only if none, salary/notice by `cvDetailsPatch`. Test `tests/replacecv.test.ts`.
 - 2026-12-11 `hdbinath/dev` (scoops 2 + 2 showing 2): a LinkedIn match now needs names that agree, like email and phone - an agency's or recruiter's link on a CV filed it onto someone already held. A CV with no name is a new person even with a matching link.
 - 2026-12-11 `sanjeev200009/new-ui-cvs`: new UI CV popup has Upload CV / Replace CV through `/api/ui/cv-upload` (CORS wrapper over `/api/cv/upload`, same rules); Pipeline "Add candidate" posts to `/api/ui/hh-upload` (it only said "uploaded" before).
@@ -292,9 +293,9 @@ When `ANTHROPIC_API_KEY` is set on Convex and `C141_LLM_PROVIDER` is not `openro
 **Haiku only, and cached (5 Nov 2026, later):** with the key set there is no other model behind it: the adapter ignores the caller's model name, the DeepSeek and NVIDIA fallbacks and the CLI vision bridge (`callHaikuVisionOCR` returns "") are not used, so a Haiku failure throws after its 2 tries. The system prompt is sent as a block with `cache_control: ephemeral`; measured on the API, prompts of about 770 tokens and up are cached (473 is not), so the ~1,000-token structuring prompt is read from cache on repeats within the 5-minute window. A `cache_control` on a user content part is passed through for a repeated job block.
 
 <!-- skill-meta
-verified-commit: 5df9f249
-verified-hash: 386fe22cc0627e0b72679d4403dfa2fe3eb1553a
-verified-date: 2026-12-14
+verified-commit: 46351cdc
+verified-hash: e1d84df204faf65a4b364b175db23af319f868ba
+verified-date: 2026-12-16
 sources:
   convex/candidates/place.ts
   src/components/HhUpload.tsx
