@@ -44,7 +44,7 @@ type State = {
 };
 
 const saveRef = makeFunctionReference<"action", { runId?: string; limit?: number; dryRun?: boolean; stop?: boolean; safety?: boolean }, unknown>("pastWork/cvSave:save");
-const oneRef = makeFunctionReference<"mutation", { fields: any; jobHistory: any; upload: any; dryRun: boolean }, { kind: Kind; id: Id<"candidates"> | null; again?: boolean }>("pastWork/cvSaveDb:one");
+const oneRef = makeFunctionReference<"mutation", { fields: any; jobHistory: any; upload: any; dryRun: boolean }, { kind: Kind; id: Id<"candidates"> | null; again?: boolean; fixed?: boolean }>("pastWork/cvSaveDb:one");
 
 async function text(s3: S3, key: string): Promise<string | null> {
   try {
@@ -146,6 +146,7 @@ export const save = internalAction({
           if ("skip" in rec) return bump(c, rec.skip);
           const r = await ctx.runMutation(oneRef, { fields: rec.fields, jobHistory: rec.jobHistory, upload: rec.upload, dryRun: s!.dryRun });
           bump(c, r.kind);
+          if (r.fixed) bump(c, "fixed");
           if (samples.length < 30 && r.kind !== "done") samples.push({ kind: r.kind, name: rec.fields.fullName ?? null, title: rec.fields.currentJobTitle ?? null, years: rec.fields.totalExperienceYears ?? null, place: rec.fields.location ?? null, skills: (rec.fields.skills as string[] | undefined)?.length ?? 0, referees: rec.referees.length });
           if (s!.dryRun || !r.id) return;
           if (r.kind === "held") {

@@ -7,7 +7,7 @@ import { internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { findSameCandidate } from "../lib/sameCandidate";
 import { fillBlanksOnly } from "../lib/fillBlanks";
-import { heldPatch } from "../lib/search/importSave";
+import { heldPatch, isPlaceholderName, IMPORT_SOURCE } from "../lib/search/importSave";
 import { refreshEmployersText, syncCandidateSummaryToApplications } from "../candidates/candidates";
 
 export const one = internalMutation({
@@ -18,7 +18,20 @@ export const one = internalMutation({
     const done = await ctx.db.query("cvUploads").withIndex("by_fileHash", (q) => q.eq("fileHash", fields.fileHash)).first();
     if (done) {
       const c = done.candidateId ? await ctx.db.get(done.candidateId) : null;
-      return { kind: "done" as const, id: c?._id ?? null, again: !!c && c.fileHash === fields.fileHash && !c.hasEmbedding };
+      // Saved by this import before a fix (16 Dec 2026: gender from the NIC, the name from the file
+      // when the CV holds a placeholder): fill what is still empty, never overwrite.
+      let fixed = false;
+      if (c && !dryRun && done.source === IMPORT_SOURCE) {
+        const patch: Record<string, unknown> = fillBlanksOnly(c as Record<string, unknown>, Object.fromEntries(
+          ["gender", "genderSource", "dateOfBirth", "dateOfBirthSource"].filter((k) => fields[k] !== undefined).map((k) => [k, fields[k]])));
+        if (isPlaceholderName(c.fullName) && fields.fullName && !isPlaceholderName(fields.fullName)) patch.fullName = fields.fullName;
+        if (Object.keys(patch).length) {
+          await ctx.db.patch(c._id, { ...patch, lastUpdatedAt: Date.now() });
+          await syncCandidateSummaryToApplications(ctx, c._id);
+          fixed = true;
+        }
+      }
+      return { kind: "done" as const, id: c?._id ?? null, again: !!c && c.fileHash === fields.fileHash && !c.hasEmbedding, fixed };
     }
     const held = await findSameCandidate(ctx, { fullName: fields.fullName, email: fields.email, phone: fields.phone, linkedinUrl: fields.linkedinUrl, fileHash: fields.fileHash });
     if (dryRun) return { kind: held ? ("held" as const) : ("new" as const), id: null };
