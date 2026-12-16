@@ -538,9 +538,12 @@ async function newCard(secret: unknown, b: any): Promise<{ code: number; body: u
   if (!/^[a-z0-9]{10,40}$/i.test(id) || text.trim().length < 50) return { code: 400, body: { ok: false, message: "A candidate id and the CV's text are needed." } };
   const rec = b.record && typeof b.record === "object" ? b.record : {};
   const date = typeof b.cvDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.cvDate) ? b.cvDate : new Date().toISOString().slice(0, 10);
-  const answer = await ask(PROFILE_SYSTEM, profileUser(text, date), { claudeOnly: true });
-  if (answer == null) return { code: 502, body: { ok: false, message: "The card could not be built now; the nightly run builds it." } };
-  const c = cardOf({ id, text, date, c: rec }, answer);
+  // A card already built (16 Dec 2026, the CV import: pastWork/cvSave sends the card made at the
+  // read, so no AI is asked here). Anything else is built from the CV with Haiku as before.
+  const built = b.card && typeof b.card === "object" && Array.isArray(b.card.jobs) && Array.isArray(b.card.roles) ? b.card : null;
+  const answer = built ? null : await ask(PROFILE_SYSTEM, profileUser(text, date), { claudeOnly: true });
+  if (!built && answer == null) return { code: 502, body: { ok: false, message: "The card could not be built now; the nightly run builds it." } };
+  const c = built ? { ...built, id, builtAt: new Date().toISOString() } : cardOf({ id, text, date, c: rec }, answer!);
   const pool = writerPool();
   await upsertCards(pool, [c], "extraction");
   const name = typeof rec.fullName === "string" && rec.fullName.trim() && rec.fullName.trim() !== "Unnamed candidate" ? rec.fullName.trim().slice(0, 120) : undefined;
