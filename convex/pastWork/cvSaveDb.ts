@@ -7,7 +7,7 @@ import { internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { findSameCandidate } from "../lib/sameCandidate";
 import { fillBlanksOnly } from "../lib/fillBlanks";
-import { heldPatch, isPlaceholderName, IMPORT_SOURCE } from "../lib/search/importSave";
+import { heldPatch, isPlaceholderName, cleanName, IMPORT_SOURCE } from "../lib/search/importSave";
 import { refreshEmployersText, syncCandidateSummaryToApplications } from "../candidates/candidates";
 
 export const one = internalMutation({
@@ -24,7 +24,9 @@ export const one = internalMutation({
       if (c && !dryRun && done.source === IMPORT_SOURCE) {
         const patch: Record<string, unknown> = fillBlanksOnly(c as Record<string, unknown>, Object.fromEntries(
           ["gender", "genderSource", "dateOfBirth", "dateOfBirthSource"].filter((k) => fields[k] !== undefined).map((k) => [k, fields[k]])));
-        if (isPlaceholderName(c.fullName) && fields.fullName && !isPlaceholderName(fields.fullName)) patch.fullName = fields.fullName;
+        // The name: none or a placeholder takes ours; one we saved with a bracket note loses the note.
+        const was = typeof c.fullName === "string" ? c.fullName : "";
+        if (fields.fullName && !isPlaceholderName(fields.fullName) && (!was.trim() || isPlaceholderName(was) || (cleanName(was) === fields.fullName && was !== fields.fullName))) patch.fullName = fields.fullName;
         if (Object.keys(patch).length) {
           await ctx.db.patch(c._id, { ...patch, lastUpdatedAt: Date.now() });
           await syncCandidateSummaryToApplications(ctx, c._id);
