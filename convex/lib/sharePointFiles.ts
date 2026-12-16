@@ -19,19 +19,14 @@ export function kindOf(name: string): FileKind {
 }
 
 /** "sharepoint/CVUploads/ORIGINAL/2025/FGL/COO/x.pdf" -> year 2025, client FGL, position COO.
- *  OLD DATA (9 Dec 2026, the positions dry run): its folders are holders first - a year
- *  ("2025", "2024_backup"), a person's "SHAMRA ALL CV's", any "backup" - and then the job,
- *  one folder "CLIENT - POSITION" or two folders CLIENT/POSITION. The holders are skipped. */
+ *  The folders exactly as SharePoint holds them (16 Dec 2026, owner: the Master Sheet is the
+ *  warehouse, its cards and numbers must be SharePoint's): the year folder, the folder under it,
+ *  and every deeper folder joined with " / ". OLD DATA is read the same way (its holder
+ *  folders used to be skipped and "CLIENT - POSITION" split, 9 Dec; no longer). */
 export function placeOf(key: string) {
   const parts = key.slice(ROOT.length).split("/");
   const name = parts.pop() ?? "";
-  const year = parts[0] ?? "";
-  if (year !== "OLD DATA") return { year, client: parts[1], position: parts[2], name };
-  const rest = parts.slice(1);
-  while (rest.length && /^\d{4}([ _-]?backup)?$|all\s*cv|backup/i.test(rest[0])) rest.shift();
-  const dash = rest[0]?.match(/^(.+?)\s+-\s+(.+)$/);
-  if (dash) return { year, client: dash[1].trim(), position: dash[2].trim(), name };
-  return { year, client: rest[0], position: rest[1], name };
+  return { year: parts[0] ?? "", client: parts[1], position: parts.slice(2).join(" / ") || undefined, name };
 }
 
 export type Fingerprint = { sha256: string; kind: FileKind; held: boolean };
@@ -99,11 +94,14 @@ export function batch002(rows: ListedFile[], ledger: Map<string, string>) {
  * one per year / client / position folder, with its counts and the L sheets already read
  * from it. A file straight in a client folder sits under position "" ("Files in <client>").
  */
-export type PlacedFile = { key: string; kind: FileKind; year: string; client?: string; position?: string };
+export type PlacedFile = { key: string; kind: FileKind; year: string; client?: string; position?: string; sha256?: string; held?: boolean };
 export type ReadSheet = { id: string; path: string; peopleCount: number };
 export type PastPosition = {
   year: string; client: string; position: string;
   cvs: number; sheets: number; other: number; people: number; assignmentIds: string[];
+  /** Every file in the folder, as SharePoint counts them; different CVs (one CV saved twice counts
+   *  once); and of those, the ones a person in AURA holds (16 Dec 2026). */
+  files: number; uniqueCvs: number; inAura: number;
 };
 
 export const placeKey = (year: string, client = "", position = "") => `${year}\u0000${client}\u0000${position}`;
@@ -115,49 +113,39 @@ export function sheetPlace(path: string) {
   return p.year ? p : null;
 }
 
-/** "MANAGER- ASSISTANT MANAGER SALES" and "Assistant Manager_ Manager Sales" are one role
- *  (10 Dec 2026, owner: one client's same role sat on three cards): the same words, any order,
- *  any case or punctuation. */
-export const roleKey = (s = "") => [...new Set(s.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean))].sort().join(" ");
-
-/** One name per role inside a client and year: the folder name that holds the most files
- *  (ties: A-Z). Names it has not seen come back as they are. */
-export function roleNames(files: PlacedFile[]) {
-  const seen = new Map<string, Map<string, number>>();
-  for (const f of files) {
-    if (!f.year || !f.client || !f.position || !roleKey(f.position)) continue;
-    const k = placeKey(f.year, f.client, roleKey(f.position));
-    const names = seen.get(k) ?? new Map<string, number>();
-    names.set(f.position, (names.get(f.position) ?? 0) + 1);
-    seen.set(k, names);
-  }
-  const best = new Map<string, string>();
-  for (const [k, names] of seen) best.set(k, [...names].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]);
-  return (year: string, client?: string, position?: string) =>
-    (client && position && best.get(placeKey(year, client, roleKey(position)))) || position;
-}
-
 export function groupPositions(files: PlacedFile[], read: ReadSheet[]): PastPosition[] {
-  const name = roleNames(files);
   const out = new Map<string, PastPosition>();
+  const seen = new Map<string, Set<string>>();
   const at = (year: string, client?: string, position?: string) => {
     const k = placeKey(year, client, position);
     let p = out.get(k);
-    if (!p) out.set(k, (p = { year, client: client ?? "", position: position ?? "", cvs: 0, sheets: 0, other: 0, people: 0, assignmentIds: [] }));
+    if (!p) out.set(k, (p = { year, client: client ?? "", position: position ?? "", cvs: 0, sheets: 0, other: 0, people: 0, assignmentIds: [], files: 0, uniqueCvs: 0, inAura: 0 }));
     return p;
   };
   for (const f of files) {
-    // A file at the top of a year (no client folder) has no place on the page.
-    if (!f.year || !f.client) continue;
-    const p = at(f.year, f.client, name(f.year, f.client, f.position));
-    if (f.kind === "cv") p.cvs++;
-    else if (f.kind === "sheet") p.sheets++;
-    else p.other++;
+    // A file straight in a year folder gets that year's "Files in <year>" card; one outside
+    // every year folder (at ORIGINAL's top) has no year and no card.
+    if (!f.year) continue;
+    const p = at(f.year, f.client, f.position);
+    p.files++;
+    if (f.kind === "sheet") p.sheets++;
+    else if (f.kind === "other") p.other++;
+    else {
+      p.cvs++;
+      const k = placeKey(f.year, f.client, f.position);
+      const s = seen.get(k) ?? new Set<string>();
+      seen.set(k, s);
+      const id = f.sha256 ?? f.key;
+      if (s.has(id)) continue;
+      s.add(id);
+      p.uniqueCvs++;
+      if (f.held) p.inAura++;
+    }
   }
   for (const s of read) {
     const place = sheetPlace(s.path);
-    if (!place?.client) continue;
-    const p = at(place.year, place.client, name(place.year, place.client, place.position));
+    if (!place) continue;
+    const p = at(place.year, place.client, place.position);
     p.assignmentIds.push(s.id);
     p.people += s.peopleCount;
   }

@@ -1,6 +1,8 @@
 /**
  * Builds the Master Sheet's positions from the old library (9 Dec 2026, owner: the library
- * laid out like Openings, Year > Client > Position). Reads pastFiles and the read L sheets,
+ * laid out like Openings, Year > Client > Position). 16 Dec 2026 (owner: the warehouse must be
+ * SharePoint exactly): one card per real folder, nothing merged, with SharePoint's file count,
+ * the different CVs and how many of those a person in AURA holds. Reads pastFiles and the read L sheets,
  * groups them (lib/sharePointFiles groupPositions) and replaces pastPositions whole.
  * Run by the pipeline: {"dryRun": true} counts only; {"dryRun": false} writes. The log
  * carries counts only (the repository is public).
@@ -9,9 +11,9 @@ import { v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
 import { internalAction, internalMutation, internalQuery } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
-import { groupPositions, placeOf, roleNames, type PastPosition, type PlacedFile } from "../lib/sharePointFiles";
+import { groupPositions, placeOf, type PastPosition, type PlacedFile } from "../lib/sharePointFiles";
 
-type Page = { rows: (PlacedFile & { name: string })[]; isDone: boolean; continueCursor: string };
+type Page = { rows: (PlacedFile & { name: string; sha256: string; held: boolean })[]; isDone: boolean; continueCursor: string };
 const pageRef = makeFunctionReference<"query", { paginationOpts: { numItems: number; cursor: string | null }; held?: boolean }, Page>("pastWork/fingerprintsDb:page");
 const sheetsRef = makeFunctionReference<"query", Record<string, never>, { id: string; path: string; peopleCount: number }[]>("pastWork/positions:sheets");
 const clearRef = makeFunctionReference<"mutation", Record<string, never>, number>("pastWork/positions:clear");
@@ -56,6 +58,7 @@ export const save = internalMutation({
     rows: v.array(v.object({
       year: v.string(), client: v.string(), position: v.string(),
       cvs: v.number(), sheets: v.number(), other: v.number(), people: v.number(), assignmentIds: v.array(v.string()),
+      files: v.number(), uniqueCvs: v.number(), inAura: v.number(),
     })),
   },
   handler: async (ctx, { rows }) => {
@@ -77,23 +80,19 @@ export const build = internalAction({
     const files: (PlacedFile & { was: { client?: string; position?: string } })[] = [];
     let cursor: string | null = null;
     for (;;) {
-      const page: Page = await ctx.runQuery(pageRef, { paginationOpts: { numItems: 2000, cursor } });
+      // held: a cvUploads row or a candidate holds this file (fingerprintsDb.page).
+      const page: Page = await ctx.runQuery(pageRef, { paginationOpts: { numItems: 1000, cursor }, held: true });
       for (const r of page.rows) {
         const p = placeOf(r.key);
-        files.push({ key: r.key, kind: r.kind, year: p.year, client: p.client, position: p.position, was: { client: r.client, position: r.position } });
+        files.push({ key: r.key, kind: r.kind, year: p.year, client: p.client, position: p.position, sha256: r.sha256, held: r.held, was: { client: r.client, position: r.position } });
       }
       if (page.isDone) break;
       cursor = page.continueCursor;
     }
-    // Same-role folders of a client and year share one name (10 Dec), so the position
-    // page's by_place read finds all their files.
-    const name = roleNames(files);
+    // Every file's stored place follows its folder, so the position page's by_place read finds it.
     const fixes: Fix[] = [];
-    let roleMerged = 0;
     for (const f of files) {
-      const position = name(f.year, f.client, f.position);
-      if (position !== f.position) roleMerged++;
-      if (f.client !== f.was.client || position !== f.was.position) fixes.push({ key: f.key, client: f.client, position });
+      if (f.client !== f.was.client || f.position !== f.was.position) fixes.push({ key: f.key, client: f.client, position: f.position });
     }
     const read = await ctx.runQuery(sheetsRef, {});
     const positions = groupPositions(files, read);
@@ -106,7 +105,10 @@ export const build = internalAction({
       withLSheets: positions.filter((p) => p.assignmentIds.length).length,
       lSheetsBesideCvs: positions.filter((p) => p.assignmentIds.length && p.cvs).length,
       filesReplaced: fixes.length,
-      roleMerged,
+      cvFiles: positions.reduce((n, p) => n + p.cvs, 0),
+      // Different CVs across the whole library, and those a person in AURA holds.
+      uniqueCvs: new Set(files.filter((f) => f.kind === "cv").map((f) => f.sha256)).size,
+      inAura: new Set(files.filter((f) => f.kind === "cv" && f.held).map((f) => f.sha256)).size,
       readSheets: read.length,
       linkedSheets: positions.reduce((n, p) => n + p.assignmentIds.length, 0),
       byYear,
