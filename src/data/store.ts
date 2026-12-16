@@ -2045,7 +2045,7 @@ const rawRepo = {
     candidateId: Id,
     /** The TA's notes; null leaves them as they are. */
     notes: string[] | null,
-    patch: Partial<Pick<Candidate, "currentSalary" | "expectedSalary" | "noticePeriodDays" | "noticePeriod" | "currentTitle" | "currentEmployer" | "gender" | "genderSource" | "age">>,
+    patch: Partial<Pick<Candidate, "currentSalary" | "expectedSalary" | "noticePeriodDays" | "noticePeriod" | "currentTitle" | "currentEmployer" | "gender" | "genderSource" | "age" | "educationDegree" | "educationInstitution">>,
   ) {
     mutate((db) => {
       const a = db.applications.find((x) => x.id === applicationId);

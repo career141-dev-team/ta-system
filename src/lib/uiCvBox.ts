@@ -16,6 +16,8 @@ export type BoxBody = {
   /** Absent = left as it is; "" = cleared. */
   gender?: string;
   age?: string;
+  /** Absent = left as it is; "" = cleared. */
+  education?: string;
 };
 
 /** Why a gender or age cannot be saved; null = fine. Left out and "" are both fine. */
@@ -49,6 +51,7 @@ export function readBoxBody(raw: unknown): { ok: true; body: BoxBody } | { ok: f
     body: {
       ...(typeof gender === "string" ? { gender } : {}),
       ...(typeof age === "string" ? { age } : {}),
+      ...(typeof r.education === "string" ? { education: str(r.education, 200) } : {}),
       appId,
       openingId,
       designation: str(r.designation, 120),

@@ -326,6 +326,8 @@ import type * as ui_brief from "../ui/brief.js";
 import type * as ui_briefRules from "../ui/briefRules.js";
 import type * as ui_cvAgent from "../ui/cvAgent.js";
 import type * as ui_cvAgentRules from "../ui/cvAgentRules.js";
+import type * as ui_cvMarks from "../ui/cvMarks.js";
+import type * as ui_cvMarksRules from "../ui/cvMarksRules.js";
 import type * as ui_eodDraft from "../ui/eodDraft.js";
 import type * as ui_eodDraftRead from "../ui/eodDraftRead.js";
 import type * as ui_eodDraftRules from "../ui/eodDraftRules.js";
@@ -687,6 +689,8 @@ declare const fullApi: ApiFromModules<{
   "ui/briefRules": typeof ui_briefRules;
   "ui/cvAgent": typeof ui_cvAgent;
   "ui/cvAgentRules": typeof ui_cvAgentRules;
+  "ui/cvMarks": typeof ui_cvMarks;
+  "ui/cvMarksRules": typeof ui_cvMarksRules;
   "ui/eodDraft": typeof ui_eodDraft;
   "ui/eodDraftRead": typeof ui_eodDraftRead;
   "ui/eodDraftRules": typeof ui_eodDraftRules;
@@ -991,6 +995,8 @@ declare const fullApi: ApiFromModules<{
   "ui/briefRules": typeof ui_briefRules;
   "ui/cvAgent": typeof ui_cvAgent;
   "ui/cvAgentRules": typeof ui_cvAgentRules;
+  "ui/cvMarks": typeof ui_cvMarks;
+  "ui/cvMarksRules": typeof ui_cvMarksRules;
   "ui/eodDraft": typeof ui_eodDraft;
   "ui/eodDraftRead": typeof ui_eodDraftRead;
   "ui/eodDraftRules": typeof ui_eodDraftRules;
