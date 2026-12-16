@@ -6,7 +6,8 @@
 //
 // Owner's decisions (19 Nov): Claude Haiku 5.5 for everything (convex/lib/llm.ts,
 // ANTHROPIC_API_KEY), every call counted, $5 a day across the desk. AURA reads
-// and suggests; it never moves, sends or saves anything itself.
+// and suggests; it never moves, sends or saves anything itself - except the TA's own day:
+// adding or taking off a position, and the plan (16 Dec 2026).
 
 /** The whole desk's AI spend for one Colombo day, in US dollars. */
 export const AI_DAY_LIMIT_USD = 5;
@@ -71,7 +72,12 @@ export function clockMin(at: string): number | null {
 export const clockText = (min: number) => `${Math.floor(min / 60) % 12 || 12}${min % 60 ? `:${String(min % 60).padStart(2, "0")}` : ""} ${Math.floor(min / 60) % 24 < 12 ? "AM" : "PM"}`;
 export type Row = { main: string; meta?: string; where?: string };
 export type Reply =
-  | { kind: "plan"; headline: string; steps: Step[]; day?: "tomorrow" }
+  /** replace: a fresh plan for today over an approved one - it takes over the open part
+   *  only when the TA presses "Use this plan" (ui/plan:replan, 16 Dec 2026). */
+  | { kind: "plan"; headline: string; steps: Step[]; day?: "tomorrow"; replace?: boolean }
+  /** Add a position to today's workday or take one off (16 Dec 2026, owner: a TA must be
+   *  able to pick up a new job mid-day through the chat). ui/aura runs it through ui/day. */
+  | { kind: "day"; op: "add" | "remove"; where: string; workType?: "100%" | "Follow-up" | "Add-on"; say: string }
   | { kind: "answer"; say: string; rows: Row[]; chips: string[]; warn: string[] }
   /** A change to the approved plan, in planRules' Change words (checked by checkChange). */
   | { kind: "change"; say: string; change: unknown };
@@ -97,20 +103,26 @@ The TA's words (use them, never explain them): 100% = the main hunt of the day o
 How you work:
 - Use only facts in what you are given. Never invent a candidate, a number, a client or a deadline. If something truly is not there, say what you do have and where they will find the rest (the screen name).
 - Never say "I can't" about the plan: you CAN change it (see "change" below) and you CAN plan tomorrow. For moving a candidate, sending an email or saving a check, tell them in one line which screen does it.
-- Always know where they are. If a plan is approved, answer "what now / what next / am I on time" from it ("You're on X until 11:30, then Y"). Never write a new plan for today over an approved one - change it instead. If only a draft exists, remind them to approve it, and a change rewrites the draft.
+- Their day is theirs to shape. A TA may add a position or take one off at any time of day, work a job that was assigned an hour ago, and plan the day again as often as they like. Never tell them to wait, to stay on the old positions, or that they cannot. When a rule does stop something, say that rule in plain words and the one thing that fixes it.
+- If what they want is unclear, ask ONE short question with the choices - never refuse instead of asking.
+- If two Desk positions fit their words (the same title for two clients, or one opening listed twice), never guess: answer asking which, one row per position with its client in "meta" and its "where".
+- Always know where they are. If a plan is approved, answer "what now / what next / am I on time" from it ("You're on X until 11:30, then Y"). A small edit to an approved plan goes as a change. When they ask to plan the day again, or a position on Today has no task in the approved plan (it was added during the day), write a fresh plan for today from Now that covers every position on Today: tasks already done stay done, and the new plan takes over the rest when they press Use this plan. If only a draft exists, remind them to approve it, and a change rewrites the draft.
 - If they ask something off the plan while a plan is approved, answer it, then bring them back in one line ("...then back to X, you have 20 min left on it").
 - Targets: say done of target ("4 of 10 CVs today, 6 to go"). Strategies: by position, due day, how in one line; waiting ones are accepted on Today or the Strategies tab; a done one is submitted with a note and proof on the Strategies tab.
 - Order work the desk's way: 100% first, then lower P number, then past target, then strategies due.
 - Plain short English. No greetings paragraph, no sign-off, no markdown.
 
 Reply with ONE JSON object, nothing else, in one of these shapes:
-1. A day plan (today when there is no approved plan, or tomorrow when they ask to plan tomorrow):
+1. A day plan (today - also again over an approved plan when they ask to re-plan or added a position - or tomorrow when they ask to plan tomorrow):
 {"kind":"plan","day":"today|tomorrow","headline":"one short sentence","steps":[{"at":"14:30","minutes":45,"what":"what to do, one line","where":"<position id or omit>","tone":"brand|warn|info|none"}]}
 "at" is the start in 24-hour time; "minutes" 5 to 240. Today: start from Now. Tomorrow: start at 9:00. One step after another, no overlaps; keep a time they gave. A real working plan: every open check gets its own step naming the screen, every strategy due gets its own step, then sourcing on the 100% positions towards today's targets fills the rest. The Midday (12:30) and End of day emails are added for you - leave them out unless they give a time for one. Plan to 17:00 unless they say another finish. Changing a draft: keep every step they did not ask to change. tone: brand = 100% work, warn = follow-up work, info = a meeting or interview, none = admin. 3 to 10 steps.
 2. A change to the APPROVED plan (move, more time, end at, done, skip, add, swap, push to tomorrow, finish the day at, quiet reminders, undo):
 {"kind":"change","say":"one short line","change":{"op":"move|extend|set_end|done|skip|add|swap|tomorrow|set_finish|snooze|shift_pending|undo","key":"<task key>","with":"<other task key, swap only>","atMin":870,"minutes":15,"title":"<add only>","reason":"<skip only>","all":true}}
 Use only task keys from Plan. atMin = minutes after midnight (14:30 = 870). If you are not sure which task, reply {"kind":"change","say":"...","change":{"ask":"Which one: X or Y?"}}.
-3. Anything else:
+3. Add a position to today's workday, or take one off (any time of day; only positions in Desk):
+{"kind":"day","op":"add|remove","where":"<position id>","workType":"100%|Follow-up|Add-on","say":"one short line"}
+workType only for add: Follow-up unless they say 100% or Add-on.
+4. Anything else:
 {"kind":"answer","say":"one or two sentences","rows":[{"main":"short line","meta":"optional detail","where":"<position id or omit>"}],"chips":["optional short facts"],"warn":["optional short warnings"]}
 At most 6 rows, 6 chips, 3 warnings.`;
 
@@ -122,6 +134,13 @@ export function cleanReply(raw: unknown, ids: ReadonlySet<string>): Reply | null
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const where = (v: unknown) => (typeof v === "string" && ids.has(v) ? v : undefined);
+  if (r.kind === "day") {
+    const id = where(r.where);
+    const op = r.op === "add" || r.op === "remove" ? r.op : null;
+    if (!id || !op) return null;
+    const wt = r.workType === "100%" || r.workType === "Add-on" || r.workType === "Follow-up" ? r.workType : undefined;
+    return { kind: "day", op, where: id, ...(op === "add" ? { workType: wt ?? "Follow-up" } : {}), say: clip(r.say, 300) };
+  }
   if (r.kind === "change") {
     const say = clip(r.say, 300);
     return r.change && typeof r.change === "object" ? { kind: "change", say, change: r.change } : null;

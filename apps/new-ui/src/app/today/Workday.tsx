@@ -384,9 +384,12 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
     const id = seq.current;
     // "Remove X from my day" / "add X to today" (QA 11 Dec 2026: a position added by
     // mistake could not be taken off through the chat). The same rules as the rail.
+    // Signed in, AURA does it (16 Dec 2026, owner): it reads which position from any wording,
+    // asks when two share a name, and says the real result in the chat - not a fixed
+    // sentence that matched only "add X to today" and hid the reason above.
     const dayAsk = t.match(/^\s*(remove|take|drop|delete|add|put)\b(.*?)(?:\b(?:off|from|to|on|in)\b\s*(?:my|the|today'?s?)?\s*(?:day|today|workday)\b.*)?$/i);
     const pos = dayAsk && /\b(day|today|workday)\b/i.test(t) ? positionIn(dayAsk[2], positions) : undefined;
-    if (dayAsk && pos) {
+    if (!desk && dayAsk && pos) {
       const off = /^(remove|take|drop|delete)$/i.test(dayAsk[1]);
       const say = off === !!picked[pos.id] ? (toggle(pos), `${off ? "Taking" : "Adding"} ${pos.title} ${off ? "off" : "to"} today. If it cannot, the reason shows above.`) : `${pos.title} is ${off ? "not" : "already"} on today's workday.`;
       setChat((c) => [...c, { id, text: t, reply: { say } }]);
@@ -431,7 +434,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
           if (!d.ok) return { say: d.message };
           const a = d.reply;
           if (a.kind === "plan")
-            return { headline: a.headline, steps: a.steps.map((x) => ({
+            return { headline: a.headline, replace: a.replace, steps: a.steps.map((x) => ({
               // The real start and length (D11 item 2); before, 0 saved every task at midnight.
               at: x.at, minutes: x.start ?? Number.NaN, length: x.minutes, what: x.what, tone: x.tone, where: title(x.where), href: href(x.where),
             })) };
@@ -730,7 +733,7 @@ export default function Workday({ startedAt }: { startedAt: number | null }) {
                 ) : m.reply === "na" ? (
                   <Say>I&rsquo;m not connected yet &mdash; this screen is a preview, so I can&rsquo;t answer that today.</Say>
                 ) : "steps" in m.reply ? (
-                  <DayPlan plan={m.reply} latest={m.id === latestPlan} onChange={change} positions={ranked.filter((r) => picked[r.d.id]).map((r) => r.d as DayPosition)} />
+                  <DayPlan plan={m.reply} latest={m.id === latestPlan} onChange={change} onUsed={() => setChat((c) => c.map((x) => (x.id === m.id && x.reply && x.reply !== "na" && "steps" in x.reply ? { ...x, reply: { ...x.reply, replace: false } } : x)))} positions={ranked.filter((r) => picked[r.d.id]).map((r) => r.d as DayPosition)} />
                 ) : (
                   <Told a={m.reply} live={rows} onAccept={(row) => saveRow({ ...row, state: "working", accepted: "Today" })} />
                 )}
@@ -816,7 +819,7 @@ function PlanSteps() {
 }
 
 /** AURA's plan: the headline, then the One-day planner (./PlanApproval.tsx). */
-function DayPlan({ plan, latest, onChange, positions }: { plan: Plan; latest: boolean; onChange: () => void; positions: DayPosition[] }) {
+function DayPlan({ plan, latest, onChange, onUsed, positions }: { plan: Plan; latest: boolean; onChange: () => void; onUsed: () => void; positions: DayPosition[] }) {
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = card.current;
@@ -834,7 +837,7 @@ function DayPlan({ plan, latest, onChange, positions }: { plan: Plan; latest: bo
       <Say>{plan.headline}</Say>
       {plan.steps.length > 0 && (
         <div ref={card} className="-mt-[max(1rem,8px)]">
-          <PlanApproval plan={plan} positions={positions} latest={latest} onChange={onChange} />
+          <PlanApproval plan={plan} positions={positions} latest={latest} onChange={onChange} onUsed={onUsed} />
         </div>
       )}
     </>

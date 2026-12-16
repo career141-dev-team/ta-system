@@ -100,6 +100,7 @@ export function useDayPlan() {
   );
   const saveDraft = useDoorMutation(door.planSaveDraft);
   const approveIt = useDoorMutation(door.planApprove);
+  const replanIt = useDoorMutation(door.planReplan);
   const setTaskIt = useDoorMutation(door.planSetTask);
   const closeIt = useDoorMutation(door.planClose);
   const snoozeIt = useDoorMutation(door.planSnooze);
@@ -129,6 +130,17 @@ export function useDayPlan() {
     const saved = (await saveDraft({ tasks })) as Answer;
     if (!saved.ok) return saved;
     return (await approveIt({})) as Answer;
+  };
+  // A fresh plan over today's approved one (16 Dec 2026): done tasks stay, the open ones
+  // are replaced, the plan stays approved (ui/plan:replan).
+  const replan = async (planned: ReturnType<typeof toTasks>): Promise<Answer> => {
+    if (!live) {
+      const done = (sample?.tasks ?? []).filter((x) => x.state !== "planned" && x.state !== "doing");
+      const t: Task[] = [...done, ...planned.map((x) => ({ ...x, key: `r-${x.key}`, jobId: null, state: "planned" as const, reason: null }))].sort((a, b) => a.startMin - b.startMin);
+      setSample({ state: "approved", finishMin: sample?.finishMin ?? 17 * 60, tasks: t, tally: tallyOf(t) });
+      return { ok: true, message: "Plan updated for the rest of today." };
+    }
+    return (await replanIt({ tasks: planned })) as Answer;
   };
   const setTask = async (key: string, state: TaskState, reason?: string): Promise<Answer> => {
     if (!live) {
@@ -160,7 +172,7 @@ export function useDayPlan() {
   const keepDraft = async (planned: ReturnType<typeof toTasks>) => {
     if (live && (!plan || plan.state === "draft")) await saveDraft({ tasks: planned }).catch(() => undefined);
   };
-  return { live, plan, carried, loading: live && read === undefined, approve, setTask, close, snooze, decide, keepDraft, undo };
+  return { live, plan, carried, loading: live && read === undefined, approve, replan, setTask, close, snooze, decide, keepDraft, undo };
 }
 
 const BTN_DARK = "flex h-[max(2.75rem,36px)] items-center gap-2 rounded-full bg-ink px-[max(1.25rem,14px)] text-[14.5px] font-medium text-white transition-colors hover:bg-black disabled:opacity-50";
@@ -178,8 +190,8 @@ const ACT = "flex items-center rounded-full px-[max(0.946rem,12px)] py-[max(0.52
 /** AURA's latest plan as the "One-day planner" (owner's Figma T3, 1739:197): what is
  *  still pending, the day in three parts, Approve / Change something. Once approved,
  *  the ticking card takes its place. Sizes are the 1920 frame's px in rem. */
-export default function PlanApproval({ plan, positions, latest, onChange }: { plan: Plan; positions: DayPosition[]; latest: boolean; onChange: () => void }) {
-  const { live, plan: day, carried, loading, approve, keepDraft } = useDayPlan();
+export default function PlanApproval({ plan, positions, latest, onChange, onUsed }: { plan: Plan; positions: DayPosition[]; latest: boolean; onChange: () => void; onUsed?: () => void }) {
+  const { live, plan: day, carried, loading, approve, replan, keepDraft } = useDayPlan();
   const [busy, setBusy] = useState(false);
   // The latest plan AURA wrote is saved as the draft once, when it first shows.
   const kept = useRef(false);
@@ -193,8 +205,10 @@ export default function PlanApproval({ plan, positions, latest, onChange }: { pl
   const [dropped, setDropped] = useState<Set<string>>(() => new Set());
   const [flipped, setFlipped] = useState<Set<string>>(() => new Set());
   if (loading) return null;
-  if (latest && day && day.state !== "draft") return <DayPlanCard />;
-  const left = latest ? carried?.tasks ?? [] : [];
+  // A re-plan over today's approved plan shows as a plan to use; anything else once approved is the ticking card.
+  const replacing = !!plan.replace && !!day && day.state !== "draft";
+  if (latest && day && day.state !== "draft" && !replacing) return <DayPlanCard />;
+  const left = latest && !replacing ? carried?.tasks ?? [] : [];
   const steps = plan.steps.map((s) => ({ ...s, start: Number.isFinite(s.minutes) ? s.minutes : minutesOf(s.at) }));
   const parts = SECTIONS.map(([name, from], i) => ({ name, rows: steps.filter((s) => s.start >= from && s.start < (SECTIONS[i + 1]?.[1] ?? Infinity)) })).filter((p) => p.rows.length);
   return (
@@ -300,14 +314,15 @@ export default function PlanApproval({ plan, positions, latest, onChange }: { pl
             onClick={async () => {
               setBusy(true);
               askForPopups();
-              const a = await approve(toTasks(plan, positions, live), left.filter((c) => !dropped.has(c.key)));
+              const a = replacing ? await replan(toTasks(plan, positions, live)) : await approve(toTasks(plan, positions, live), left.filter((c) => !dropped.has(c.key)));
               setBusy(false);
               setSaid(a.ok ? null : a.message);
               petSay(a.ok ? "done" : "failed", a.message);
+              if (a.ok && replacing) onUsed?.();
             }}
             className={ACT + " border border-ink bg-ink text-surface"}
           >
-            {busy ? "Approving…" : "Approve this plan"}
+            {busy ? (replacing ? "Updating…" : "Approving…") : replacing ? "Use this plan for the rest of today" : "Approve this plan"}
           </button>
           <button type="button" onClick={onChange} className={ACT + " border border-border-strong text-ink hover:bg-surface-2"}>
             Change something

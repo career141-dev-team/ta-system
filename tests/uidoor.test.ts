@@ -317,14 +317,44 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
   eq("aura: a bad tone becomes none", (cleanReply({ kind: "plan", headline: "h", steps: [{ at: "9", what: "w", tone: "<b>" }] }, ids) as { steps: { tone: string }[] }).steps[0].tone, "none");
   eq("aura: an answer without words is refused", cleanReply({ kind: "answer", say: " " }, ids), null);
   eq("aura: an unknown shape is refused", cleanReply({ kind: "send_email" }, ids), null);
+  // 16 Dec 2026: AURA adds or takes off a position itself, only one on the desk.
+  eq("aura: add a position keeps it, Follow-up by default", cleanReply({ kind: "day", op: "add", where: "j1", say: "Adding." }, ids), { kind: "day", op: "add", where: "j1", workType: "Follow-up", say: "Adding." });
+  eq("aura: add at 100% keeps the work type", (cleanReply({ kind: "day", op: "add", where: "j1", workType: "100%", say: "" }, ids) as { workType?: string }).workType, "100%");
+  eq("aura: remove carries no work type", cleanReply({ kind: "day", op: "remove", where: "j1", workType: "100%", say: "Off." }, ids), { kind: "day", op: "remove", where: "j1", say: "Off." });
+  eq("aura: a day change on an unknown position is refused", cleanReply({ kind: "day", op: "add", where: "evil", say: "x" }, ids), null);
+  eq("aura: a day change with no op is refused", cleanReply({ kind: "day", op: "delete_all", where: "j1", say: "x" }, ids), null);
+  {
+    const { SYSTEM } = await import("../convex/ui/auraRules");
+    eq("aura: never tells a TA to wait or that they cannot add a position", /Never tell them to wait/.test(SYSTEM) && /add a position or take one off at any time/.test(SYSTEM), true);
+    eq("aura: re-plans over an approved plan when asked", /plan the day again/.test(SYSTEM) && !/Never write a new plan for today over an approved one/.test(SYSTEM), true);
+    eq("aura: asks which when two positions share a name", /never guess: answer asking which/.test(SYSTEM), true);
+    const auraSrc = fs.readFileSync(path.join(process.cwd(), "convex/ui/aura.ts"), "utf8");
+    eq("aura: a plan over an approved one is offered, not kept away", /replace: true/.test(auraSrc) && !/already approved, so I kept it/.test(auraSrc), true);
+    eq("aura: a refused day change says the reason", /was not added: \$\{r\.message\}/.test(auraSrc) && /stays on today: \$\{r\.message\}/.test(auraSrc), true);
+  }
+  {
+    const { replanTasks } = await import("../convex/ui/planRules");
+    const fin = 17 * 60;
+    const kept = [{ key: "t1", kind: "sourcing" }, { key: "midday", kind: "midday_email" }];
+    const fresh = replanTasks(kept, [
+      { key: "t1", title: "New job sourcing", kind: "sourcing", jobId: "j2", startMin: 14 * 60, minutes: 60, priority: "high" },
+      { key: "t2", title: "Chase two", kind: "follow_up", startMin: 15 * 60, minutes: 30, priority: "normal", dependsOn: "t1" },
+    ], fin);
+    eq("replan: a done Midday is not planned again", fresh.some((t) => t.kind === "midday_email"), false);
+    eq("replan: the EOD is planned", fresh.filter((t) => t.kind === "eod_email").length, 1);
+    eq("replan: a key an old task holds gets its own", fresh.find((t) => t.title === "New job sourcing")?.key, "t1-r2");
+    eq("replan: dependsOn follows the renamed key", fresh.find((t) => t.key === "t2")?.dependsOn, "t1-r2");
+    eq("replan: keys are unique", new Set([...kept.map((k) => k.key), ...fresh.map((t) => t.key)]).size, kept.length + fresh.length);
+  }
   eq("aura: rows capped at 6", (cleanReply({ kind: "answer", say: "x", rows: Array.from({ length: 20 }, () => ({ main: "r" })) }, ids) as { rows: unknown[] }).rows.length, 6);
   eq("aura: history keeps the last 6 turns", trimHistory(Array.from({ length: 10 }, (_, i) => ({ role: "user" as const, text: `t${i}` }))).length, 6);
   const aura = read("convex/ui/aura.ts");
   eq("aura: asks who first, then checks the key and the daily limit", aura.indexOf("api.ui.me.whoAmI") < aura.indexOf("aiOn()") && aura.includes("spentToday"), true);
   eq("aura: every call is written to the ledger", aura.includes("internal.ui.auraLedger.record"), true);
   eq("aura: a hard time limit", /TIMEOUT_MS = 20_000/.test(aura), true);
-  // 11 Dec 2026: AURA also changes the TA's own plan and saves tomorrow's draft - nothing else.
-  eq("aura: writes only the ledger and the TA's own plan", /runMutation\((?!internal\.ui\.auraLedger\.record|applyRef|tomorrowRef)/.test(aura), false);
+  // 11 Dec 2026: AURA also changes the TA's own plan and saves tomorrow's draft; 16 Dec 2026:
+  // and the TA's own day (add / take off a position, through the signed-in ui/day doors) - nothing else.
+  eq("aura: writes only the ledger, the TA's own plan and own day", /runMutation\((?!internal\.ui\.auraLedger\.record|applyRef|tomorrowRef|api\.ui\.day\.(?:addPosition|removePosition|start)\b)/.test(aura), false);
   eq("desk: bounded reads only", /\.collect\(\)/.test(read("convex/ui/desk.ts")), false);
 
   // Today's "things" (item 3): only what is on record, the board's own Director Review rule.

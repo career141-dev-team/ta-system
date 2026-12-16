@@ -326,6 +326,7 @@ export const door = {
   planToday: makeFunctionReference<"query">("ui/plan:today"),
   planSaveDraft: makeFunctionReference<"mutation">("ui/plan:saveDraft"),
   planApprove: makeFunctionReference<"mutation">("ui/plan:approve"),
+  planReplan: makeFunctionReference<"mutation">("ui/plan:replan"),
   planSetTask: makeFunctionReference<"mutation">("ui/plan:setTask"),
   planClose: makeFunctionReference<"mutation">("ui/plan:close"),
   planTeam: makeFunctionReference<"query">("ui/plan:team"),
@@ -427,7 +428,8 @@ export type DoorDeskPosition = {
 /** AURA's reply on Today (ui/aura:askToday). `where` is a position id on the desk. */
 export type AuraReply =
   // start = minutes after midnight, minutes = length (ta-system #44; absent before it).
-  | { kind: "plan"; headline: string; steps: { at: string; start?: number; minutes?: number; what: string; where?: string; tone: "brand" | "warn" | "info" | "none" }[] }
+  // replace: a fresh plan over today's approved one (16 Dec 2026) - "Use this plan" applies it.
+  | { kind: "plan"; headline: string; replace?: boolean; steps: { at: string; start?: number; minutes?: number; what: string; where?: string; tone: "brand" | "warn" | "info" | "none" }[] }
   | { kind: "answer"; say: string; rows: { main: string; meta?: string; where?: string }[]; chips: string[]; warn: string[] };
 
 export type Answer<T> = ({ ok: true } & T) | { ok: false; message: string };
