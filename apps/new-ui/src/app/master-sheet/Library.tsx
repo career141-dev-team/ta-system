@@ -197,6 +197,11 @@ function Card({ p }: { p: PositionCard }) {
         <span>
           <span className="tabular-nums">{p.cvs}</span> CV{p.cvs === 1 ? "" : "s"}
         </span>
+        {p.inAura != null && p.inAura > 0 && (
+          <span title="Different CVs a person in AURA already holds">
+            <span className="tabular-nums">{p.inAura}</span> in AURA
+          </span>
+        )}
         {p.sheets > 0 && (
           <span className="flex items-center gap-1.5">
             <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
