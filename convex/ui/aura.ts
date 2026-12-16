@@ -26,7 +26,7 @@ import { jsonIn } from "../lib/claudeFirst";
 import { colomboDayStart } from "../../src/lib/calendar";
 import { makeFunctionReference } from "convex/server";
 import { checkChange, closeWish, dayStartOf, readChange, zoneName, type Change } from "./planRules";
-import { AI_DAY_LIMIT_USD, cleanReply, clockText, costOf, stepKind, SYSTEM, trimHistory, userTurn, type DeskPosition, type PlanNow, type Reply } from "./auraRules";
+import { AI_DAY_LIMIT_USD, cleanReply, costOf, stepKind, SYSTEM, trimHistory, userTurn, type DeskPosition, type PlanNow, type Reply } from "./auraRules";
 
 const applyRef = makeFunctionReference<"mutation", { userId: Id<"users">; said: string; change: Change }, { ok: boolean; message: string }>("ui/plan:applyTalk");
 const tomorrowRef = makeFunctionReference<"mutation", { userId: Id<"users">; tasks: { key: string; title: string; kind: string; jobId?: string; startMin: number; minutes: number; priority: string }[] }, { ok: boolean; message: string }>("ui/plan:saveTomorrow");
@@ -102,7 +102,8 @@ export const askToday = action({
       ctx.runMutation(internal.ui.auraLedger.record, { userId, feature: "today", day, inputTokens, outputTokens, costUsd: costOf(inputTokens, outputTokens), ok, ...(error ? { error: error.slice(0, 300) } : {}) });
 
     // What the model's answer does: a change is written to the approved plan; tomorrow's
-    // plan is saved as tomorrow's draft; a new plan for today over an approved one is not.
+    // plan is saved as tomorrow's draft; a new plan for today over an approved one waits for
+    // the TA's press; a day change adds or takes off a position.
     const act = async (reply: Reply): Promise<Answer> => {
       if (reply.kind === "change") {
         if (saved?.state !== "approved") return say(reply.say || "Approve today's plan first, then tell me what to change.");
@@ -122,18 +123,36 @@ export const askToday = action({
           reply: { kind: "answer", say: `${reply.headline} Saved as tomorrow's plan - approve it tomorrow after Start workday.`, rows: reply.steps.map((s) => ({ main: `${s.at} · ${s.what}`, ...(s.where ? { where: s.where } : {}) })).slice(0, 6), chips: [], warn: [] },
         };
       }
-      if (reply.kind === "plan" && saved?.state === "approved")
-        return {
-          ok: true,
-          reply: {
-            kind: "answer",
-            say: "Your plan for today is already approved, so I kept it. Tell me what to change, like “move the LinkedIn hunt to 3 PM”.",
-            rows: saved.tasks.filter((t) => t.state === "planned" || t.state === "doing").slice(0, 6).map((t) => ({ main: `${clockText(t.startMin)} · ${t.title}` })),
-            chips: [],
-            warn: [],
-          },
-        };
+      // A fresh plan for today over an approved (or closed) one (16 Dec 2026, owner: a TA
+      // picks up a new position mid-day and plans again). Nothing changes until the TA
+      // presses "Use this plan" (ui/plan:replan): done tasks stay, the open ones are replaced.
+      if (reply.kind === "plan" && saved && saved.state !== "draft") return { ok: true, reply: { ...reply, replace: true } };
+      if (reply.kind === "day") return dayChange(reply);
       return { ok: true, reply };
+    };
+
+    // Add a position to today or take one off, through the same rules as the rail. The
+    // real result is said in the chat - the reason when it is refused, never "you can't".
+    const dayChange = async (reply: Extract<Reply, { kind: "day" }>): Promise<Answer> => {
+      const pos = desk.positions.find((p) => p.id === reply.where);
+      const name = pos ? `${pos.title}${pos.client ? ` (${pos.client})` : ""}` : "That position";
+      const read = (await ctx.runQuery(api.ui.day.today, {})) as { ok: true; view: { active?: { id: string; jobs: { jobId: string }[] } | null } } | { ok: false; message: string };
+      const day = read.ok ? read.view.active ?? null : null;
+      const on = !!day?.jobs.some((j) => j.jobId === reply.where);
+      const jobId = reply.where as Id<"jobs">;
+      if (reply.op === "remove") {
+        if (!day || !on) return say(`${name} is not on today's workday.`);
+        const r = (await ctx.runMutation(api.ui.day.removePosition, { workdayId: day.id as Id<"taWorkdays">, jobId })) as { ok: boolean; message: string };
+        return say(r.ok ? `Took ${name} off today.` : `${name} stays on today: ${r.message}`);
+      }
+      if (on) return say(`${name} is already on today's workday.`);
+      const workType = reply.workType ?? "Follow-up";
+      const r = (await (day
+        ? ctx.runMutation(api.ui.day.addPosition, { workdayId: day.id as Id<"taWorkdays">, jobId, workType })
+        : ctx.runMutation(api.ui.day.start, { jobId, workType }))) as { ok: boolean; message: string };
+      if (!r.ok) return say(`${name} was not added: ${r.message}`);
+      const next = saved && saved.state !== "draft" ? " Say “plan my day” and I'll fit it into your plan." : " Say “plan my day” when you're ready.";
+      return say(`Added ${name} to today as ${workType}.${next}`);
     };
 
     try {

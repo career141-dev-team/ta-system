@@ -624,6 +624,24 @@ export function withDayEmails(tasks: DraftTask[], finishMin: number): DraftTask[
   return out.sort((a, b) => a.startMin - b.startMin);
 }
 
+/** A fresh plan over an approved one (16 Dec 2026, owner: a position added mid-day, then
+ *  "plan my day" again). What is done, skipped or carried stays as it is; the new tasks
+ *  replace what was still open. A Midday or EOD already done is not planned again, and a
+ *  new key that an old task holds gets its own (with its dependsOn following). */
+export function replanTasks(kept: { key: string; kind: string }[], input: DraftTask[], finishMin: number): DraftTask[] {
+  const doneKinds = new Set<string>(kept.map((t) => t.kind).filter((k) => k === "midday_email" || k === "eod_email"));
+  const taken = new Set(kept.map((t) => t.key));
+  const fresh = withDayEmails(input, finishMin).filter((t) => !doneKinds.has(t.kind));
+  const renamed = new Map<string, string>();
+  for (const t of fresh) {
+    let k = t.key;
+    for (let i = 2; taken.has(k); i++) k = `${t.key}-r${i}`;
+    taken.add(k);
+    if (k !== t.key) renamed.set(t.key, k);
+  }
+  return fresh.map((t) => ({ ...t, key: renamed.get(t.key) ?? t.key, ...(t.dependsOn ? { dependsOn: renamed.get(t.dependsOn) ?? t.dependsOn } : {}) }));
+}
+
 /** Which open tasks an accepted email ticks: its kind, on that position or on none. */
 export function ticksFor(tasks: { key: string; kind: string; jobId?: string | null; state: TaskState }[], kind: "midday_email" | "eod_email", jobId: string): string[] {
   return tasks.filter((t) => t.kind === kind && OPEN(t) && (!t.jobId || t.jobId === jobId)).map((t) => t.key);

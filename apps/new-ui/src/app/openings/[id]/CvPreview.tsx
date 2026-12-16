@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { DUR, EASE, gsap, motionOK, useGSAP } from "@/lib/gsap";
-import CvPages, { cvText } from "./CvPages";
+import CvPages, { cvText, forgetCv } from "./CvPages";
 import { boxLines, fromLines, fromSaved, runAgent, tidyNotes, toSaved, type Box, type BoxContent, type Page, type Saved } from "./cvAgent";
 import MicButton from "../../MicButton";
 
@@ -136,8 +136,12 @@ export default function CvPreview({
       .catch(() => null)) as { ok?: boolean; message?: string } | null;
     setCvUp("");
     if (!res?.ok) return setSaveNote(res?.message ?? "The CV could not reach the server. Check your connection and try again.");
-    if (/\.pdf$/i.test(file.name)) setLocalSrc(URL.createObjectURL(file));
-    setSaveNote((res.message ?? "CV saved.") + (/\.pdf$/i.test(file.name) ? "" : " Close and open the CV again to see it."));
+    // The old CV kept for this visit is dropped, so the next open reads the new one
+    // (16 Dec 2026). A PDF shows from the file itself at once; a Word CV is read again
+    // from the server (a new address, so nothing kept from the old file is used).
+    forgetCv(appId);
+    setLocalSrc(/\.pdf$/i.test(file.name) ? URL.createObjectURL(file) : src ? `${src}&v=${Date.now()}` : undefined);
+    setSaveNote(res.message ?? "CV saved.");
   };
   const shownSrc = localSrc ?? src;
   const savedText = useRef("");

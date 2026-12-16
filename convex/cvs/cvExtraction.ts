@@ -1264,7 +1264,12 @@ async function runCvExtractionLocked(
     // filed onto that empty profile unread, so it could never be read. Read it
     // this time, into that profile.
     const unreadHolder = heldByHash && heldByHash.isParsed === false && !heldByHash.mergedInto && !skipLLM ? heldByHash : null;
-    const existingCandidate = unreadHolder ? null : heldByHash;
+    // A CV the TA put on a named person (Replace CV, ta/cv attach) is read into THAT person
+    // (16 Dec 2026). The same file held by another record (a duplicate of them) used to
+    // file the upload onto that record, swap in its held file, delete the new one, and
+    // never read the CV into the person the TA chose.
+    const namedElsewhere = !!heldByHash && keepDetails && !!cvUpload.candidateId && heldByHash._id !== cvUpload.candidateId;
+    const existingCandidate = unreadHolder || namedElsewhere ? null : heldByHash;
     if (existingCandidate) {
       console.log(`[CvExtraction] Duplicate CV detected (hash: ${fileHash}). Candidate ID: ${existingCandidate._id}. Skipping extraction.`);
 

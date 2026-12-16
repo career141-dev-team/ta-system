@@ -144,6 +144,14 @@ export function warmOnHover(src: string, draw = false) {
 }
 export const warmCancel = () => clearTimeout(hoverWait);
 
+/** A CV was added or replaced on this application (16 Dec 2026, owner: "after a refresh the
+ *  old CV shows"): drop every copy kept under its address, so the next view reads the new
+ *  file instead of the old one held for the visit. A viewer still open keeps its own. */
+export function forgetCv(appId: string) {
+  const mine = (k: string) => new URL(k, location.href).searchParams.get("app") === appId;
+  for (const m of [docs, firsts, texts, plains] as Map<string, unknown>[]) for (const k of [...m.keys()]) if (mine(k)) m.delete(k);
+}
+
 /** The CV's words, read once per file (for "Ask AURA about this CV"). */
 const texts = new Map<string, Promise<string>>();
 export function cvText(src: string) {

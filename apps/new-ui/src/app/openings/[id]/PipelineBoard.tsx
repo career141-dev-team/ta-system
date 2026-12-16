@@ -9,7 +9,7 @@ import { useRole } from "@/lib/role";
 import { SHOW_TABS } from "./view";
 import PillMenu, { type MenuOption } from "./PillMenu";
 import TickList from "./TickList";
-import { warmCancel, warmCv, warmOnHover, warmPdf } from "./CvPages";
+import { forgetCv, warmCancel, warmCv, warmOnHover, warmPdf } from "./CvPages";
 import CardMenu from "./CardMenu";
 import MoveForm from "./MoveForm";
 import AddCandidate from "./AddCandidate";
@@ -1333,6 +1333,7 @@ function useCardCvUpload(p: Card) {
       } catch {}
       setPct(null);
       if (res?.ok) {
+        forgetCv(p.id);
         setDone(true);
         setNote(res.message ?? "");
       }

@@ -11,7 +11,8 @@ export type WorkType = "100%" | "Follow-up" | "Add-on";
 export type DayPosition = { id: string; title: string; client: string; type: WorkType; todo?: string[] };
 /** `minutes` is the start (minutes after midnight); `length` how long it takes, when known. */
 export type Step = { at: string; minutes: number; length?: number; what: string; tone: "brand" | "warn" | "info" | "none"; where?: string; href?: string };
-export type Plan = { headline: string; steps: Step[]; first?: string };
+/** replace: a fresh plan over today's approved one; "Use this plan" applies it (16 Dec 2026). */
+export type Plan = { headline: string; steps: Step[]; first?: string; replace?: boolean };
 
 /** The short name the design uses for a position ("SAP", "Finance"). */
 export const short = (p: DayPosition) => (p.title.match(/\bSAP\b/) ? "SAP" : p.title.split(" ")[0]);

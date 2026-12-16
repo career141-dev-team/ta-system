@@ -55,6 +55,11 @@ export async function serveCv(
       });
     }
   }
+  // Which upload these bytes are, read BEFORE the file (16 Dec 2026, owner: a replaced CV
+  // went back to the old one after a refresh). The PDF used to be kept under whatever
+  // upload the candidate pointed at AFTER the conversion: a Replace CV during those
+  // seconds stored the OLD CV's PDF on the NEW upload, and every later view showed it.
+  const keepAt = opts.stream && !download && opts.pdf ? await cvPdfInfo(candidateId).catch(() => null) : null;
   const cv = await cvBytes(candidateId, download);
   opts.step?.("fetch");
   if (cv.ok && !download && opts.pdf && isWordFile(cv.fileName)) {
@@ -63,11 +68,11 @@ export async function serveCv(
       opts.step?.("word");
       // Kept in R2 after this answer goes out (new UI, 2 Dec 2026), so the next view of
       // this CV - anyone's, after any release - streams it with no conversion (cvStream).
-      if (opts.stream) {
+      if (keepAt?.uploadId && keepAt.from && !keepAt.link) {
+        const at = { uploadId: keepAt.uploadId, from: keepAt.from };
         after(async () => {
           try {
-            const at = await cvPdfInfo(candidateId);
-            if (at.uploadId && at.from && !at.link) await keepCvPdf(at.uploadId, at.from, pdf);
+            await keepCvPdf(at.uploadId, at.from, pdf);
           } catch (err) {
             console.warn("[cv word→pdf] could not keep the PDF:", (err as Error).message);
           }

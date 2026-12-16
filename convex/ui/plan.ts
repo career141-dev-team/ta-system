@@ -13,7 +13,7 @@ import { workdayDate } from "../../src/lib/workday";
 import { mapUser } from "../../src/data/convex/map";
 import { isDeskWideUser } from "../ta/guard";
 import { NotSignedIn, uiUser } from "./me";
-import { applyChange, dayStartOf, DEFAULT_FINISH, draftRefusal, type DraftTask, historyOf, planTally, preview, taskMoveRefusal, withDayEmails, type Change, type TaskState } from "./planRules";
+import { applyChange, dayStartOf, DEFAULT_FINISH, draftRefusal, type DraftTask, historyOf, planTally, preview, replanTasks, taskMoveRefusal, withDayEmails, type Change, type TaskState } from "./planRules";
 import { arm, closePlan } from "./planRemind";
 
 type Refused = { ok: false; message: string };
@@ -177,6 +177,71 @@ export const saveTomorrow = internalMutation({
     if (!user) return refused("Could not check who you are.");
     const now = Date.now();
     return writeDraft(ctx, user, workdayDate(now + 86_400_000), args.tasks, args.finishMin ?? DEFAULT_FINISH, now);
+  },
+});
+
+/** Plan the rest of today again over an approved or closed plan (16 Dec 2026, owner: a
+ *  TA picks up a position mid-day, plans again and works on). Pressing "Use this plan" is
+ *  the approval: done, skipped and carried tasks stay; the open ones are replaced by the
+ *  new plan; the plan is approved and its reminders re-armed. Needs today's workday open. */
+export const replan = mutation({
+  args: { tasks: v.array(draftTask), finishMin: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const w = await who(ctx);
+    if (!w.ok) return w;
+    const now = Date.now();
+    const date = workdayDate(now);
+    const plan = await planOf(ctx, w.user._id, date);
+    if (!plan || plan.state === "draft") return refused("There is no approved plan to replace yet. Approve this one instead.");
+    const day = await ctx.db.query("taWorkdays").withIndex("by_user_date", (q) => q.eq("userId", w.user._id).eq("date", date)).first();
+    if (!day || (day.finishedAt !== undefined && day.closureReason !== "eod")) return refused("Start today's workday first, then use this plan.");
+    const finishMin = args.finishMin ?? plan.finishMin;
+    const mine = await ctx.db.query("jobAssignments").withIndex("by_userId_isActive", (q) => q.eq("userId", w.user._id).eq("isActive", true)).take(100);
+    const why = draftRefusal(args.tasks, finishMin, new Set(mine.map((a) => a.jobId as string)));
+    if (why) return refused(why);
+    const old = await tasksOf(ctx, plan._id);
+    const kept = old.filter((t) => t.state !== "planned" && t.state !== "doing");
+    const fresh = replanTasks(kept, args.tasks, finishMin);
+    if (!fresh.length) return refused("The new plan has nothing left to do today.");
+    for (const t of old) if (t.state === "planned" || t.state === "doing") await ctx.db.delete(t._id);
+    const all = [...kept.map((t) => ({ id: t._id, startMin: t.startMin })), ...fresh.map((t) => ({ id: null, startMin: t.startMin, t }))].sort((a, b) => a.startMin - b.startMin);
+    for (const [i, row] of all.entries()) {
+      if (row.id) {
+        await ctx.db.patch(row.id, { order: i });
+        continue;
+      }
+      const t = (row as { t: (typeof fresh)[number] }).t;
+      await ctx.db.insert("auraPlanTasks", {
+        planId: plan._id,
+        userId: w.user._id,
+        key: t.key,
+        order: i,
+        title: t.title.trim(),
+        detail: t.detail?.trim() || undefined,
+        kind: t.kind,
+        jobId: (t.jobId as Id<"jobs"> | undefined) || undefined,
+        startMin: t.startMin,
+        minutes: t.minutes,
+        priority: t.priority,
+        dependsOn: t.dependsOn,
+        state: "planned",
+        history: [{ at: now, by: "ta", what: "Re-planned with AURA" }],
+      });
+    }
+    await ctx.db.patch(plan._id, {
+      state: "approved",
+      finishMin,
+      approvedAt: plan.approvedAt ?? now,
+      workdayId: day._id,
+      version: plan.version + 1,
+      updatedAt: now,
+      pending: undefined,
+      undo: undefined,
+      summary: undefined,
+      closedAt: undefined,
+    });
+    await arm(ctx, plan._id);
+    return { ok: true as const, message: `Plan updated for the rest of today: ${fresh.length} task${fresh.length === 1 ? "" : "s"}${kept.length ? `, ${kept.filter((t) => t.state === "done").length} done kept` : ""}.` };
   },
 });
 

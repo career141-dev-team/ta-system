@@ -55,7 +55,10 @@ ok("a Word CV's PDF is made once, kept in R2 and served only while made from the
   const set = c.slice(c.indexOf("export const setCvPdf"), c.indexOf("export const fetchBatchForDeletion"));
   assert.ok(set.includes("cvSourceOf(upload) !== args.from) return { saved: false }"), "a replaced file is never given an old PDF");
   const serve = read("src/lib/cvServe.ts");
-  assert.ok(serve.includes("if (opts.stream) {") && serve.indexOf("after(") > serve.indexOf("wordToPdf("), "kept after the answer, new UI only");
+  // New UI only (keepAt is read only for the stream), kept after the answer; the upload is
+  // read BEFORE the file (16 Dec 2026: a Replace CV in between put the old PDF on the new upload).
+  assert.ok(/const keepAt = opts\.stream && !download/.test(serve) && serve.indexOf("after(") > serve.indexOf("wordToPdf("), "kept after the answer, new UI only");
+  assert.ok(serve.indexOf("const keepAt = ") < serve.indexOf("await cvBytes("), "the upload is read before the file");
   assert.ok(read("src/lib/cvAccess.ts").includes("backend.cvPdfInfo(candidateId)"), "a later view streams the kept PDF");
 });
 ok("the new UI may read a CV straight from storage, after the same access test", () => {
