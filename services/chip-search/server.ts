@@ -41,7 +41,7 @@ import { answerFacts } from "./facts";
 import { genderOfName } from "./gender";
 import { agentTablesExist, upsertPerson } from "./pgtable";
 import { describeTableWith } from "./table";
-import { card as cardOf } from "../../convex/lib/search/card";
+import { card as cardOf, correctPlace } from "../../convex/lib/search/card";
 import { PROFILE_SYSTEM, profileUser } from "../../convex/lib/search/profile";
 
 const FILE = process.env.CHIP_CARDS || "/data/cards.jsonl";
@@ -544,6 +544,9 @@ async function newCard(secret: unknown, b: any): Promise<{ code: number; body: u
   const answer = built ? null : await ask(PROFILE_SYSTEM, profileUser(text, date), { claudeOnly: true });
   if (!built && answer == null) return { code: 502, body: { ok: false, message: "The card could not be built now; the nightly run builds it." } };
   const c = built ? { ...built, id, builtAt: new Date().toISOString() } : cardOf({ id, text, date, c: rec }, answer!);
+  // A built card's place was read before the record existed: check it against the record's town and the CV's
+  // address as every other card is (16 Dec 2026: 22 of the first 200 import cards held only "Sri Lanka").
+  if (built) correctPlace(c, { text, c: rec });
   const pool = writerPool();
   await upsertCards(pool, [c], "extraction");
   const name = typeof rec.fullName === "string" && rec.fullName.trim() && rec.fullName.trim() !== "Unnamed candidate" ? rec.fullName.trim().slice(0, 120) : undefined;
