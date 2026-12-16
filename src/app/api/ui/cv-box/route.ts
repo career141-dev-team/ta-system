@@ -12,7 +12,7 @@
  * opening's follow-up answers, which the Prepared CV adds - shown, not edited here)
  * and `at` (where the box was left, so the CV opens with it again).
  * POST { appId, openingId, designation, company, currentSalary, expectedSalary,
- * notice, notes?, gender?, age? } runs the old saveReviewDetails (opening.act, the TA who owns the
+ * notice, notes?, gender?, age?, education? } runs the old saveReviewDetails (opening.act, the TA who owns the
  * candidate, the same write as the Director-review details). Without `notes` the
  * application's notes are sent back as they are, so their marks are kept.
  *
@@ -26,6 +26,7 @@ import { repo } from "@/data/store";
 import { cvOwnerOtherTa, mayOpenCv } from "@/lib/cvAccess";
 import { inline } from "@/lib/inlineResult";
 import { boxContent } from "@/lib/preparedCv";
+import { isSystemNote } from "@/lib/pdf";
 import { currentUser } from "@/lib/session";
 import { uiCors } from "@/lib/uiCors";
 import { boxNotesToSend, ownNotes, readBoxBody } from "@/lib/uiCvBox";
@@ -65,9 +66,11 @@ export async function GET(req: NextRequest) {
       currentSalary: own.currentSalary ?? "",
       expectedSalary: own.expectedSalary ?? "",
       notice: own.noticePeriod ?? "",
-      notes: own.notes,
+      // With their own marks (==highlight==, **bold**), so the box shows them again.
+      notes: ownNotes(app.notes ?? []).map((n) => n.replace(/^>/, "").replace(/^[-•*]\s*/, "").trim()).filter((n) => n && !isSystemNote(n)),
       gender: c.gender ?? "",
       age: own.age ?? "",
+      education: own.education ?? "",
     },
     // An age worked out from the CV's birth date cannot be typed over.
     ageFromBirth: !!c.ageSource && c.ageSource !== "entered",
@@ -95,6 +98,7 @@ export async function POST(req: Request) {
   form.append("noticePeriod", b.notice);
   if (b.gender !== undefined) form.append("gender", b.gender);
   if (b.age !== undefined) form.append("age", b.age);
+  if (b.education !== undefined) form.append("education", b.education);
   // The old save replaces the TA's notes with what it is sent, so they always go.
   for (const n of boxNotesToSend(b.notes, ownNotes(app.notes ?? []))) {
     form.append("customLabel", "");

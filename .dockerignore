@@ -23,3 +23,4 @@ tests/newuixlsx.test.ts
 tests/uidatabase.test.ts
 tests/uimatchcriteria.test.ts
 tests/compareMatch.test.ts
+tests/uicvmarks.test.ts

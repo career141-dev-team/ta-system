@@ -2,6 +2,7 @@ import { repo } from "@/data/store";
 import type { User } from "@/data/types";
 import { noticePeriodToDays } from "@/lib/answered";
 import { detailsRefusal } from "@/lib/uiCvBox";
+import { educationText } from "@/lib/preparedCv";
 import { decideOn, type OpeningWriteDeps } from "@/lib/openings/writes";
 
 const REVIEW_NOTE_MAX = 2000;
@@ -25,6 +26,8 @@ export type CandidateReviewWrite =
       /** Left out = unchanged; "" = cleared. */
       gender?: string;
       age?: string;
+      /** Degree and school as one line; left out = unchanged, "" = cleared. */
+      education?: string;
     }
   | { action: "add_note"; note: string }
   | { action: "remove_note"; noteId: string };
@@ -138,6 +141,14 @@ export async function writeCandidateReview(
   // An age from the birth date is worked out each day; a typed one would never show.
   if (input.age !== undefined && (!freshCandidate.ageSource || freshCandidate.ageSource === "entered")) {
     patch.age = input.age ? Number(input.age) : null;
+  }
+
+  // Education typed as one line goes into the degree and the school is cleared, so the
+  // box prints exactly what was typed. ponytail: one free line, not degree + school apart.
+  const education = input.education?.trim().slice(0, 200);
+  if (education !== undefined && (education || null) !== educationText(freshCandidate)) {
+    patch.educationDegree = education || null;
+    patch.educationInstitution = null;
   }
 
   try {

@@ -16,6 +16,8 @@ export type BoxContent = {
   expectedSalary?: string;
   notice?: string;
   age?: string;
+  /** Degree and school, one line (16 Dec 2026); printed as "EDUCATION - ...". */
+  education?: string;
   /** Kept with the details; never printed in the box (owner, 11 Dec 2026). */
   gender?: string;
   /** Fields the TA adds by name on a card with no CV ("Visa status"...). */
@@ -52,8 +54,10 @@ export function boxLines(c: BoxContent): string[] {
   if (c.expectedSalary) l.push(`EXPECTED SALARY - ${c.expectedSalary}`);
   if (c.notice) l.push(`NOTICE PERIOD - ${c.notice}`);
   if (c.age) l.push(`AGE - ${c.age}`);
+  if (c.education) l.push(`EDUCATION - ${c.education}`);
   for (const e of c.extra ?? []) if (e.value) l.push(`${e.name.toUpperCase()} - ${e.value}`);
-  if (c.notes.length) l.push("NOTE:-", ...c.notes.map((n) => `- ${n}`));
+  // The notes' own marks (==highlight==, **bold**) are for the email; the box prints the words.
+  if (c.notes.length) l.push("NOTE:-", ...c.notes.map((n) => `- ${n.replace(/==([^=]+)==/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1")}`));
   return l;
 }
 
@@ -75,6 +79,7 @@ const LINE_KEYS: [string, keyof Omit<BoxContent, "notes" | "extra">][] = [
   ["EXPECTED SALARY", "expectedSalary"],
   ["NOTICE PERIOD", "notice"],
   ["AGE", "age"],
+  ["EDUCATION", "education"],
 ];
 /** The box as the TA typed it in place, read back into its details: "LABEL - value"
  *  lines, and everything under "NOTE:-" a note each. A line taken out empties its detail. */

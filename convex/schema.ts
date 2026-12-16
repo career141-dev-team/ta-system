@@ -1528,6 +1528,21 @@ export default defineSchema({
     // PDF points from page 1's top-left. Old rows have no width and use the
     // standard one; the optional field avoids a production data migration.
     taPreparedCvBox: v.optional(v.object({ x: v.number(), y: v.number(), width: v.optional(v.number()) })),
+    // Yellow marks a TA put on the CV in the new UI (16 Dec 2026): for the desk only,
+    // never printed on the Prepared CV. Each is the selected words' boxes on one page,
+    // as fractions of the page. Written only by ui/cvMarks:save; the old app never sees it.
+    taCvMarks: v.optional(
+      v.array(
+        v.object({
+          page: v.number(),
+          rects: v.array(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
+          text: v.string(),
+          note: v.optional(v.string()),
+          by: v.optional(v.string()),
+          at: v.number(),
+        }),
+      ),
+    ),
     // Why a database match was picked, one line, shown on its Database CVs
     // row (5 Oct). Written by Claude when it is on, else the reverse-match
     // engine's own reason.

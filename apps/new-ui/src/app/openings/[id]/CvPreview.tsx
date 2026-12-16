@@ -1,11 +1,12 @@
 "use client";
 
-import { OLD_SERVER, cvHeaders, door, preparedCvUrl, saveLiveFile, useDoorAction, useLive } from "@/lib/backend";
+import { OLD_SERVER, cvHeaders, door, preparedCvUrl, saveLiveFile, useDoorAction, useDoorMutation, useDoorQuery, useLive } from "@/lib/backend";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { DUR, EASE, gsap, motionOK, useGSAP } from "@/lib/gsap";
-import CvPages, { cvText, forgetCv } from "./CvPages";
+import CvPages, { cvText, forgetCv, type CvMark } from "./CvPages";
+import { toggleMark, isMarked } from "./noteMarks";
 import { boxLines, fromLines, fromSaved, runAgent, tidyNotes, toSaved, type Box, type BoxContent, type Page, type Saved } from "./cvAgent";
 import MicButton from "../../MicButton";
 
@@ -109,6 +110,40 @@ export default function CvPreview({
   // so the Prepared CV and the End of day email stamp it there. The page's size in
   // points comes from the Prepared CV's own layout (?layout=1).
   const live = useLive();
+  // Yellow marks on the CV (16 Dec 2026): saved on the application for the desk,
+  // never printed. Shown at once, then the saved list follows.
+  // Another TA's card still shows its marks; only changing them needs the card.
+  const markLive = live && !!appId;
+  const savedMarks = useDoorQuery(door.cvMarks, markLive ? { applicationId: appId! } : "skip") as { ok: boolean; marks?: CvMark[]; message?: string } | undefined;
+  const saveMarks = useDoorMutation(door.cvMarksSave);
+  // Not signed in (sample): kept in this browser, so a refresh still shows them.
+  const sampleKey = `ta-ui:cv-marks:${appId ?? src ?? name}`;
+  const [myMarks, setMyMarks] = useState<CvMark[] | null>(() => {
+    if (live || typeof window === "undefined") return null;
+    try { return JSON.parse(localStorage.getItem(sampleKey) ?? "null") as CvMark[] | null; } catch { return null; }
+  });
+  const marks = myMarks ?? (savedMarks?.ok ? savedMarks.marks : undefined) ?? [];
+  // Only the newest change hands back to the saved list (16 Dec 2026: a quick second
+  // mark vanished until its own save came back), and a failed save shows the saved
+  // list again - never a mark on screen that a refresh would lose.
+  const markSeq = useRef(0);
+  const changeMarks = (m: CvMark[]) => {
+    setMyMarks(m);
+    if (!markLive) {
+      try { localStorage.setItem(sampleKey, JSON.stringify(m)); } catch { /* full or blocked */ }
+      return;
+    }
+    const seq = ++markSeq.current;
+    const fail = (note: string) => {
+      if (seq === markSeq.current) setMyMarks(null);
+      setSaving("failed");
+      setSaveNote(note);
+    };
+    void (saveMarks({ applicationId: appId!, marks: m }) as Promise<{ ok: boolean; message: string }>).then(
+      (r) => (r.ok ? seq === markSeq.current && setMyMarks(null) : fail(r.message)),
+      () => fail("Could not save the highlight - check your connection."),
+    );
+  };
   // Signed in (D11 item 4): the box starts from what the candidate's record holds -
   // the same details the Prepared CV and the End of day email print - and what AURA
   // or the TA changes in it is saved back there (/api/ui/cv-box, the old save).
@@ -225,6 +260,18 @@ export default function CvPreview({
     const t = setTimeout(save, 900);
     return () => clearTimeout(t);
   }, [box, held, live, appId, openingId, saveTick]);
+  // A refresh or close inside the 0.9 s wait sends the box at once and asks the
+  // browser to hold the page (16 Dec 2026: a note highlight was lost on refresh).
+  useEffect(() => {
+    const hold = (e: BeforeUnloadEvent) => {
+      const waiting = waitingText.current ?? waitingAt.current;
+      if (!waiting && saving !== "saving") return;
+      void waiting?.();
+      e.preventDefault();
+    };
+    addEventListener("beforeunload", hold);
+    return () => removeEventListener("beforeunload", hold);
+  }, [saving]);
   useEffect(() => {
     waitingAt.current = null;
     // Nothing is sent before the record is read: an early save could undo what it holds.
@@ -264,6 +311,7 @@ export default function CvPreview({
     if (c.expectedSalary) details.expected = c.expectedSalary;
     if (c.notice) details.notice = c.notice;
     if (c.age) details.age = c.age;
+    if (c.education) details.education = c.education;
     details.notes = c.notes.join("\n");
     void saveLiveFile(preparedCvUrl(appId, details), `${name} - Prepared CV.pdf`);
   };
@@ -574,7 +622,7 @@ export default function CvPreview({
             {/* Full view reads like a browser's PDF view (owner, 11 Dec 2026): the page at a
                 readable width in the middle, a light grey around it, scroll down for the rest. */}
             <div className={full ? "mx-auto h-full w-full max-w-[min(100%,58rem,900px)]" : "h-full w-full"}>
-              <CvPages key={shownSrc} src={shownSrc} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} overlay={box && <GreenBox box={box} setBox={setBox} put={put} />} />
+              <CvPages key={shownSrc} src={shownSrc} fit="width" calm={from ? (EXPAND + OPEN_GROW) * 1000 + 150 : 0} marks={marks} onMarks={lockedBy ? undefined : changeMarks} overlay={box && <GreenBox box={box} setBox={setBox} put={put} />} />
             </div>
           </div>
         ) : (
@@ -833,6 +881,7 @@ const sampleText = (name: string, title: string) =>
 const FIXED: [keyof Omit<BoxContent, "notes" | "extra" | "gender">, string][] = [
   ["designation", "Current designation"],
   ["company", "Current company"],
+  ["education", "Education background"],
   ["currentSalary", "Current salary"],
   ["expectedSalary", "Expected salary"],
   ["notice", "Notice period"],
@@ -846,6 +895,23 @@ const FIELD_INPUT = "w-full bg-transparent text-small font-medium text-ink outli
  *  field of their own; only the chat could add them). */
 function NotesField({ notes, set }: { notes: string[]; set: (n: string[]) => void }) {
   const [text, setText] = useState(notes.join("\n"));
+  // Words selected in a note get a small Highlight / Bold bar (16 Dec 2026); a plain
+  // click shows nothing. The marks are the email's own: ==highlight== and **bold**.
+  const area = useRef<HTMLTextAreaElement>(null);
+  const [sel, setSel] = useState<[number, number] | null>(null);
+  const readSel = (t: HTMLTextAreaElement) => setSel(t.selectionEnd > t.selectionStart && t.value.slice(t.selectionStart, t.selectionEnd).trim() ? [t.selectionStart, t.selectionEnd] : null);
+  const wrap = (mark: "==" | "**") => {
+    if (!sel) return;
+    let [a, b] = sel;
+    // A double-clicked word brings its space along; the mark goes round the word only.
+    while (a < b && /\s/.test(shown[a])) a++;
+    while (b > a && /\s/.test(shown[b - 1])) b--;
+    const v = toggleMark(shown, a, b, mark);
+    setText(v);
+    set(parse(v));
+    setSel(null);
+  };
+  const on = (m: "==" | "**") => !!sel && isMarked(shown, sel[0] + (shown.slice(sel[0], sel[1]).length - shown.slice(sel[0], sel[1]).trimStart().length), sel[1] - (shown.slice(sel[0], sel[1]).length - shown.slice(sel[0], sel[1]).trimEnd().length), m);
   const parse = (t: string) => t.split("\n").map((l) => l.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean);
   // What was typed stays as typed (blank lines while writing); a change from the chat or
   // the box shows here at once.
@@ -854,8 +920,24 @@ function NotesField({ notes, set }: { notes: string[]; set: (n: string[]) => voi
   const over = notes.length > 20 || notes.some((n) => n.length > 300);
   return (
     <label className={FIELD_BOX + " col-span-full"}>
-      <span className="text-caption text-ink-3">Notes · one per line</span>
+      <span className="flex items-center gap-1 text-caption text-ink-3">
+        Notes · one per line
+        {sel && (
+          <span role="toolbar" aria-label="Mark the selected words" className="ml-auto flex gap-1">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => wrap("==")} className="flex items-center gap-1 rounded-sm px-2 py-0.5 font-medium text-ink-2 hover:bg-surface-2 hover:text-ink">
+              <span aria-hidden="true" className="size-2.5 rounded-[2px] bg-[#ffd84d]" />
+              {on("==") ? "Remove highlight" : "Highlight"}
+            </button>
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => wrap("**")} className="rounded-sm px-2 py-0.5 font-bold text-ink-2 hover:bg-surface-2 hover:text-ink">
+              {on("**") ? "Remove bold" : "Bold"}
+            </button>
+          </span>
+        )}
+      </span>
       <textarea
+        ref={area}
+        onSelect={(e) => readSel(e.currentTarget)}
+        onBlur={() => setSel(null)}
         value={shown}
         rows={2}
         onChange={(e) => {
@@ -1122,6 +1204,7 @@ function GreenBox({ box, setBox, put }: { box: Box; setBox: (b: Box) => void; pu
   return (
     <div className="pointer-events-none absolute inset-0 [container-type:inline-size]">
       <div
+        data-greenbox
         onPointerDown={drag}
         ref={el}
         onDoubleClick={() => setEditing(true)}
@@ -1240,9 +1323,9 @@ function CvAgent({
     if (!d.ok) return say(d.message);
     if (d.kind === "answer") return say(d.say);
     if (reading) return say("I could not read this candidate's record yet. Try again in a moment, or reopen the CV.");
-    // AURA is never sent age, gender or added fields, so its answer must not drop them.
-    const { age, gender, extra } = box?.content ?? start;
-    const content = tidyNotes({ ...fromRecord(d.content), age, gender, extra });
+    // AURA is never sent age, gender, education or added fields, so its answer must not drop them.
+    const { age, gender, extra, education } = box?.content ?? start;
+    const content = tidyNotes({ ...fromRecord(d.content), age, gender, extra, education });
     setBox(box ? { ...box, content } : runAgent("add the green box", null, content, "").box);
     say(d.reply);
   };
@@ -1384,7 +1467,7 @@ function ChatIcon({ d }: { d: string }) {
 }
 
 /** The box as /api/ui/cv-box and ui/cvAgent:ask send it: every field, empty = none. */
-type RecordBox = { designation: string; company: string; currentSalary: string; expectedSalary: string; notice: string; notes: string[]; gender?: string; age?: string };
+type RecordBox = { designation: string; company: string; currentSalary: string; expectedSalary: string; notice: string; notes: string[]; gender?: string; age?: string; education?: string };
 type CvReply = { ok: true; kind: "answer"; say: string } | { ok: true; kind: "box"; content: RecordBox; reply: string } | { ok: false; message: string };
 const fromRecord = (c: RecordBox): BoxContent => ({
   ...(c.designation ? { designation: c.designation } : {}),
@@ -1393,6 +1476,7 @@ const fromRecord = (c: RecordBox): BoxContent => ({
   ...(c.expectedSalary ? { expectedSalary: c.expectedSalary } : {}),
   ...(c.notice ? { notice: c.notice } : {}),
   ...(c.age ? { age: c.age } : {}),
+  ...(c.education ? { education: c.education } : {}),
   ...(c.gender ? { gender: c.gender } : {}),
   notes: c.notes,
 });
@@ -1404,6 +1488,7 @@ const boxBody = (appId: string, openingId: string, c: BoxContent, was: BoxConten
   expectedSalary: c.expectedSalary ?? "", notice: c.notice ?? "",
   ...(JSON.stringify(c.notes) !== JSON.stringify(was.notes) ? { notes: c.notes } : {}),
   ...(c.gender !== was.gender ? { gender: c.gender ?? "" } : {}),
+  ...(c.education !== was.education ? { education: c.education ?? "" } : {}),
   // A half-typed age (one digit, or out of range) waits for the rest of it.
   ...(c.age !== was.age && (!c.age || (+c.age >= 16 && +c.age <= 75)) ? { age: c.age ?? "" } : {}),
 });

@@ -4167,6 +4167,7 @@ export async function saveReviewDetails(formData: FormData) {
     // Only the CV box sends these; absent must stay absent so other forms cannot wipe them.
     ...(formData.has("gender") ? { gender: String(formData.get("gender")) } : {}),
     ...(formData.has("age") ? { age: String(formData.get("age")) } : {}),
+    ...(formData.has("education") ? { education: String(formData.get("education")) } : {}),
   }, { ...OPENING_DEPS, invalidateCandidate, primeStore });
   if (!result.ok) await fail(result.message);
   return done(result.message);

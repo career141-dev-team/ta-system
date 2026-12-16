@@ -241,6 +241,7 @@ Repo hard rules that apply: never run `convex deploy/run/import/env set` or any 
 
 ## History
 - 2026-12-16 `sanjeev200009/link-library-cvs`: `extractTextFromPdf` / `extractTextFromDocx` are exported for `pastWork/linkLibrary` (old SharePoint library CVs linked to their AURA person from the email/phone in the file, no AI). Nothing in the reading itself changed.
+- 2026-12-16 `sanjeev200009/cv-find-education` (a TA's ask: find, highlight, education in the CV popup): every CV page in the new UI gets pdf.js's invisible text layer (`CvPages.tsx`, CSS in `globals.css`), so Ctrl+F finds words in the CV and they can be selected and copied. Selecting words shows a Highlight bar (only on a selection or a clicked mark); marks + an optional note are saved on the application as `taCvMarks` through `ui/cvMarks:get` / `save` (anyone on the opening; `cvMarksRules.cleanMarks`), desk only, never printed. The green box has **Education background** (`educationText` = degree, school): read by `/api/ui/cv-box`, saved through `saveReviewDetails` into `educationDegree` (school cleared), printed as `EDUCATION - ...` (`boxItems`, also on `/api/prepared-cv?education=`). Notes in the box get a Highlight / Bold bar on selection (`==x==` / `**x**`, the email's own marks; the box prints the words). Test `tests/uicvmarks.test.ts`.
 - 2026-12-16 `sanjeev200009/director-reply-reader`: a Director's reply with CVs in a set's thread no longer ingests its CVs (read by name against the set; sets-shortlist). Nothing else in this feature changed.
 - 2026-12-11 `sanjeev200009/replace-cv-overwrite` (owner: "Overwrite details"): a CV the TA replaced (`ta/cv:attach`, `replaceKeepDetails`) is saved with `replacedCv` instead of `fillBlanksOnly` - its details and work history overwrite the held ones; still no ghost merge, status kept, no matching to other jobs, referees only if none, salary/notice by `cvDetailsPatch`. Test `tests/replacecv.test.ts`.
 - 2026-12-11 `hdbinath/dev` (scoops 2 + 2 showing 2): a LinkedIn match now needs names that agree, like email and phone - an agency's or recruiter's link on a CV filed it onto someone already held. A CV with no name is a new person even with a matching link.
@@ -294,8 +295,8 @@ When `ANTHROPIC_API_KEY` is set on Convex and `C141_LLM_PROVIDER` is not `openro
 **Haiku only, and cached (5 Nov 2026, later):** with the key set there is no other model behind it: the adapter ignores the caller's model name, the DeepSeek and NVIDIA fallbacks and the CLI vision bridge (`callHaikuVisionOCR` returns "") are not used, so a Haiku failure throws after its 2 tries. The system prompt is sent as a block with `cache_control: ephemeral`; measured on the API, prompts of about 770 tokens and up are cached (473 is not), so the ~1,000-token structuring prompt is read from cache on repeats within the 5-minute window. A `cache_control` on a user content part is passed through for a repeated job block.
 
 <!-- skill-meta
-verified-commit: 688b1fa1
-verified-hash: e4fe73d39de575882968f019d7aa34444a01dfba
+verified-commit: 68f843ad
+verified-hash: 318e5bb80e9afffaee93a946527c8ad37898de13
 verified-date: 2026-12-16
 sources:
   convex/candidates/place.ts

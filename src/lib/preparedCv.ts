@@ -28,6 +28,8 @@ export interface BoxContent {
   expectedSalary: string | null;
   noticePeriod: string | null;
   age?: string | null;
+  /** Degree and school (16 Dec 2026): printed as "EDUCATION - ...". */
+  education?: string | null;
   notes: string[];
 }
 
@@ -45,6 +47,12 @@ export function noticeText(c: Pick<Candidate, "noticePeriodDays"> & { noticePeri
   return null;
 }
 
+/** The candidate's education as one line, degree then school; null when neither is held. */
+export function educationText(c: { educationDegree?: string | null; educationInstitution?: string | null }): string | null {
+  const parts = [c.educationDegree, c.educationInstitution].map((x) => x?.trim()).filter(Boolean);
+  return parts.length ? parts.join(", ") : null;
+}
+
 /** Everything the desk holds for this candidate on this opening, and nothing invented. */
 export function boxContent(
   app: Pick<Application, "notes" | "answers">,
@@ -53,6 +61,8 @@ export function boxContent(
     currentTitle?: string | null;
     currentEmployer?: string | null;
     age?: number | null;
+    educationDegree?: string | null;
+    educationInstitution?: string | null;
   },
   opening: Pick<Opening, "followUpQuestions"> | null,
 ): BoxContent {
@@ -72,6 +82,7 @@ export function boxContent(
     expectedSalary: c.expectedSalary?.trim() || null,
     noticePeriod: noticeText(c),
     age: c.age ? String(c.age) : null,
+    education: educationText(c),
     notes,
   };
 }
@@ -86,6 +97,7 @@ export function boxItems(b: BoxContent): string[] {
   if (b.expectedSalary) items.push(`EXPECTED SALARY - ${b.expectedSalary}`);
   if (b.noticePeriod) items.push(`NOTICE PERIOD - ${b.noticePeriod}`);
   if (b.age) items.push(`AGE - ${b.age}`);
+  if (b.education) items.push(`EDUCATION - ${b.education}`);
   if (b.notes.length) {
     items.push("NOTE:-");
     for (const n of b.notes) items.push(`- ${n}`);
