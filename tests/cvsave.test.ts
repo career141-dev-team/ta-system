@@ -2,7 +2,7 @@
  * Saving the read CVs into AURA (16 Dec 2026, convex/lib/search/importSave.ts): what a
  * ready file becomes, what is skipped, and that someone already held never gets file fields.
  */
-import { recordOf, heldPatch, yearOfPath, emailOf, phoneOf, FILE_FIELDS, isPlaceholderName, nameFromFile } from "../convex/lib/search/importSave";
+import { recordOf, heldPatch, yearOfPath, emailOf, phoneOf, FILE_FIELDS, isPlaceholderName, nameFromFile, cleanName } from "../convex/lib/search/importSave";
 import { fillBlanksOnly } from "../convex/lib/fillBlanks";
 
 let pass = 0, fail = 0;
@@ -76,12 +76,18 @@ ok("held: blanks are filled", filled.location === "Kandy, Central, Sri Lanka" &&
 const ph = recordOf({ ...person, fileName: "mohamaed Al sayed ahmad - Career141.pdf" }, ready({ details: { name: "Candidate141" } })) as any;
 ok("placeholder name -> the name in the file", ph.fields.fullName === "Mohamaed Al Sayed Ahmad", ph.fields.fullName);
 ok("a real name is no placeholder", !isPlaceholderName("Kasun Perera") && isPlaceholderName("Candidate141") && isPlaceholderName("CV"));
-ok("a file name that is no name gives none", nameFromFile("CV_2024_final.pdf") === undefined && nameFromFile("Kasun Perera CV.docx") === "Kasun Perera");
+ok("a file name that is no name gives none", nameFromFile("CV_2024_final.pdf") === undefined && nameFromFile("Kasun Perera CV.docx") === "Kasun Perera" && nameFromFile("Kamal Perera CV - Copy.pdf") === "Kamal Perera" && nameFromFile("Eyas - CAREER141.pdf") === "Eyas" && nameFromFile("01. CV of Ranjith - 2024.pdf") === "Ranjith");
 const nicW = recordOf(person, ready({ details: { nic: "925671234V" }, card: { gender: null, genderSource: null, dob: null, dobSource: null } })) as any;
 ok("NIC day over 500 -> female, birth read", nicW.fields.gender === "female" && nicW.fields.genderSource === "nic" && nicW.fields.dateOfBirth === "1992-03-07" && nicW.fields.dateOfBirthSource === "nic", JSON.stringify([nicW.fields.gender, nicW.fields.dateOfBirth]));
 const nicL = recordOf({ ...person, nics: ["199812345678"] }, ready({ card: { gender: null, dob: null } })) as any;
 ok("new NIC from the file list -> male", nicL.fields.gender === "male");
 ok("the CV's own gender beats the NIC", (recordOf(person, ready({ details: { nic: "925671234V" } })) as any).fields.gender === "male");
+
+// No name on the CV: the file's name; a bracket note dropped; a job-named file is no name.
+const nn = recordOf({ ...person, fileName: "Dilshan Senanayake.pdf" }, ready({ details: { name: null } })) as any;
+ok("no name on the CV -> the name in the file", nn.fields.fullName === "Dilshan Senanayake", nn.fields.fullName);
+ok("a job-named file is no name", nameFromFile("Senior Accountant.pdf") === undefined && nameFromFile("Cover Letter.docx") === undefined);
+ok("bracket note dropped", cleanName("R. Perera (as written in the passport)") === "R. Perera" && (recordOf(person, ready({ details: { name: "Kasun Perera (Mr)" } })) as any).fields.fullName === "Kasun Perera");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

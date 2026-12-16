@@ -60,13 +60,24 @@ export type Saved = {
 export const isPlaceholderName = (n: unknown): boolean =>
   typeof n === "string" && /^\s*(candidate|cv|resume|curriculum vitae|name|career\s*141)[\s\d_-]*$|career\s*141/i.test(n);
 
-/** The person's name from the file name, when it plainly is one: two to five words of letters, nothing else. */
+// A file named for the job, not the person ("Senior Accountant.pdf"): no name from it.
+const NOT_NAME = new Set(["manager", "engineer", "accountant", "executive", "officer", "assistant", "senior", "junior", "developer", "analyst", "sales", "marketing", "hr", "finance", "application", "applicant", "job", "position", "cover", "letter", "candidate", "intern", "trainee", "supervisor", "director", "head", "lead", "specialist", "consultant", "technician", "operator", "driver", "teacher", "nurse", "doctor", "designer", "coordinator"]);
+
+/** A name with a note the reader kept: "R. Perera (as written in the passport)" -> "R. Perera". */
+export const cleanName = (n: string | undefined): string | undefined => {
+  const t = n?.replace(/\s*[([][^)\]]*[)\]]?\s*/g, " ").replace(/\s+/g, " ").trim();
+  return t || undefined;
+};
+
+/** The person's name from the file name, when it plainly is one: one to five words of letters, no job words. */
 export function nameFromFile(file: string | undefined): string | undefined {
   const t = (file ?? "").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/career\s*141/gi, " ")
     .replace(/[_\-()[\].,]+/g, " ").replace(/\d+/g, " ")
-    .replace(/\b(cv|resume|curriculum vitae|updated|update|new|final|profile)\b/gi, " ").replace(/\s+/g, " ").trim();
+    .replace(/\b(cv|resume|curriculum vitae|updated|update|new|final|profile|copy|document|scan|scanned|image|doc|docx|pdf|draft|latest|my|of|for|the)\b/gi, " ").replace(/\s+/g, " ").trim();
   const words = t.split(" ").filter(Boolean);
-  if (words.length < 2 || words.length > 5 || !words.every((w) => /^\p{L}+$/u.test(w))) return undefined;
+  // One word counts when it is a real word (3+ letters): "Eyas - CAREER141.pdf", "hasan CV.pdf".
+  if (!words.length || words.length > 5 || (words.length === 1 && words[0].length < 3) || !words.every((w) => /^\p{L}+$/u.test(w))) return undefined;
+  if (words.some((w) => NOT_NAME.has(w.toLowerCase()))) return undefined;
   return words.map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(" ");
 }
 
@@ -77,7 +88,8 @@ export function recordOf(p: ImportPerson, r: Ready | null): Saved | { skip: Skip
   if (d.isCv === false) return { skip: "notCv" };
 
   const said = str(d.name);
-  const fullName = isPlaceholderName(said) ? nameFromFile(p.fileName) : said;
+  // No name on the CV, or a placeholder (16 Dec 2026): the file is often named for the person.
+  const fullName = !said || isPlaceholderName(said) ? nameFromFile(p.fileName) : cleanName(said);
   const email = emailOf(d.emails) ?? emailOf(p.emails);
   const phone = phoneOf(d.phones) ?? phoneOf(p.phones);
   const linkedinUrl = str(d.linkedin) ?? str(p.linkedin);
