@@ -44,7 +44,7 @@ type State = {
 };
 
 const saveRef = makeFunctionReference<"action", { runId?: string; limit?: number; dryRun?: boolean; stop?: boolean; safety?: boolean }, unknown>("pastWork/cvSave:save");
-const oneRef = makeFunctionReference<"mutation", { fields: any; jobHistory: any; upload: any; dryRun: boolean }, { kind: Kind; id: Id<"candidates"> | null; again?: boolean }>("pastWork/cvSaveDb:one");
+const oneRef = makeFunctionReference<"mutation", { fields: any; jobHistory: any; upload: any; dryRun: boolean }, { kind: Kind; id: Id<"candidates"> | null; again?: boolean; fixed?: boolean }>("pastWork/cvSaveDb:one");
 
 async function text(s3: S3, key: string): Promise<string | null> {
   try {
@@ -106,7 +106,7 @@ async function sendCard(id: string, r: Ready, cvText: string, fields: Record<str
 const bump = (c: Counts, k: string, n = 1) => { c[k] = (c[k] ?? 0) + n; };
 
 export const save = internalAction({
-  args: { runId: v.optional(v.string()), limit: v.optional(v.number()), dryRun: v.optional(v.boolean()), stop: v.optional(v.boolean()), safety: v.optional(v.boolean()) },
+  args: { runId: v.optional(v.string()), limit: v.optional(v.number()), dryRun: v.optional(v.boolean()), stop: v.optional(v.boolean()), safety: v.optional(v.boolean()), from: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const s3 = getS3Client();
     if (args.stop) {
@@ -119,7 +119,8 @@ export const save = internalAction({
       if (s && !s.finishedAt && Date.now() - s.lastStepAt < DEAD_MS) return { refused: `run ${s.runId} is still going` };
       const dryRun = args.dryRun !== false;
       // A real run carries on from where the last real run ended; a dry run starts at the top.
-      const from = !dryRun && s && !s.dryRun ? s.next : 0;
+      // `from` (16 Dec 2026): pass over rows already saved again, to fill them after a fix.
+      const from = typeof args.from === "number" && args.from >= 0 ? Math.floor(args.from) : !dryRun && s && !s.dryRun ? s.next : 0;
       s = { runId: `s${Date.now()}`, dryRun, limit: args.limit ?? null, next: from, seen: 0, startedAt: new Date().toISOString(), counts: {}, samples: [], errors: 0, lastStepAt: Date.now(), finishedAt: null, stopReason: null };
       await put(s3, STATE, s);
       await s3.send(new PutObjectCommand({ Bucket: process.env.R2_BUCKET_NAME!, Key: STOP, Body: "" }));
@@ -146,6 +147,7 @@ export const save = internalAction({
           if ("skip" in rec) return bump(c, rec.skip);
           const r = await ctx.runMutation(oneRef, { fields: rec.fields, jobHistory: rec.jobHistory, upload: rec.upload, dryRun: s!.dryRun });
           bump(c, r.kind);
+          if (r.fixed) bump(c, "fixed");
           if (samples.length < 30 && r.kind !== "done") samples.push({ kind: r.kind, name: rec.fields.fullName ?? null, title: rec.fields.currentJobTitle ?? null, years: rec.fields.totalExperienceYears ?? null, place: rec.fields.location ?? null, skills: (rec.fields.skills as string[] | undefined)?.length ?? 0, referees: rec.referees.length });
           if (s!.dryRun || !r.id) return;
           if (r.kind === "held") {

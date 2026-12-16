@@ -2,7 +2,7 @@
  * Saving the read CVs into AURA (16 Dec 2026, convex/lib/search/importSave.ts): what a
  * ready file becomes, what is skipped, and that someone already held never gets file fields.
  */
-import { recordOf, heldPatch, yearOfPath, emailOf, phoneOf, FILE_FIELDS } from "../convex/lib/search/importSave";
+import { recordOf, heldPatch, yearOfPath, emailOf, phoneOf, FILE_FIELDS, isPlaceholderName, nameFromFile } from "../convex/lib/search/importSave";
 import { fillBlanksOnly } from "../convex/lib/fillBlanks";
 
 let pass = 0, fail = 0;
@@ -71,6 +71,17 @@ const held = { fullName: "Kasun Perera", email: "k@held.lk", currentJobTitle: "A
 const filled = fillBlanksOnly(held, hp);
 ok("held: what they have stays", !("email" in filled) && !("currentJobTitle" in filled) && !("skills" in filled));
 ok("held: blanks are filled", filled.location === "Kandy, Central, Sri Lanka" && filled.totalExperienceYears === 8);
+
+// 16 Dec 2026, first 200: a placeholder name takes the name in the file; gender and birth from the NIC.
+const ph = recordOf({ ...person, fileName: "mohamaed Al sayed ahmad - Career141.pdf" }, ready({ details: { name: "Candidate141" } })) as any;
+ok("placeholder name -> the name in the file", ph.fields.fullName === "Mohamaed Al Sayed Ahmad", ph.fields.fullName);
+ok("a real name is no placeholder", !isPlaceholderName("Kasun Perera") && isPlaceholderName("Candidate141") && isPlaceholderName("CV"));
+ok("a file name that is no name gives none", nameFromFile("CV_2024_final.pdf") === undefined && nameFromFile("Kasun Perera CV.docx") === "Kasun Perera");
+const nicW = recordOf(person, ready({ details: { nic: "925671234V" }, card: { gender: null, genderSource: null, dob: null, dobSource: null } })) as any;
+ok("NIC day over 500 -> female, birth read", nicW.fields.gender === "female" && nicW.fields.genderSource === "nic" && nicW.fields.dateOfBirth === "1992-03-07" && nicW.fields.dateOfBirthSource === "nic", JSON.stringify([nicW.fields.gender, nicW.fields.dateOfBirth]));
+const nicL = recordOf({ ...person, nics: ["199812345678"] }, ready({ card: { gender: null, dob: null } })) as any;
+ok("new NIC from the file list -> male", nicL.fields.gender === "male");
+ok("the CV's own gender beats the NIC", (recordOf(person, ready({ details: { nic: "925671234V" } })) as any).fields.gender === "male");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

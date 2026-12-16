@@ -8,8 +8,9 @@
  * (tests/cvsave.test.ts); pastWork/cvSave.ts does the writing.
  */
 import { deriveEducationFields, deriveSeniorityLevel } from "../../candidates/derivations";
+import { decodeNic } from "./profile";
 
-export type ImportPerson = { fileHash: string; fileName?: string; sourcePath?: string; ext?: string; emails?: string[]; phones?: string[]; linkedin?: string | null };
+export type ImportPerson = { fileHash: string; fileName?: string; sourcePath?: string; ext?: string; emails?: string[]; phones?: string[]; nics?: string[]; linkedin?: string | null };
 export type Ready = { fileHash: string; cvDate?: string | null; details?: any; card?: any; vector?: number[] | null };
 
 /** Why a CV is not saved. */
@@ -52,13 +53,31 @@ export type Saved = {
 };
 
 /** One read CV as a candidate row, or why it is not saved. */
+/**
+ * A name that is no name (16 Dec 2026, first 200: "Candidate141" on a Career141-renamed CV whose real name is
+ * only in the file name, "mohamaed Al sayed ahmad - Career141.pdf").
+ */
+export const isPlaceholderName = (n: unknown): boolean =>
+  typeof n === "string" && /^\s*(candidate|cv|resume|curriculum vitae|name|career\s*141)[\s\d_-]*$|career\s*141/i.test(n);
+
+/** The person's name from the file name, when it plainly is one: two to five words of letters, nothing else. */
+export function nameFromFile(file: string | undefined): string | undefined {
+  const t = (file ?? "").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/career\s*141/gi, " ")
+    .replace(/[_\-()[\].,]+/g, " ").replace(/\d+/g, " ")
+    .replace(/\b(cv|resume|curriculum vitae|updated|update|new|final|profile)\b/gi, " ").replace(/\s+/g, " ").trim();
+  const words = t.split(" ").filter(Boolean);
+  if (words.length < 2 || words.length > 5 || !words.every((w) => /^\p{L}+$/u.test(w))) return undefined;
+  return words.map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(" ");
+}
+
 export function recordOf(p: ImportPerson, r: Ready | null): Saved | { skip: Skip } {
   if (!r) return { skip: "noAnswer" };
   const d = r.details, c = r.card ?? {};
   if (!d || typeof d !== "object") return { skip: "readAgain" };
   if (d.isCv === false) return { skip: "notCv" };
 
-  const fullName = str(d.name);
+  const said = str(d.name);
+  const fullName = isPlaceholderName(said) ? nameFromFile(p.fileName) : said;
   const email = emailOf(d.emails) ?? emailOf(p.emails);
   const phone = phoneOf(d.phones) ?? phoneOf(p.phones);
   const linkedinUrl = str(d.linkedin) ?? str(p.linkedin);
@@ -97,7 +116,11 @@ export function recordOf(p: ImportPerson, r: Ready | null): Saved | { skip: Skip
   const skills = uniq([...list(c.skills), ...list(c.moreSkills)]).slice(0, 30);
   const certifications = uniq((Array.isArray(c.certifications) ? c.certifications : []).map((x: any) => str(x?.name ?? x)).filter(Boolean) as string[]);
   const languages = uniq([...list(c.languages), ...(Array.isArray(d.languages) ? d.languages.map((l: any) => str(l?.name ?? l)).filter(Boolean) : [])] as string[]);
-  const dob = typeof c.dob === "string" && /^\d{4}(-\d{2}(-\d{2})?)?$/.test(c.dob) ? c.dob : undefined;
+  // The card was built without the CV text, so it never read the NIC (16 Dec 2026): read it here, as profile.ts does.
+  const nic = [d.nic, ...(Array.isArray(p.nics) ? p.nics : [])].map(str).filter(Boolean).map((n) => decodeNic(n!)).find(Boolean) ?? null;
+  const cardGender = c.gender === "male" || c.gender === "female" ? c.gender : undefined;
+  const cardDob = typeof c.dob === "string" && /^\d{4}(-\d{2}(-\d{2})?)?$/.test(c.dob) ? c.dob : undefined;
+  const dob = cardDob ?? nic?.dob;
   const at = Date.now();
 
   const fields: Record<string, unknown> = {
@@ -115,9 +138,9 @@ export function recordOf(p: ImportPerson, r: Ready | null): Saved | { skip: Skip
     certifications: certifications.length ? certifications : undefined,
     languages: languages.length ? languages : undefined,
     summary: str(d.summary),
-    gender: c.gender === "male" || c.gender === "female" ? c.gender : undefined,
-    genderSource: c.gender ? str(c.genderSource) : undefined,
-    dateOfBirth: dob, dateOfBirthSource: dob ? str(c.dobSource) ?? "cv" : undefined,
+    gender: cardGender ?? nic?.gender,
+    genderSource: cardGender ? str(c.genderSource) : nic ? "nic" : undefined,
+    dateOfBirth: dob, dateOfBirthSource: cardDob ? str(c.dobSource) ?? "cv" : dob ? "nic" : undefined,
     ...(monthly?.kind === "current" ? { currentSalary: monthly.amount, currentSalaryCurrency: monthly.currency } : {}),
     ...(monthly?.kind === "expected" ? { expectedSalary: monthly.amount, expectedSalaryCurrency: monthly.currency } : {}),
     noticePeriod: str(d.notice),
