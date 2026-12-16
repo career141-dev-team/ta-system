@@ -6,7 +6,7 @@ import { mapUser } from "../../src/data/convex/map";
 import { workdayDate } from "../../src/lib/workday";
 import { workSessionStart } from "../../src/lib/workdayRequirements";
 import { dailySendProblem, sameCandidateList, EMAIL_RETENTION_MS, MISSED_EOD_DAYS, type DailyEmailSnapshot } from "../../src/lib/dailyEmail";
-import { validateResearchLink, checkResearchSubmission, scoopsOnly } from "../../src/lib/eod-format";
+import { validateResearchLink, checkResearchSubmission, scoopsOnly, subjectNamesClient } from "../../src/lib/eod-format";
 import { dailyEmailsFor, finalizeDailyEmail, middayRequired } from "../lib/dailyEmail";
 import { reopenEarlyEodEmail } from "../lib/reopenEarlyEod";
 import { defaultRecipients, defaultSubject, effortRow, eligibleApplications, shortlistRows } from "../lib/eodCompose";
@@ -178,6 +178,10 @@ export const begin = internalMutation({
   handler: async (ctx, args) => {
     const user = await access(ctx, args.actorId, args.jobId);
     const job = (await ctx.db.get(args.jobId))!;
+    // A set must go under its own client's name (16 Dec 2026: four went out under the
+    // new screen's sample subject and their Director replies lost their set).
+    const sentSubject = String((args.snapshot as { subject?: unknown } | undefined)?.subject ?? "");
+    if (!subjectNamesClient(sentSubject, job.clientName)) throw new Error(`The subject does not name ${job.clientName}. Check the subject before sending - nothing was sent.`);
     const source = args.parentId ? await ctx.db.get(args.parentId) : null;
     if (args.parentId && (!source || source.userId !== user._id || source.jobId !== args.jobId || source.submissionType !== "eod" || args.submissionType !== "eod" || source.status !== "accepted" || !source.snapshot || (source.expiresAt ?? 0) <= Date.now()))
       throw new Error("Only your retained EOD emails can be corrected.");

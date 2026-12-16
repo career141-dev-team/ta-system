@@ -64,6 +64,7 @@ The shared actions module includes `addCandidateToJob`; destination shortlisting
 | EOD: `checkResearchSubmission` with `excused` from the `chatgpt:` check's exception | reason |
 | `snapshot.rows` ids != `applicationIds` (set compare) | "The email preview does not match its candidate list. Reload before sending." |
 | empty subject / no To | "Add a subject and a recipient." |
+| subject names none of the opening's client words (`subjectNamesClient` in src/lib/eod-format.ts; any one word of the client name, Ltd/Pvt/Holding/Group ignored; 16 Dec) | "The subject does not name <client>. Check the subject before sending - nothing was sent." |
 | Correction roster != parent roster or different order | "A correction must keep the original candidates and their order." |
 | Original: roster != recomputed eligible list (excludes apps already in a director round, in any accepted `dailyEmails`, wrong location; midday and EOD both use `isEodCandidateEligible` (today, owner, Add-on rule) - midday used `second_shortlist` of any day until 17 Nov) | "The candidate list changed: <names> is ready to send but not on your page; <names> is on your page but no longer ready to send. Reload, review the updated list and send again." (`listChanged`, names from the candidate rows) |
 | Original EOD: `setup.eodChecks` not complete/excused, excluding keys `director_cv`, `chatgpt`, `midday_email` | "Complete Today's Checks: <labels>" |
@@ -313,11 +314,12 @@ Short hashes from `git log`; dates are commit dates.
 - 2026-12-02 New UI Word CV PDF kept: `cvUploads.pdfKey`/`pdfFrom` (optional schema), `candidates/candidates:getCvUploadUrl` returns `uploadId`/`cvSource`/`pdfKey` (only while made from the file on record), `setCvPdf` (internal); `backend.cvPdfInfo`/`keepCvPdf` store a Word CV's PDF in R2 (`cv-pdf/<uploadId>.pdf`) after its first view in the new UI (`serveCv` stream path, `after`), and `cvStream` serves it next time. Nothing else in this feature changed.
 
 - 2026-12-11 The Prepared CV box attached to these emails now prints `AGE - n` when the age is known; an age the TA changes on the email goes into that attachment.
+- 16 Dec 2026: the new UI email screen (apps/new-ui DailyEmailView) sent four real sets (Haifa 12 Dec, Sanduni 14 Dec, Samali + Shakya 15 Dec) under its sample opening's subject "SET 1 - PGP GLASS - SENIOR MANAGER — SAP BUSINESS TRANSFORMATION": the backend's subject was copied only into a draft with no rows of its own, and the send fell back to `autoSubject` (sample). The TAs re-sent from Outlook, so the Director's replies landed on threads with no review round. Fix: the screen's `subjectFor` takes the backend's subject (CV count from the rows on screen, `withCvCount`), never the sample when signed in, and Send waits until it has loaded; `begin` refuses a subject that does not name the client. tests/eodsubject.test.ts.
 
 <!-- skill-meta
-verified-commit: 5df9f249
-verified-hash: dd6be701aac91b5792f6eb23ad7e63468ec54ba5
-verified-date: 2026-12-14
+verified-commit: cd1b67e8
+verified-hash: 353f5b4e76c3ac63de8dc6dfa53f555a5af959ab
+verified-date: 2026-12-16
 sources:
   src/app/openings/[id]/eod/page.tsx
   src/app/openings/[id]/midday/page.tsx
