@@ -7,7 +7,11 @@ import type { FunctionReference } from "convex/server";
 import { door, queryOnce, useDoorAction, useDoorQuery, useLive, type Answer } from "@/lib/backend";
 
 export type Year = { year: string; positions: number; cvs: number };
-export type PositionCard = { id: string; year: string; client: string; position: string; cvs: number; sheets: number; lists: number; people: number };
+export type PositionCard = {
+  id: string; year: string; client: string; position: string; cvs: number; sheets: number; lists: number; people: number;
+  /** SharePoint's file count, the different CVs (a CV saved twice counts once), those a person in AURA holds (16 Dec 2026). */
+  files?: number; uniqueCvs?: number; inAura?: number;
+};
 export type ListCard = { id: string; position?: string; client?: string; year?: number; people: number; check: boolean };
 export type PositionPage = {
   position: PositionCard;
@@ -15,7 +19,12 @@ export type PositionPage = {
   lists: ListCard[];
   sheetFiles: { key: string; name: string; size: number; listId?: string }[];
 };
-export type CvFile = { key: string; name: string; size: number; ext: string; person?: { candidateId: string; name?: string; title?: string } };
+/** The person in AURA a library CV belongs to, as their card shows them (16 Dec 2026). */
+export type FilePerson = {
+  candidateId: string; name?: string; title?: string; company?: string; location?: string; years?: number; noticeDays?: number;
+  currentSalary?: number; expectedSalary?: number; degree?: string; skills?: string[]; phone?: string; email?: string; linkedin?: string;
+};
+export type CvFile = { key: string; name: string; size: number; ext: string; person?: FilePerson };
 export type Sheet = { file: { name: string; key: string }; tabs: string[]; tab?: string; columns: string[]; rows: string[][]; page: number; pages: number; total: number };
 
 /** "Old data" reads better than the folder's name. */
@@ -29,7 +38,7 @@ const S_YEARS: Year[] = [
   { year: "OLD DATA", positions: 2, cvs: 19 },
 ];
 const S_POS: PositionCard[] = [
-  { id: "p1", year: "2026", client: "Sample Apparel", position: "Head of Finance", cvs: 18, sheets: 2, lists: 1, people: 64 },
+  { id: "p1", year: "2026", client: "Sample Apparel", position: "Head of Finance", cvs: 18, sheets: 2, lists: 1, people: 64, files: 20, uniqueCvs: 15, inAura: 13 },
   { id: "p2", year: "2026", client: "Sample Foods", position: "Brand Manager", cvs: 12, sheets: 0, lists: 0, people: 0 },
   { id: "p3", year: "2026", client: "Sample Bank", position: "Credit Analyst", cvs: 11, sheets: 1, lists: 1, people: 22 },
   { id: "p4", year: "2025", client: "Sample Apparel", position: "Industrial Engineer", cvs: 30, sheets: 1, lists: 1, people: 41 },
@@ -40,7 +49,8 @@ const S_POS: PositionCard[] = [
   { id: "p9", year: "OLD DATA", client: "Sample Paints", position: "Senior Brand Manager", cvs: 10, sheets: 1, lists: 1, people: 69 },
 ];
 const S_CVS: CvFile[] = [
-  { key: "s/1.pdf", name: "Sample Person One.pdf", size: 214_000, ext: "pdf", person: { candidateId: "c1", name: "Sample Person One", title: "Finance Manager" } },
+  { key: "s/1.pdf", name: "Sample Person One.pdf", size: 214_000, ext: "pdf", person: { candidateId: "c1", name: "Sample Person One", title: "Finance Manager", company: "Sample Apparel (Pvt) Ltd", location: "Colombo, Sri Lanka", years: 9.5, noticeDays: 30, expectedSalary: 450000, degree: "BSc Accounting", skills: ["IFRS", "Budgeting", "SAP FICO", "Audit"], phone: "+94 77 000 0000", email: "sample.one@example.com" } },
+  { key: "s/4.pdf", name: "Sample Person Four - CAREER141.pdf", size: 320_000, ext: "pdf", person: { candidateId: "c4", name: "Sample Person Four", title: "Accountant", years: 3, skills: ["Excel"] } },
   { key: "s/2.docx", name: "Sample Person Two CV.docx", size: 88_000, ext: "docx" },
   { key: "s/3.pdf", name: "Sample Person Three.pdf", size: 1_300_000, ext: "pdf" },
 ];

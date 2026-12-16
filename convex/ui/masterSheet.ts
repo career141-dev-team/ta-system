@@ -499,6 +499,25 @@ async function personOfFile(ctx: QueryCtx, sha256: string): Promise<Doc<"candida
   return c && !c.mergedInto ? c : null;
 }
 
+/** What a warehouse CV's card shows at a glance (16 Dec 2026, owner: the Pipeline card, read from
+ *  the CV, nothing missing drawn). Contact shows as on hunted people (owner, 3 Dec 2026). */
+const fileCard = (c: Doc<"candidates">) => ({
+  candidateId: c._id as string,
+  name: hide(c.fullName),
+  title: hide(c.currentJobTitle),
+  company: hide(c.currentEmployer),
+  location: c.location || undefined,
+  years: c.totalExperienceYears ?? undefined,
+  noticeDays: c.noticePeriodDays ?? c.cvDetailsRead?.noticePeriodDays ?? undefined,
+  currentSalary: c.currentSalary ?? c.cvDetailsRead?.currentSalary ?? undefined,
+  expectedSalary: c.expectedSalary ?? c.cvDetailsRead?.expectedSalary ?? undefined,
+  degree: hide(c.educationDegree),
+  skills: (c.skills ?? []).slice(0, 6),
+  phone: c.phone || undefined,
+  email: c.email || undefined,
+  linkedin: c.linkedinUrl || undefined,
+});
+
 const positionCard = (p: Doc<"pastPositions">) => ({
   id: p._id as string,
   year: p.year,
@@ -628,7 +647,7 @@ export const files = query({
         name: f.name,
         size: f.size,
         ext: (f.name.match(/\.(\w+)$/)?.[1] ?? "").toLowerCase(),
-        person: held ? { candidateId: held._id as string, name: hide(held.fullName), title: hide(held.currentJobTitle) } : undefined,
+        person: held ? fileCard(held) : undefined,
       };
     }));
     return { ok: true as const, page, isDone: out.isDone, continueCursor: out.continueCursor };

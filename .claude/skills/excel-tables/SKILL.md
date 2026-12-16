@@ -236,6 +236,7 @@ Pre-merge checklist:
 6. Anything changing what users see or what reaches candidates is flagged for the owner; any live change goes only through the release pipeline (never `convex deploy/run/import/env set` from a laptop, never point a local run at a live address). Use /merge-teammate for teammate branches.
 
 ## History
+- 2026-12-16 `sanjeev200009/warehouse-cards`: the Master Sheet position's All CVs are cards like the Pipeline's (new UI `master-sheet/position/Position.tsx` FileCard): name, title, company, town, years, phone, email, LinkedIn, notice, salary, degree and six skills from the person in AURA (`ui/masterSheet:files` person = `fileCard`), anything missing not drawn; a CV not read into AURA is the file alone. Open CV / Download on every card. Position cards and the header show "N in AURA" and "different" CVs from `pastPositions`.
 - 2026-12-16 `sanjeev200009/warehouse-folders` (owner: the Master Sheet is the warehouse, SharePoint exactly): `placeOf` reads the folders as they are (year, the folder under it, every deeper folder joined " / "; OLD DATA no longer skips holder folders or splits "CLIENT - POSITION"), and `groupPositions` no longer merges same-role folders (`roleKey` / `roleNames` removed): one `pastPositions` card per real folder, a file straight in a year folder gets "Files in <year>". Each card keeps `files` (SharePoint's count), `uniqueCvs` (one CV saved twice counts once) and `inAura` (a `cvUploads` row with a person, or a candidate, holds the file). `ui/masterSheet:files` finds the person through any CV of theirs (`personOfFile`: cvUploads by fingerprint, then the record's own file, merged records followed) and shows a CV saved twice in a folder once. Needs `pastWork/positions:build` `{"dryRun": false}` after the release.
 - 2026-12-11 `sanjeev200009/hh-fixes` (QA 9 Dec): new UI Headhunting - `/api/ui/hh` GET starts `learnFromPicks` (the learning Suggestions round) and `/api/ui/hh` + `/api/ui/links` GET run `matchUnchecked` after the answer (only the old opening/Excel pages did); the Excel paste counts only rows with a LinkedIn link (a header line made 100 rows "101"), and the `rows` field may be 500,000 characters; Suggestions Select works without a LinkedIn link, as old AURA.
 - 2026-12-11 `sanjeev200009/small-fixes` (QA 9 Dec): `hhCounts` (new UI Headhunting Overview) counts approached = approach logged, declined or a candidate now, sent a CV = linked to a candidate; it read the outcome, and pasted rows are saved "shortlisted", so every row counted as reached.
@@ -296,7 +297,7 @@ Pre-merge checklist:
 - 2026-11-18 Similar designation feeds Suggestions: Research's other names for the job are searched first (src/lib/similarTitles.ts, sourcing + claudeSourcing prompts), no extra queries.
 
 <!-- skill-meta
-verified-commit: c3d02dc2
+verified-commit: d845c7ed
 verified-hash: 797ff6d3af12714097c49b4ff1ba62d6e3789d76
 verified-date: 2026-12-16
 sources:

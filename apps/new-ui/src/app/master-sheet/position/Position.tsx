@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useSwap } from "@/lib/gsap";
 import Notch from "../../openings/[id]/Notch";
 import Toast from "../../openings/[id]/Toast";
-import { sizeOf, useCvFiles, useOpenFile, usePosition, useSheet, yearLabel, type PositionPage } from "../pastLibrary";
+import { sizeOf, useCvFiles, useOpenFile, usePosition, useSheet, yearLabel, type CvFile, type FilePerson, type PositionPage } from "../pastLibrary";
 
 // One old position, laid out like an opening page (owner, 9 Dec 2026): the title row,
 // then one white card with two lists - CVs and Headhunting. A row opens its view in
@@ -91,10 +91,76 @@ function TitleRow({ p, onBack }: { p: PositionPage; onBack?: () => void }) {
       <span className="text-title font-semibold">{p.position.client}</span>
       <span aria-hidden="true" className="hidden h-6.5 w-px bg-ink sm:block" />
       <span className={PILL}>{yearLabel(p.position.year)}</span>
-      <span className={PILL}>
+      <span className={PILL} title={`${p.position.files ?? p.position.cvs} files in this SharePoint folder`}>
         {p.position.cvs} CV{p.position.cvs === 1 ? "" : "s"}
+        {p.position.uniqueCvs != null && p.position.uniqueCvs !== p.position.cvs && ` · ${p.position.uniqueCvs} different`}
       </span>
+      {p.position.inAura != null && <span className={PILL}>{p.position.inAura} in AURA</span>}
     </div>
+  );
+}
+
+const initialsOf = (name = "") => name.split(/\s+/).filter((w) => /^[a-z]/i.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "CV";
+const lkr = (n: number) => `LKR ${n.toLocaleString("en-LK")}`;
+const noticeOf = (d: number) => (d <= 0 ? "Can start now" : d % 30 === 0 ? `${d / 30} month${d === 30 ? "" : "s"} notice` : `${d} days notice`);
+
+/** One library CV as the Pipeline's card (16 Dec 2026, owner: everything read from the CV at one
+ *  glance, nothing missing drawn; open the CV only when it looks right). A CV not read into AURA
+ *  is the file alone. */
+function FileCard({ f, press }: { f: CvFile; press: (key: string, download: boolean) => Promise<void> }) {
+  const p: FilePerson | undefined = f.person;
+  const line = (label: string, v?: string) => v && <p className="truncate">{label} : {v}</p>;
+  const chips = [
+    p?.noticeDays != null ? noticeOf(p.noticeDays) : null,
+    p?.currentSalary ? `Now ${lkr(p.currentSalary)}` : null,
+    p?.expectedSalary ? `Wants ${lkr(p.expectedSalary)}` : null,
+    p?.degree ?? null,
+    ...(p?.skills ?? []),
+  ].filter((x): x is string => !!x);
+  const BTN = "rounded-full border border-border px-3 py-1 text-chip text-ink-2 hover:border-border-strong hover:text-ink";
+  return (
+    <article className="flex h-full flex-col rounded-md border border-border bg-white p-[max(1rem,12px)]">
+      <div className="flex items-start gap-[max(0.6rem,7px)]">
+        <span className={"flex size-[max(2.4rem,32px)] shrink-0 items-center justify-center rounded-full font-semibold " + (p ? "bg-info-soft text-chip text-info" : "bg-surface-2 text-caption uppercase text-ink-2")}>
+          {p ? initialsOf(p.name) : f.ext || "file"}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-card-name font-semibold leading-tight text-ink">{p?.name ?? f.name}</p>
+          {p?.title ? <p className="truncate text-card-sub text-ink-2">{p.title}</p> : !p && <p className="text-card-sub text-ink-3">Not read into AURA yet</p>}
+        </div>
+        {p?.linkedin && (
+          <a href={/^https?:/i.test(p.linkedin) ? p.linkedin : `https://${p.linkedin}`} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded-md bg-info-soft px-1.5 py-0.5 text-chip font-medium text-info hover:bg-info hover:text-white">
+            in
+          </a>
+        )}
+      </div>
+      {p && (
+        <div className="mt-[max(0.8rem,9px)] space-y-[max(0.4rem,4px)] text-card-line text-ink-2">
+          {line("C", p.company)}
+          {(p.location || p.years != null) && (
+            <p className="flex items-center">
+              {p.location && <span className="min-w-0 flex-1 truncate">L : {p.location}</span>}
+              {p.location && p.years != null && <span aria-hidden="true" className="mx-2 h-[1em] w-px bg-ink-2" />}
+              {p.years != null && <span className="shrink-0">E : {p.years} yrs</span>}
+            </p>
+          )}
+          {line("P", p.phone)}
+          {line("M", p.email)}
+        </div>
+      )}
+      {chips.length > 0 && (
+        <div className="mt-[max(0.7rem,8px)] flex flex-wrap gap-[max(0.35rem,4px)] text-chip">
+          {chips.map((c) => (
+            <span key={c} className="max-w-full truncate rounded-md bg-surface-3 px-1.5 py-0.5 text-ink">{c}</span>
+          ))}
+        </div>
+      )}
+      <div className="mt-auto flex items-center gap-2 pt-[max(0.8rem,9px)]">
+        <span className="min-w-0 flex-1 truncate text-caption text-ink-3" title={f.name}>{p ? f.name : sizeOf(f.size)}</span>
+        <button type="button" onClick={() => void press(f.key, false)} className={BTN}>Open CV</button>
+        <button type="button" onClick={() => void press(f.key, true)} className={BTN}>Download</button>
+      </div>
+    </article>
   );
 }
 
@@ -171,35 +237,16 @@ function AllCvs({ id, tell }: { id: string; tell: (s: string) => void }) {
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a file name" aria-label="Find a file name" className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-3" />
       </form>
       {got.message && <p className="text-small text-danger">{got.message}</p>}
-      <ul className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
-        {!got.rows.length && got.loading && [0, 1, 2, 3].map((k) => <li key={k} className="shimmer my-2 h-12 rounded-sm" />)}
-        {!got.rows.length && !got.loading && !got.message && <li className="py-4 text-small text-ink-3">{asked ? `No file matches "${asked}" on this page.` : "No CVs here."}</li>}
+      <ul className="-mx-2 grid min-h-0 flex-1 auto-rows-max grid-cols-1 gap-3 overflow-y-auto px-2 pb-2 sm:grid-cols-2 xl:grid-cols-3">
+        {!got.rows.length && got.loading && [0, 1, 2, 3, 4, 5].map((k) => <li key={k} className="shimmer h-44 rounded-md" />)}
+        {!got.rows.length && !got.loading && !got.message && <li className="col-span-full py-4 text-small text-ink-3">{asked ? `No file matches "${asked}" on this page.` : "No CVs here."}</li>}
         {got.rows.map((f) => (
-          <li key={f.key} className="flex items-center gap-3 border-b border-border py-3">
-            <span className="w-12 shrink-0 rounded-xs bg-surface-2 py-0.5 text-center font-mono text-caption uppercase text-ink-2">{f.ext || "file"}</span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-body text-ink">{f.name}</p>
-              <p className="truncate text-small text-ink-3">
-                {sizeOf(f.size)}
-                {f.person && (
-                  <>
-                    {" · "}
-                    <span className="text-brand">In AURA{f.person.name ? `: ${f.person.name}` : ""}</span>
-                    {f.person.title ? ` · ${f.person.title}` : ""}
-                  </>
-                )}
-              </p>
-            </div>
-            <button type="button" onClick={() => void press(f.key, false)} className="rounded-full border border-border px-3.5 py-1.5 text-small text-ink-2 hover:border-border-strong hover:text-ink">
-              Open
-            </button>
-            <button type="button" onClick={() => void press(f.key, true)} className="rounded-full border border-border px-3.5 py-1.5 text-small text-ink-2 hover:border-border-strong hover:text-ink">
-              Download
-            </button>
+          <li key={f.key}>
+            <FileCard f={f} press={press} />
           </li>
         ))}
         {!got.done && (
-          <li className="flex justify-center py-4">
+          <li className="col-span-full flex justify-center py-4">
             <button type="button" onClick={() => void got.loadMore()} disabled={got.loading} className="rounded-full border border-border px-5 py-2 text-small text-ink-2 hover:border-border-strong hover:text-ink disabled:opacity-60">
               {got.loading ? "Loading…" : "Load more"}
             </button>
