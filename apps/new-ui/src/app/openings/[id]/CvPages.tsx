@@ -1,8 +1,8 @@
 "use client";
 
 import { cvHeaders } from "@/lib/backend";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import type { PDFDocumentProxy, PDFPageProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import { DUR, gsap } from "@/lib/gsap";
 
 // One open document per file, kept while the page is open, so going back to a
@@ -191,6 +191,8 @@ export default function CvPages({
   overlay,
   calm = 0,
   room = false,
+  marks,
+  onMarks,
 }: {
   src: string;
   fit: "page" | "width";
@@ -201,6 +203,11 @@ export default function CvPages({
   calm?: number;
   /** Space under the last page for a bar lying over the bottom (AURA's type bar). */
   room?: boolean;
+  /** Yellow marks on the CV (16 Dec 2026), drawn under its words. */
+  marks?: CvMark[];
+  /** Given: selecting words on the CV shows a Highlight bar, and a mark clicked can be
+   *  noted or taken off. Left out: the words can still be found (Ctrl+F) and copied. */
+  onMarks?: (m: CvMark[]) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -269,6 +276,7 @@ export default function CvPages({
     if (!doc || !size.w || !size.h || !box.current) return;
     const root = box.current;
     const tasks: RenderTask[] = [];
+    const layers: TextLayer[] = [];
     let off = false;
     const ratio = window.devicePixelRatio || 1;
     const canvasOf = (n: number) => root.querySelector<HTMLCanvasElement>(`canvas[data-page="${n}"]`);
@@ -318,6 +326,21 @@ export default function CvPages({
         canvas.style.width = `${Math.floor(vp.width)}px`;
         canvas.style.height = `${Math.floor(vp.height)}px`;
       }
+      // The CV's words, invisible over each page, as PDF viewers do (16 Dec 2026: Ctrl+F
+      // searched the board behind the popup, never the CV, which is only a picture).
+      // They also let the words be selected, copied and highlighted.
+      const { TextLayer: Layer } = await pdfjs();
+      for (let n = 1; n <= doc.numPages && !off; n++) {
+        const page = await doc.getPage(n);
+        const div = root.querySelector<HTMLDivElement>(`div[data-text="${n}"]`);
+        if (off || !div) continue;
+        const vp = page.getViewport({ scale: scaleOf(page) });
+        div.replaceChildren();
+        div.style.setProperty("--total-scale-factor", String(vp.scale));
+        const layer = new Layer({ textContentSource: page.streamTextContent(), container: div, viewport: vp });
+        layers.push(layer);
+        layer.render().catch(() => {});
+      }
       // Page 1 drawn ahead (warmCv): shown at once, scaled to fit. The rest - and a
       // sharp page 1 - wait until the opening motion is over, so it never stutters.
       // Only the first drawing waits; a later resize (full view) redraws at once.
@@ -344,8 +367,48 @@ export default function CvPages({
     return () => {
       off = true;
       tasks.forEach((t) => t.cancel());
+      layers.forEach((l) => l.cancel());
     };
   }, [doc, size, fit, src, calm]);
+
+  // The Highlight bar: shown only when words are selected on a page, or a mark is
+  // clicked - a plain click shows nothing, as in a PDF viewer.
+  const [bar, setBar] = useState<Bar | null>(null);
+  const pick = (e: ReactPointerEvent<HTMLDivElement>, page: number) => {
+    const box = e.currentTarget;
+    if ((e.target as Element).closest("[data-markbar],[data-greenbox]")) return;
+    // The browser settles the selection after the pointer is let go.
+    setTimeout(() => {
+      const at = box.getBoundingClientRect();
+      const sel = getSelection();
+      const range = sel && !sel.isCollapsed && sel.rangeCount ? sel.getRangeAt(0) : null;
+      if (range && box.contains(range.commonAncestorContainer)) {
+        const rects = [...range.getClientRects()]
+          .filter((r) => r.width > 1 && r.height > 1)
+          .map((r) => ({ x: (r.left - at.left) / at.width, y: (r.top - at.top) / at.height, w: r.width / at.width, h: r.height / at.height }));
+        if (!rects.length) return setBar(null);
+        const last = rects[rects.length - 1];
+        // Marks the selection runs over can be taken off from the same bar.
+        const over = (marks ?? []).flatMap((m, i) => (m.page === page && m.rects.some((r) => rects.some((s) => s.x < r.x + r.w && r.x < s.x + s.w && s.y < r.y + r.h && r.y < s.y + s.h)) ? [i] : []));
+        return setBar({ page, x: last.x + last.w, y: last.y + last.h, rects, text: sel!.toString().trim(), over });
+      }
+      const x = (e.clientX - at.left) / at.width;
+      const y = (e.clientY - at.top) / at.height;
+      const hit = (marks ?? []).findIndex((m) => m.page === page && m.rects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h));
+      setBar(hit >= 0 ? { page, x, y, index: hit } : null);
+    }, 0);
+  };
+  useEffect(() => {
+    if (!bar) return;
+    const away = (e: PointerEvent) => !(e.target as Element).closest?.("[data-pagebox]") && setBar(null);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setBar(null));
+    addEventListener("pointerdown", away, true);
+    addEventListener("keydown", key, true);
+    return () => {
+      removeEventListener("pointerdown", away, true);
+      removeEventListener("keydown", key, true);
+    };
+  }, [bar]);
 
   return (
     // The big viewer shows its scrollbar and leaves room under the last page (1 Dec 2026:
@@ -365,28 +428,32 @@ export default function CvPages({
         <div className="relative flex flex-col items-center gap-3">
           {/* The file is read but page 1 is still being drawn: the same skeleton on top. */}
           {!ready && <CvSkeleton overlay />}
-          {Array.from({ length: doc.numPages }, (_, i) => {
-            const page = (
+          {/* Every page sits in its own frame, so the green box, the marks and the words
+              coming or going never rebuild the drawn page underneath them. */}
+          {Array.from({ length: doc.numPages }, (_, i) => (
+            <div key={i} data-pagebox={i + 1} className="relative" onPointerUp={onMarks ? (e) => pick(e, i + 1) : undefined}>
               <canvas
-                key={i}
                 data-page={i + 1}
                 aria-label={`CV page ${i + 1} of ${doc.numPages}`}
                 // Unseen until the first page is drawn; then all fade in together.
                 style={{ opacity: 0 }}
                 className="rounded-sm bg-white shadow-float"
               />
-            );
-            // Page 1 always sits in its own frame, so the green box coming or going
-            // never rebuilds the drawn page underneath it.
-            return i === 0 ? (
-              <div key={i} className="relative">
-                {page}
-                {overlay}
-              </div>
-            ) : (
-              page
-            );
-          })}
+              {marks
+                ?.filter((m) => m.page === i + 1)
+                .flatMap((m, j) => m.rects.map((r, k) => (
+                  <span
+                    key={`${j}-${k}`}
+                    aria-hidden="true"
+                    style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
+                    className="pointer-events-none absolute rounded-[2px] bg-[#ffd84d]/55 mix-blend-multiply"
+                  />
+                )))}
+              <div data-text={i + 1} className="textLayer" />
+              {i === 0 && overlay}
+              {bar && bar.page === i + 1 && onMarks && <MarkBar bar={bar} marks={marks ?? []} onMarks={onMarks} close={() => setBar(null)} />}
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -416,6 +483,78 @@ function CvSkeleton({ overlay = false }: { overlay?: boolean }) {
       {section(["w-full", "w-[94%]", "w-[88%]"])}
       {section(["w-full", "w-[92%]", "w-full", "w-[70%]"])}
       {section(["w-full", "w-[86%]", "w-[60%]"])}
+    </div>
+  );
+}
+
+/** A yellow mark on the CV: the selected words' boxes on one page, as fractions of it. */
+export type CvMark = { page: number; rects: { x: number; y: number; w: number; h: number }[]; text: string; note?: string; by?: string; at: number };
+type Bar = { page: number; x: number; y: number } & ({ rects: CvMark["rects"]; text: string; over: number[]; index?: undefined } | { index: number; rects?: undefined });
+
+/** The small bar beside a selection (Highlight, Highlight with a note) or a clicked mark
+ *  (its note, Edit note, Remove). */
+function MarkBar({ bar, marks, onMarks, close }: { bar: Bar; marks: CvMark[]; onMarks: (m: CvMark[]) => void; close: () => void }) {
+  const mark = bar.index !== undefined ? marks[bar.index] : null;
+  const over = bar.index === undefined ? bar.over : [];
+  const [writing, setWriting] = useState<string | null>(null);
+  const keep = (note: string) => {
+    const n = note.trim().slice(0, 300);
+    if (bar.rects) onMarks([...marks, { page: bar.page, rects: bar.rects, text: bar.text.slice(0, 500), ...(n ? { note: n } : {}), at: Date.now() }]);
+    else if (bar.index !== undefined) onMarks(marks.map((m, i) => (i === bar.index ? { ...m, note: n || undefined } : m)));
+    getSelection()?.removeAllRanges();
+    close();
+  };
+  const btn = "rounded-sm px-2.5 py-1 text-caption font-medium text-ink-2 hover:bg-surface-2 hover:text-ink";
+  return (
+    <div
+      data-markbar
+      role="toolbar"
+      aria-label="Highlight"
+      style={{ left: `${Math.min(bar.x * 100, 70)}%`, top: `calc(${bar.y * 100}% + 6px)` }}
+      className="absolute z-30 flex max-w-[min(26rem,90%)] flex-wrap items-center gap-1 rounded-md border border-border bg-surface p-1 shadow-float"
+    >
+      {writing !== null ? (
+        <input
+          autoFocus
+          value={writing}
+          maxLength={300}
+          onChange={(e) => setWriting(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") keep(writing);
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              close();
+            }
+          }}
+          onBlur={() => keep(writing)}
+          placeholder="A short note, then Enter"
+          className="w-56 rounded-sm bg-surface-2 px-2 py-1 text-caption text-ink outline-none"
+        />
+      ) : mark ? (
+        <>
+          {mark.note && <span className="max-w-56 px-2 py-1 text-caption text-ink">{mark.note}</span>}
+          {mark.by && <span className="px-1 text-caption text-ink-3">by {mark.by.split(" ")[0]}</span>}
+          <button type="button" onClick={() => setWriting(mark.note ?? "")} className={btn}>{mark.note ? "Edit note" : "Add note"}</button>
+          <button type="button" onClick={() => (onMarks(marks.filter((_, i) => i !== bar.index)), close())} className={btn + " text-danger hover:bg-danger-soft hover:text-danger"}>Remove highlight</button>
+        </>
+      ) : (
+        <>
+          <button type="button" onClick={() => keep("")} className={btn + " flex items-center gap-1.5"}>
+            <span aria-hidden="true" className="size-3 rounded-[3px] bg-[#ffd84d]" />
+            Highlight
+          </button>
+          <button type="button" onClick={() => setWriting("")} className={btn}>Highlight + note</button>
+          {over.length > 0 && (
+            <button
+              type="button"
+              onClick={() => (onMarks(marks.filter((_, i) => !over.includes(i))), getSelection()?.removeAllRanges(), close())}
+              className={btn + " text-danger hover:bg-danger-soft hover:text-danger"}
+            >
+              Remove highlight
+            </button>
+          )}
+        </>
+      )}
     </div>
   );
 }
