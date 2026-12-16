@@ -6,6 +6,7 @@ import fs from "node:fs";
 import { cleanMarks } from "../convex/ui/cvMarksRules";
 import { boxItems, educationText } from "../src/lib/preparedCv";
 import { readBoxBody } from "../src/lib/uiCvBox";
+import { isMarked, toggleMark } from "../apps/new-ui/src/app/openings/[id]/noteMarks";
 
 let pass = 0, fail = 0;
 const eq = (l: string, got: unknown, want: unknown) => {
@@ -52,6 +53,18 @@ eq("every page gets pdf.js's text layer", [/new Layer\(\{ textContentSource: pag
 eq("the bar shows only on a selection or a clicked mark", /setBar\(hit >= 0 \? \{ page, x, y, index: hit \} : null\)/.test(pages), true);
 const css = fs.readFileSync("apps/new-ui/src/app/globals.css", "utf8");
 eq("the words are invisible", /\.textLayer :is\(span, br\) \{\s*color: transparent;/.test(css), true);
+
+// ── Taking a highlight off, and keeping it after a refresh ──
+eq("Highlight marks the words", toggleMark("ask about salary", 4, 9, "=="), "ask ==about== salary");
+eq("Highlight again on the same words takes it off", toggleMark("ask ==about== salary", 6, 11, "=="), "ask about salary");
+eq("words selected with their marks also come off", toggleMark("ask ==about== salary", 4, 13, "=="), "ask about salary");
+eq("a bold mark is left alone by Highlight", toggleMark("**about**", 2, 7, "=="), "**==about==**");
+eq("the button says Remove on marked words", [isMarked("a ==b== c", 4, 5, "=="), isMarked("a ==b== c", 4, 5, "**")], [true, false]);
+eq("selecting over a mark on the CV offers Remove highlight", [/const over = \(marks \?\? \[\]\)\.flatMap/.test(pages), /!over\.includes\(i\)/.test(pages), />\s*Remove highlight\s*</.test(pages)], [true, true, true]);
+const preview = fs.readFileSync("apps/new-ui/src/app/openings/[id]/CvPreview.tsx", "utf8");
+eq("a failed save shows the saved marks again, never one a refresh loses", /if \(seq === markSeq\.current\) setMyMarks\(null\);\s*setSaving\("failed"\)/.test(preview), true);
+eq("another TA's card still shows its marks", /const markLive = live && !!appId;/.test(preview), true);
+eq("a refresh during the box's wait sends it first", /addEventListener\("beforeunload", hold\)/.test(preview), true);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

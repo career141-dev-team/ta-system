@@ -388,7 +388,9 @@ export default function CvPages({
           .map((r) => ({ x: (r.left - at.left) / at.width, y: (r.top - at.top) / at.height, w: r.width / at.width, h: r.height / at.height }));
         if (!rects.length) return setBar(null);
         const last = rects[rects.length - 1];
-        return setBar({ page, x: last.x + last.w, y: last.y + last.h, rects, text: sel!.toString().trim() });
+        // Marks the selection runs over can be taken off from the same bar.
+        const over = (marks ?? []).flatMap((m, i) => (m.page === page && m.rects.some((r) => rects.some((s) => s.x < r.x + r.w && r.x < s.x + s.w && s.y < r.y + r.h && r.y < s.y + s.h)) ? [i] : []));
+        return setBar({ page, x: last.x + last.w, y: last.y + last.h, rects, text: sel!.toString().trim(), over });
       }
       const x = (e.clientX - at.left) / at.width;
       const y = (e.clientY - at.top) / at.height;
@@ -487,12 +489,13 @@ function CvSkeleton({ overlay = false }: { overlay?: boolean }) {
 
 /** A yellow mark on the CV: the selected words' boxes on one page, as fractions of it. */
 export type CvMark = { page: number; rects: { x: number; y: number; w: number; h: number }[]; text: string; note?: string; by?: string; at: number };
-type Bar = { page: number; x: number; y: number } & ({ rects: CvMark["rects"]; text: string; index?: undefined } | { index: number; rects?: undefined });
+type Bar = { page: number; x: number; y: number } & ({ rects: CvMark["rects"]; text: string; over: number[]; index?: undefined } | { index: number; rects?: undefined });
 
 /** The small bar beside a selection (Highlight, Highlight with a note) or a clicked mark
  *  (its note, Edit note, Remove). */
 function MarkBar({ bar, marks, onMarks, close }: { bar: Bar; marks: CvMark[]; onMarks: (m: CvMark[]) => void; close: () => void }) {
   const mark = bar.index !== undefined ? marks[bar.index] : null;
+  const over = bar.index === undefined ? bar.over : [];
   const [writing, setWriting] = useState<string | null>(null);
   const keep = (note: string) => {
     const n = note.trim().slice(0, 300);
@@ -532,7 +535,7 @@ function MarkBar({ bar, marks, onMarks, close }: { bar: Bar; marks: CvMark[]; on
           {mark.note && <span className="max-w-56 px-2 py-1 text-caption text-ink">{mark.note}</span>}
           {mark.by && <span className="px-1 text-caption text-ink-3">by {mark.by.split(" ")[0]}</span>}
           <button type="button" onClick={() => setWriting(mark.note ?? "")} className={btn}>{mark.note ? "Edit note" : "Add note"}</button>
-          <button type="button" onClick={() => (onMarks(marks.filter((_, i) => i !== bar.index)), close())} className={btn + " text-danger hover:bg-danger-soft hover:text-danger"}>Remove</button>
+          <button type="button" onClick={() => (onMarks(marks.filter((_, i) => i !== bar.index)), close())} className={btn + " text-danger hover:bg-danger-soft hover:text-danger"}>Remove highlight</button>
         </>
       ) : (
         <>
@@ -541,6 +544,15 @@ function MarkBar({ bar, marks, onMarks, close }: { bar: Bar; marks: CvMark[]; on
             Highlight
           </button>
           <button type="button" onClick={() => setWriting("")} className={btn}>Highlight + note</button>
+          {over.length > 0 && (
+            <button
+              type="button"
+              onClick={() => (onMarks(marks.filter((_, i) => !over.includes(i))), getSelection()?.removeAllRanges(), close())}
+              className={btn + " text-danger hover:bg-danger-soft hover:text-danger"}
+            >
+              Remove highlight
+            </button>
+          )}
         </>
       )}
     </div>
