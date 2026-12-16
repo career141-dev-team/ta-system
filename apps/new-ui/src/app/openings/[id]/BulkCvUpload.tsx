@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { cvHeaders, OLD_SERVER, useLive } from "@/lib/backend";
+import { forgetCv } from "./CvPages";
 import {
   buildMatchRows,
   CV_EXT,
@@ -42,7 +43,10 @@ export async function uploadSingleCv(
       try {
         res = JSON.parse(xhr.responseText);
       } catch {}
-      if (res?.ok) resolve({ ok: true, message: res.message ?? "Uploaded" });
+      if (res?.ok) {
+        forgetCv(applicationId);
+        resolve({ ok: true, message: res.message ?? "Uploaded" });
+      }
       else resolve({ ok: false, message: res?.message ?? "Could not upload. Try again." });
     };
     xhr.onerror = () => resolve({ ok: false, message: "Could not reach the server. Try again." });

@@ -333,6 +333,15 @@ eq("send: the ChatGPT rule is kept", sendSrc.includes("checkResearchSubmission")
     eq("aura: a refused day change says the reason", /was not added: \$\{r\.message\}/.test(auraSrc) && /stays on today: \$\{r\.message\}/.test(auraSrc), true);
   }
   {
+    // 16 Dec 2026: a replaced CV went back to the old one after a refresh.
+    const serve = fs.readFileSync(path.join(process.cwd(), "src/lib/cvServe.ts"), "utf8");
+    eq("cv: the Word PDF is kept under the upload read BEFORE the file, not after", serve.indexOf("const keepAt = ") > -1 && serve.indexOf("const keepAt = ") < serve.indexOf("await cvBytes(") && !/after\(async \(\) => \{\s*try \{\s*const at = await cvPdfInfo/.test(serve), true);
+    const ext = fs.readFileSync(path.join(process.cwd(), "convex/cvs/cvExtraction.ts"), "utf8");
+    eq("cv: a Replace CV is read into the person the TA chose, not a record holding the same file", /namedElsewhere = [^;]*keepDetails[^;]*heldByHash\._id !== cvUpload\.candidateId/.test(ext) && /unreadHolder \|\| namedElsewhere \? null : heldByHash/.test(ext), true);
+    const ui = (f: string) => fs.readFileSync(path.join(process.cwd(), "apps/new-ui/src/app/openings/[id]", f), "utf8");
+    eq("cv: every upload in the new UI drops the old CV kept for the visit", ["CvPreview.tsx", "PipelineBoard.tsx", "BulkCvUpload.tsx"].every((f) => /forgetCv\(/.test(ui(f))), true);
+  }
+  {
     const { replanTasks } = await import("../convex/ui/planRules");
     const fin = 17 * 60;
     const kept = [{ key: "t1", kind: "sourcing" }, { key: "midday", kind: "midday_email" }];
