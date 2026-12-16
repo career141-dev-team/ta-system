@@ -240,6 +240,7 @@ Pre-merge checklist: schema field added optional; `processingStage` union kept i
 Repo hard rules that apply: never run `convex deploy/run/import/env set` or any call against api.career141.com / the VPS from a laptop; live changes go through `.github/workflows/deploy-production.yml`; any data repair of existing CVs (re-read, re-link, backfill gender, clear `cvMissingUploadId`) is an internal mutation with a `dryRun` argument run by the pipeline (`run_function`), as `ta/cvFiles2809:run` is; outbound only via `convex/lib/outreachSafety.ts` and `convex/lib/outboundGuard.ts`, never set `OUTREACH_LIVE`; work on `<person>/<topic>`, merge by PR. Flag to the owner anything that changes what a TA/Director sees (stage labels, which candidates appear, box contents) or what reaches candidates (a changed score threshold moves people into AI Follow-up and starts outreach).
 
 ## History
+- 2026-12-16 `sanjeev200009/link-library-cvs`: `extractTextFromPdf` / `extractTextFromDocx` are exported for `pastWork/linkLibrary` (old SharePoint library CVs linked to their AURA person from the email/phone in the file, no AI). Nothing in the reading itself changed.
 - 2026-12-16 `sanjeev200009/cv-find-education` (a TA's ask: find, highlight, education in the CV popup): every CV page in the new UI gets pdf.js's invisible text layer (`CvPages.tsx`, CSS in `globals.css`), so Ctrl+F finds words in the CV and they can be selected and copied. Selecting words shows a Highlight bar (only on a selection or a clicked mark); marks + an optional note are saved on the application as `taCvMarks` through `ui/cvMarks:get` / `save` (anyone on the opening; `cvMarksRules.cleanMarks`), desk only, never printed. The green box has **Education background** (`educationText` = degree, school): read by `/api/ui/cv-box`, saved through `saveReviewDetails` into `educationDegree` (school cleared), printed as `EDUCATION - ...` (`boxItems`, also on `/api/prepared-cv?education=`). Notes in the box get a Highlight / Bold bar on selection (`==x==` / `**x**`, the email's own marks; the box prints the words). Test `tests/uicvmarks.test.ts`.
 - 2026-12-16 `sanjeev200009/director-reply-reader`: a Director's reply with CVs in a set's thread no longer ingests its CVs (read by name against the set; sets-shortlist). Nothing else in this feature changed.
 - 2026-12-11 `sanjeev200009/replace-cv-overwrite` (owner: "Overwrite details"): a CV the TA replaced (`ta/cv:attach`, `replaceKeepDetails`) is saved with `replacedCv` instead of `fillBlanksOnly` - its details and work history overwrite the held ones; still no ghost merge, status kept, no matching to other jobs, referees only if none, salary/notice by `cvDetailsPatch`. Test `tests/replacecv.test.ts`.
@@ -294,8 +295,8 @@ When `ANTHROPIC_API_KEY` is set on Convex and `C141_LLM_PROVIDER` is not `openro
 **Haiku only, and cached (5 Nov 2026, later):** with the key set there is no other model behind it: the adapter ignores the caller's model name, the DeepSeek and NVIDIA fallbacks and the CLI vision bridge (`callHaikuVisionOCR` returns "") are not used, so a Haiku failure throws after its 2 tries. The system prompt is sent as a block with `cache_control: ephemeral`; measured on the API, prompts of about 770 tokens and up are cached (473 is not), so the ~1,000-token structuring prompt is read from cache on repeats within the 5-minute window. A `cache_control` on a user content part is passed through for a repeated job block.
 
 <!-- skill-meta
-verified-commit: 68f843ad
-verified-hash: 318e5bb80e9afffaee93a946527c8ad37898de13
+verified-commit: 187b9e88
+verified-hash: 2a72f4af6f23da2bf648d61b6e48f1d848a71667
 verified-date: 2026-12-16
 sources:
   convex/candidates/place.ts

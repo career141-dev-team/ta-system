@@ -387,7 +387,7 @@ async function readWithPdfJs(buffer: ArrayBuffer): Promise<string> {
   }
 }
 
-async function extractTextFromPdf(buffer: ArrayBuffer): Promise<string> {
+export async function extractTextFromPdf(buffer: ArrayBuffer): Promise<string> {
   ensureDOMMatrixPolyfill();
 
   // Primary PDF extractor: Mozilla pdfjs-dist (handles FlateDecode, CID fonts, & complex PDF structures)
@@ -430,7 +430,7 @@ async function extractTextFromPdf(buffer: ArrayBuffer): Promise<string> {
   }
 }
 
-async function extractTextFromDocx(buffer: ArrayBuffer): Promise<string> {
+export async function extractTextFromDocx(buffer: ArrayBuffer): Promise<string> {
   try {
     const result = await mammoth.extractRawText({ buffer: Buffer.from(buffer) });
     return result.value;
