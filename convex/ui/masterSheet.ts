@@ -487,12 +487,28 @@ const FILES_A_PAGE = 30;
 const SHEET_ROWS_A_PAGE = 50;
 const ROOT_KEY = "sharepoint/CVUploads/ORIGINAL/";
 
+/** The person in AURA a library file belongs to (16 Dec 2026): through any CV of theirs with this
+ *  file's fingerprint (the import keeps an older CV as history), else the record's own file;
+ *  a merged record answers as the one it was merged into. */
+async function personOfFile(ctx: QueryCtx, sha256: string): Promise<Doc<"candidates"> | null> {
+  const uploads = await ctx.db.query("cvUploads").withIndex("by_fileHash", (q) => q.eq("fileHash", sha256)).take(5);
+  let c: Doc<"candidates"> | null = null;
+  for (const u of uploads) if (!c && u.candidateId) c = await ctx.db.get(u.candidateId);
+  c ??= await ctx.db.query("candidates").withIndex("by_fileHash", (q) => q.eq("fileHash", sha256)).first();
+  for (let hops = 0; c?.mergedInto && hops < 3; hops++) c = await ctx.db.get(c.mergedInto);
+  return c && !c.mergedInto ? c : null;
+}
+
 const positionCard = (p: Doc<"pastPositions">) => ({
   id: p._id as string,
   year: p.year,
   client: hide(p.client) ?? p.client,
-  position: p.position ? (hide(p.position) ?? p.position) : `Files in ${p.client}`,
+  position: p.position ? (hide(p.position) ?? p.position) : `Files in ${p.client || p.year}`,
   cvs: p.cvs,
+  // 16 Dec 2026: SharePoint's own file count, the different CVs, and those already a person in AURA.
+  files: p.files ?? p.cvs + p.sheets + p.other,
+  uniqueCvs: p.uniqueCvs ?? p.cvs,
+  inAura: p.inAura ?? 0,
   sheets: p.sheets,
   lists: p.assignmentIds.length,
   people: p.people,
@@ -602,10 +618,11 @@ export const files = query({
       .paginate({ ...args.paginationOpts, numItems: Math.min(args.paginationOpts.numItems, FILES_A_PAGE) });
     const asked = (args.q ?? "").slice(0, 100);
     // ponytail: words filter the page read, not the folder; folders hold a few hundred CVs.
-    const cvs = out.page.filter((f) => f.kind === "cv" && hasWords(asked, f.name));
+    // One CV saved twice in a folder shows once (16 Dec 2026; repeats across pages are not caught).
+    const once = new Set<string>();
+    const cvs = out.page.filter((f) => f.kind === "cv" && hasWords(asked, f.name) && !once.has(f.sha256) && !!once.add(f.sha256));
     const page = await Promise.all(cvs.map(async (f) => {
-      const c = await ctx.db.query("candidates").withIndex("by_fileHash", (q) => q.eq("fileHash", f.sha256)).first();
-      const held = c && !c.mergedInto ? c : null;
+      const held = await personOfFile(ctx, f.sha256);
       return {
         key: f.key,
         name: f.name,

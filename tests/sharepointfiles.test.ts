@@ -8,13 +8,13 @@ assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/2025/SAMPLE CO/ROLE A/Sa
 assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/2023/SAMPLE CO/list.xlsx"),
   { year: "2023", client: "SAMPLE CO", position: undefined, name: "list.xlsx" });
 assert.equal(placeOf("sharepoint/CVUploads/ORIGINAL/OLD DATA/backup/ROLE/x.doc").year, "OLD DATA");
-// OLD DATA: holder folders skipped, "CLIENT - POSITION" split (9 Dec). Made-up names.
+// Exact folders (16 Dec): OLD DATA read like every year, deeper folders joined with " / ". Made-up names.
 assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/OLD DATA/2025/SAMPLE ALL CV's/SAMPLE CO - HR MANAGER/L1.xlsx"),
-  { year: "OLD DATA", client: "SAMPLE CO", position: "HR MANAGER", name: "L1.xlsx" });
-assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/OLD DATA/2024_backup/SAMPLE CO/ROLE A/x.pdf"),
-  { year: "OLD DATA", client: "SAMPLE CO", position: "ROLE A", name: "x.pdf" });
-assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/OLD DATA/SAMPLE CVS/x.pdf"),
-  { year: "OLD DATA", client: "SAMPLE CVS", position: undefined, name: "x.pdf" });
+  { year: "OLD DATA", client: "2025", position: "SAMPLE ALL CV's / SAMPLE CO - HR MANAGER", name: "L1.xlsx" });
+assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/2024/SAMPLE CO/ROLE A/SET 1/x.pdf"),
+  { year: "2024", client: "SAMPLE CO", position: "ROLE A / SET 1", name: "x.pdf" });
+assert.deepEqual(placeOf("sharepoint/CVUploads/ORIGINAL/2023/top.pdf"),
+  { year: "2023", client: undefined, position: undefined, name: "top.pdf" });
 
 assert.equal(kindOf("a.PDF"), "cv");
 assert.equal(kindOf("a.docx"), "cv");
@@ -57,41 +57,42 @@ assert.deepEqual(b.csv.trim().split("\n"), [
 
 console.log("sharepointfiles ok");
 
-// Master Sheet positions (9 Dec): files and read L sheets grouped by year / client / position.
+// Master Sheet positions (16 Dec): one per real folder, SharePoint's counts, different CVs, in AURA.
 import { groupPositions, sheetPlace, yearRank } from "../convex/lib/sharePointFiles";
 const R = "sharepoint/CVUploads/ORIGINAL";
+const pf = (key: string, kind: "cv" | "sheet", year: string, client?: string, position?: string, sha256?: string, held = false) =>
+  ({ key: `${R}/${key}`, kind, year, client, position, sha256, held });
 const pos = groupPositions(
   [
-    { key: `${R}/2025/SAMPLE CO/ROLE A/a.pdf`, kind: "cv", year: "2025", client: "SAMPLE CO", position: "ROLE A" },
-    { key: `${R}/2025/SAMPLE CO/ROLE A/b.docx`, kind: "cv", year: "2025", client: "SAMPLE CO", position: "ROLE A" },
-    { key: `${R}/2025/SAMPLE CO/ROLE A/L1.xlsx`, kind: "sheet", year: "2025", client: "SAMPLE CO", position: "ROLE A" },
-    { key: `${R}/2025/SAMPLE CO/loose.pdf`, kind: "cv", year: "2025", client: "SAMPLE CO" },
-    { key: `${R}/2025/top.pdf`, kind: "cv", year: "2025" },
+    pf("2025/SAMPLE CO/ROLE A/a.pdf", "cv", "2025", "SAMPLE CO", "ROLE A", "h1", true),
+    pf("2025/SAMPLE CO/ROLE A/a copy.pdf", "cv", "2025", "SAMPLE CO", "ROLE A", "h1", true),
+    pf("2025/SAMPLE CO/ROLE A/b.docx", "cv", "2025", "SAMPLE CO", "ROLE A", "h2"),
+    pf("2025/SAMPLE CO/ROLE A/L1.xlsx", "sheet", "2025", "SAMPLE CO", "ROLE A", "s1"),
+    pf("2025/SAMPLE CO/ROLE A/SET 1/c.pdf", "cv", "2025", "SAMPLE CO", "ROLE A / SET 1", "h1", true),
+    pf("2025/SAMPLE CO/loose.pdf", "cv", "2025", "SAMPLE CO", undefined, "h3"),
+    pf("2025/top.pdf", "cv", "2025", undefined, undefined, "h4"),
+    pf("root.pdf", "cv", "", undefined, undefined, "h5"),
   ],
   [
     { id: "s1", path: "/CVUploads/ORIGINAL/2025/SAMPLE CO/ROLE A", peopleCount: 40 },
     { id: "s2", path: "/Elsewhere/2025/X/Y", peopleCount: 9 },
   ],
 );
-assert.equal(pos.length, 2, "ROLE A and the loose client folder; the top-of-year file has no place");
+assert.equal(pos.length, 4, "ROLE A, its SET 1 folder, the loose client folder, the top of 2025; nothing outside a year");
 const a = pos.find((p) => p.position === "ROLE A")!;
-assert.deepEqual([a.cvs, a.sheets, a.people, a.assignmentIds], [2, 1, 40, ["s1"]]);
-assert.equal(pos.find((p) => p.position === "")!.cvs, 1);
+assert.deepEqual([a.files, a.cvs, a.uniqueCvs, a.inAura, a.sheets, a.people, a.assignmentIds], [4, 3, 2, 1, 1, 40, ["s1"]]);
+assert.equal(pos.find((p) => p.position === "ROLE A / SET 1")!.inAura, 1, "a subfolder is its own card");
+assert.equal(pos.find((p) => p.client === "" && p.position === "")!.cvs, 1, "a file straight in a year folder has a card");
 assert.equal(sheetPlace("/Elsewhere/2025/X/Y"), null);
 assert.deepEqual(["OLD DATA", "2023", "2026"].sort((x, y) => yearRank(x) - yearRank(y)), ["2026", "2023", "OLD DATA"]);
 
-// Same role, different folder spellings (10 Dec): one position under the busiest name.
+// Same role, different folder spellings: no longer merged (16 Dec, SharePoint exactly).
 const same = groupPositions(
   [
-    { key: "k1", kind: "cv", year: "2025", client: "ACME", position: "ASSISTANT MANAGER - MANAGER SALES" },
-    { key: "k2", kind: "cv", year: "2025", client: "ACME", position: "MANAGER- ASSISTANT MANAGER SALES" },
-    { key: "k3", kind: "cv", year: "2025", client: "ACME", position: "MANAGER- ASSISTANT MANAGER SALES" },
-    { key: "k4", kind: "cv", year: "2025", client: "ACME", position: "SALES MANAGER" },
-    { key: "k5", kind: "cv", year: "2024", client: "ACME", position: "Assistant manager_ manager sales" },
+    pf("2025/ACME/MANAGER SALES/k1.pdf", "cv", "2025", "ACME", "MANAGER SALES", "k1"),
+    pf("2025/ACME/Manager_ sales/k2.pdf", "cv", "2025", "ACME", "Manager_ sales", "k2"),
   ],
-  [{ id: "s9", path: "/CVUploads/ORIGINAL/2025/ACME/Assistant Manager_ Manager Sales", peopleCount: 7 }],
+  [],
 );
-const merged = same.find((p) => p.year === "2025" && p.position === "MANAGER- ASSISTANT MANAGER SALES")!;
-assert.deepEqual([merged.cvs, merged.assignmentIds, merged.people], [3, ["s9"], 7], "three spellings, one card, its sheet");
-assert.equal(same.length, 3, "SALES MANAGER and the 2024 folder stay apart");
+assert.equal(same.length, 2);
 console.log("positions ok");

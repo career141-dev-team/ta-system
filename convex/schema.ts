@@ -3167,6 +3167,8 @@ export default defineSchema({
     year: v.string(), client: v.string(), position: v.string(), label: v.string(),
     cvs: v.number(), sheets: v.number(), other: v.number(), people: v.number(),
     assignmentIds: v.array(v.id("pastAssignments")),
+    // 16 Dec 2026: SharePoint's file count, the different CVs, and those a person in AURA holds.
+    files: v.optional(v.number()), uniqueCvs: v.optional(v.number()), inAura: v.optional(v.number()),
   }).index("by_place", ["year", "client", "position"])
     .searchIndex("search_label", { searchField: "label", filterFields: ["year"] }),
 
