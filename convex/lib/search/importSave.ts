@@ -74,7 +74,9 @@ export function recordOf(p: ImportPerson, r: Ready | null): Saved | { skip: Skip
   const years = typeof c.years === "number" && c.years >= 0 && c.years <= 60 ? Math.round(c.years * 10) / 10 : undefined;
 
   const where = [d.town, d.district, d.province].map(str).filter(Boolean) as string[];
-  const country = str(d.country) ?? str(c.country);
+  const raw = str(d.country) ?? str(c.country);
+  // 2026-12-16: the reader answers ISO codes ("LK"); AURA stores names ("Sri Lanka").
+  const country = raw && /^[A-Za-z]{2}$/.test(raw) ? (new Intl.DisplayNames(["en"], { type: "region" }).of(raw.toUpperCase()) ?? raw) : raw;
   const location = uniq([...where, ...(country ? [country] : [])]).join(", ") || undefined;
 
   const education = (Array.isArray(d.education) ? d.education : [])

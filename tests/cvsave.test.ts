@@ -36,7 +36,8 @@ const r = recordOf(person, ready()) as any;
 ok("a CV becomes a record", !("skip" in r));
 ok("own email from the CV, lower case", r.fields.email === "kasun.p@mail.com");
 ok("phone from the CV, digits kept clean", r.fields.phone === "+94 77 765 4321" && r.fields.phoneClean === "94777654321");
-ok("place line without repeats", r.fields.location === "Kandy, Central, LK", r.fields.location);
+ok("place line without repeats", r.fields.location === "Kandy, Central, Sri Lanka", r.fields.location);
+ok("country code becomes its name", (r.fields.locationStructured as any)?.country === "Sri Lanka");
 ok("current job and employer", r.fields.currentJobTitle === "Senior Accountant" && r.fields.currentEmployer === "ABC PLC");
 ok("years rounded to one place", r.fields.totalExperienceYears === 8);
 ok("level from years and title", r.fields.seniorityLevel === "Senior");
@@ -69,7 +70,7 @@ ok("held person never gets file fields", FILE_FIELDS.every((k) => !(k in hp)));
 const held = { fullName: "Kasun Perera", email: "k@held.lk", currentJobTitle: "Accountant", skills: ["Tally"] };
 const filled = fillBlanksOnly(held, hp);
 ok("held: what they have stays", !("email" in filled) && !("currentJobTitle" in filled) && !("skills" in filled));
-ok("held: blanks are filled", filled.location === "Kandy, Central, LK" && filled.totalExperienceYears === 8);
+ok("held: blanks are filled", filled.location === "Kandy, Central, Sri Lanka" && filled.totalExperienceYears === 8);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
