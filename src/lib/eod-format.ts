@@ -545,6 +545,24 @@ export function shortlistRowFor(a: Application, c: Candidate, no: number): Short
  * matched by its subject, and two clients hiring the same title are told
  * apart by the client's name (lib/routing matchReviewReply).
  */
+/**
+ * Whether a set's subject names the opening's client - any one word of its name, so
+ * "DOREEN" passes for "DOREEN APPAREL" and a TA's own wording still goes.
+ *
+ * 16 Dec 2026: the new email screen sent four real sets under the sample opening's
+ * subject ("PGP GLASS - SAP ..."); the TAs re-sent them from Outlook, and the
+ * Director's replies landed on threads AURA could not tie to its set. The send
+ * refuses a subject that names another company instead.
+ */
+const NOT_A_CLIENT_WORD = new Set(["the", "and", "pvt", "ltd", "plc", "inc", "llc", "co", "company", "group", "holding", "holdings", "private", "limited", "sl", "lk"]);
+export function subjectNamesClient(subject: string, clientName: string): boolean {
+  const words = (s: string) => (s ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+  const own = words(clientName).filter((w) => w.length >= 2 && !NOT_A_CLIENT_WORD.has(w));
+  if (own.length === 0) return true;
+  const said = new Set(words(subject));
+  return own.some((w) => said.has(w));
+}
+
 export function subjectLine(clientName: string, title: string, setNumber: number | null = 1, cvCount = 1): string {
   const setPart = `SET ${setNumber ?? 1}`;
   const clientPart = (clientName || "CLIENT").trim().toUpperCase();

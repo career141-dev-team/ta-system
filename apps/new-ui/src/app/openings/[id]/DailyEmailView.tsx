@@ -317,6 +317,10 @@ const autoSubject = (n: number) => {
     : `${job} - DAILY ACTIVITY`;
 };
 
+/** "SET 1 - CKDL - GM - 4 CVs" with the count of the rows on screen; any other subject as it is. */
+export const withCvCount = (subject: string, n: number) =>
+  n > 0 ? subject.replace(/\b\d+\s+CVs?\s*$/i, `${n} CV${n === 1 ? "" : "s"}`) : subject;
+
 /** The TA System's rule for the research link: a chatgpt.com share link only. */
 function researchProblem(link: string) {
   const v = link.trim();
@@ -445,7 +449,7 @@ export default function DailyEmailView() {
     if (real?.ok) {
       const e = real.email;
       setCands(e.rows.map(fromRow));
-      setMails((all) => all.map((m) => (m.status === "draft" && !m.rows ? { ...m, to: [...e.to], cc: [...e.cc], effort: fromEffort(e.effort), subject: m.subject ?? e.subject } : m)));
+      setMails((all) => all.map((m) => (m.status === "draft" && !m.rows ? { ...m, to: [...e.to], cc: [...e.cc], effort: fromEffort(e.effort) } : m)));
     }
   }
   const [missedFor, setMissedFor] = useState<string | null>(null);
@@ -455,7 +459,7 @@ export default function DailyEmailView() {
     setSeenMissed(realMissed);
     if (realMissed?.ok && missedFor) {
       const e = realMissed.email;
-      setMails((all) => all.map((m) => (m.forDate === missedFor && m.status === "draft" && !m.rows ? { ...m, rows: e.rows.map(fromRow), subject: m.subject ?? e.subject } : m)));
+      setMails((all) => all.map((m) => (m.forDate === missedFor && m.status === "draft" && !m.rows ? { ...m, rows: e.rows.map(fromRow) } : m)));
     }
   }
   const [link, setLink] = useState("");
@@ -465,6 +469,17 @@ export default function DailyEmailView() {
   const session = useSessionHeaders();
   // The email as the backend built it, to tell the TA's changes from the record's.
   const built = real?.ok ? real.email : null;
+  // The subject when the TA has not typed one. Signed in it is the opening's own, from
+  // the backend, with the CV count of the rows on screen - never the sample opening
+  // (16 Dec 2026: it was copied into a draft only while the draft had no rows of its
+  // own, so a TA who touched a row first sent the sample "PGP GLASS - SAP ..." subject
+  // on four real sets; they re-sent from Outlook and the Director's replies lost their set).
+  const subjectFor = (m: Mail, n: number): string | null => {
+    if (m.subject != null) return m.subject;
+    if (!signedIn) return autoSubject(n);
+    const from = m.forDate ? (realMissed?.ok && missedFor === m.forDate ? realMissed.email.subject : null) : (built?.subject ?? null);
+    return from ? withCvCount(from, n) : null;
+  };
   const [linkOk, setLinkOk] = useState(false);
   // A link already saved on today's ChatGPT check shows as done (it was lost on every refresh).
   const savedLink = liveDay?.active?.jobs.find((j) => j.jobId === job)?.eodChecks?.find((c) => c.key.startsWith("chatgpt") && c.status === "complete")?.evidence;
@@ -576,6 +591,7 @@ export default function DailyEmailView() {
   const left: string[] = [];
   if (mail && !readOnly) {
     if (gate) left.push("start the workday");
+    if (!subjectFor(mail, rows.length)?.trim()) left.push("the subject (the email is still loading)");
     if (mail.revisedOf) {
       if (!mail.reviewed) left.push("tick that you reviewed it");
     } else {
@@ -782,6 +798,8 @@ export default function DailyEmailView() {
 
   const send = () => {
     if (!mail || left.length) return;
+    const subject = subjectFor(mail, rows.length);
+    if (!subject?.trim()) return say("The email is still loading. Nothing was sent.", undefined, true);
     if (signedIn) {
       // Every send - Midday with or without CVs, End of day, a missed day - goes to the
       // old server with the old page's own form, and the old send runs, every rule
@@ -841,7 +859,7 @@ export default function DailyEmailView() {
                 ...(!isEod && mail.noCvs ? { skipAttachments: "yes" } : {}),
                 ...(mail.forDate ? { forDate: mail.forDate } : {}),
                 applicationIds: rows.map((c) => c.id).join(","),
-                subject: mail.subject ?? autoSubject(rows.length),
+                subject,
                 introText: mail.intro ?? (rows.length ? INTRO_CVS : INTRO_ACTIVITY),
                 outroText: mail.outro ?? "",
                 chatgptLink: link.trim(),
@@ -891,7 +909,7 @@ export default function DailyEmailView() {
       revisedOf: m.id,
       day: m.day,
       rows: (m.rows ?? []).map((c) => ({ ...c })),
-      subject: "REVISED - " + (m.subject ?? autoSubject(m.rows?.length ?? 0)),
+      subject: "REVISED - " + (subjectFor(m, m.rows?.length ?? 0) ?? ""),
       to: [...m.to],
       cc: [...m.cc],
       intro: m.intro,
@@ -1189,7 +1207,7 @@ export default function DailyEmailView() {
                 onBad={(m) => say(m, undefined, true)}
               />
               <input
-                value={mail.subject ?? autoSubject(rows.length)}
+                value={subjectFor(mail, rows.length) ?? ""}
                 readOnly={readOnly}
                 onChange={(e) => edit({ subject: e.target.value })}
                 aria-label="Subject"
