@@ -161,6 +161,68 @@ export function toOpsPipeline(applications: Doc<"applications">[]): OpsPipeline 
   };
 }
 
+export interface OpsShortlistApplication {
+  id: string;
+  candidateId: string;
+  candidateName: string;
+  candidateEmail: string | null;
+  candidatePhone: string | null;
+  candidateTitle: string | null;
+  candidateExperience: number | null;
+  currentSalary: number | null;
+  expectedSalary: number | null;
+  noticePeriodDays: number | null;
+  /** The notice as the candidate said it ("1 month"), for when no day count was recorded: TA counts either as "on file". */
+  noticePeriodText: string | null;
+  shortlistedAt: number;
+  hasCv: boolean;
+  /** Under the same Ops key; Ops opens it from its own server, never the browser. */
+  cvPath: string | null;
+}
+
+export interface OpsShortlist {
+  openingId: string;
+  title: string;
+  applications: OpsShortlistApplication[];
+}
+
+/**
+ * The Director's shortlist of one opening, with what Ops needs to act on
+ * each person (17 Dec, owner: an Ops position is linked by pasting this
+ * opening's id, and shows these people). Only the `director_shortlist` stage,
+ * by the owner's choice - someone who moves on leaves it.
+ *
+ * The CV is a path on this API, not an R2 link: CVs are personal data, so
+ * Ops fetches the bytes with its key rather than holding a bucket's keys.
+ */
+export function toOpsShortlistApplication(
+  application: Doc<"applications">,
+  candidate: Doc<"candidates"> | null = null,
+): OpsShortlistApplication {
+  const entered = [...(application.stageHistory ?? [])].reverse().find((h) => h.stage === "director_shortlist");
+  const enteredAt = entered ? Date.parse(entered.enteredAt) : NaN;
+  // The application's own copies are optional and often empty; the board and the Director Review rules
+  // (ta/stages:directorReviewBlockers) read the candidate record, so this does too (17 Dec, found by
+  // moving a person on a local stack: the card had a name and a CV, this API had neither).
+  const hasCv = Boolean(application.cvFileId ?? application.candidateCvUploadId ?? candidate?.cvUploadId);
+  return {
+    id: application._id,
+    candidateId: application.candidateId,
+    candidateName: application.candidateName?.trim() || candidate?.fullName?.trim() || "",
+    candidateEmail: application.candidateEmail || candidate?.email || null,
+    candidatePhone: application.candidatePhone || candidate?.phone || null,
+    candidateTitle: application.candidateTitle || candidate?.currentJobTitle || null,
+    candidateExperience: application.candidateExperience ?? candidate?.totalExperienceYears ?? null,
+    currentSalary: application.candidateCurrentSalary ?? candidate?.currentSalary ?? null,
+    expectedSalary: application.candidateExpectedSalary ?? candidate?.expectedSalary ?? null,
+    noticePeriodDays: application.candidateNoticePeriodDays ?? candidate?.noticePeriodDays ?? null,
+    noticePeriodText: candidate?.noticePeriod?.trim() || null,
+    shortlistedAt: Number.isFinite(enteredAt) ? enteredAt : application.lastStageChangedAt,
+    hasCv,
+    cvPath: hasCv ? "/integrations/v1/applications/" + application._id + "/cv" : null,
+  };
+}
+
 /* ── The queries themselves ─────────────────────────────────────── */
 
 export const opsPeople = internalQuery({
@@ -234,6 +296,42 @@ export const opsPipeline = internalQuery({
     const live = applications.filter((application) => application.isActive !== false);
     const wanted = args.stage ? live.filter((application) => application.currentStage === args.stage) : live;
     return toOpsPipeline(wanted);
+  },
+});
+
+export const opsShortlist = internalQuery({
+  args: { openingId: v.string() },
+  handler: async (ctx, args): Promise<OpsShortlist | null> => {
+    const jobId = args.openingId as Doc<"jobs">["_id"];
+    const job = await ctx.db.get(jobId).catch(() => null);
+    if (!job || !("title" in job)) return null;
+    const rows = await ctx.db
+      .query("applications")
+      .withIndex("by_job_stage", (q) => q.eq("jobId", jobId).eq("currentStage", "director_shortlist"))
+      .take(OPS_READ_LIMIT);
+    const live = rows.filter((a) => a.isActive !== false);
+    const candidates = await Promise.all(live.map((a) => ctx.db.get(a.candidateId)));
+    return {
+      openingId: job._id,
+      title: job.title,
+      applications: live.map((a, i) => toOpsShortlistApplication(a, candidates[i])),
+    };
+  },
+});
+
+/**
+ * Which file is a shortlisted person's CV: the same answer the board gives (the application's, else the
+ * candidate's own - `ta/stages:directorReviewBlockers`). Separate from `opsPreparedCvId`, which Ops already
+ * relies on for a set's prepared CV and must not change.
+ */
+export const opsShortlistCvId = internalQuery({
+  args: { applicationId: v.string() },
+  handler: async (ctx, args) => {
+    const application = await ctx.db.get(args.applicationId as Doc<"applications">["_id"]).catch(() => null);
+    if (!application || !("currentStage" in application)) return null;
+    const candidate = await ctx.db.get(application.candidateId);
+    const uploadId = application.cvFileId ?? application.candidateCvUploadId ?? candidate?.cvUploadId ?? null;
+    return uploadId ? { uploadId: uploadId as string } : null;
   },
 });
 
