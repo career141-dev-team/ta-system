@@ -26,6 +26,7 @@ export function phoneFrom(text: string): { phone: string; digits: string } | nul
     if (digits.length < 9 || digits.length > 15) continue;
     if (/^(19|20)\d\d\s*[-.]\s*(19|20)\d\d$/.test(raw)) continue;
     if (/(19|20)\d\d[-./](0?[1-9]|1[0-2])[-./]\d{1,2}/.test(raw)) continue; // a date
+    if (digits.length === 12 && /^(19|20)/.test(digits)) continue; // a new-style NIC number, not a phone
     return { phone: raw, digits };
   }
   return null;
@@ -62,7 +63,7 @@ export const DETAILS_SYSTEM = `You read the start of a CV and return JSON only:
 - Leave a field as "" when the CV does not say it. Never guess.`;
 
 /** Which empty fields a backfill fills. A field that already holds something is never touched. */
-export function fillPatch(c: Record<string, any>, found: Details & { email?: string | null; phone?: { phone: string; digits: string } | null }) {
+export function fillPatch(c: Record<string, any>, found: Details & { email?: string | null; phone?: { phone: string; digits: string } | null; linkedinUrl?: string | null }) {
   const patch: Record<string, string> = {};
   const empty = (k: string) => !(typeof c[k] === "string" && c[k].trim() && c[k].trim() !== "Unnamed candidate");
   if (found.fullName && empty("fullName")) patch.fullName = found.fullName;
@@ -71,6 +72,7 @@ export function fillPatch(c: Record<string, any>, found: Details & { email?: str
   if (found.currentJobTitle && empty("currentJobTitle")) patch.currentJobTitle = found.currentJobTitle;
   if (found.currentEmployer && empty("currentEmployer")) patch.currentEmployer = found.currentEmployer;
   if (found.location && empty("location")) patch.location = found.location;
+  if (found.linkedinUrl && empty("linkedinUrl")) patch.linkedinUrl = found.linkedinUrl;
   return patch;
 }
 
@@ -84,4 +86,29 @@ export function neverFullyRead(resumes: { rawText?: string | null; rawTextKey?: 
   const hasText = resumes.some((r) => (r.rawText ?? "").trim().length >= 200 || !!r.rawTextKey);
   const hasJobs = resumes.some((r) => (r.jobHistory?.length ?? 0) > 0);
   return hasText && !hasJobs;
+}
+
+/**
+ * The candidate's own part of a CV (17 Dec 2026, contacts job): everything before a referee or
+ * reference heading, so a referee's phone or email is never taken as theirs. A CV with no such
+ * heading is all their own.
+ */
+export function ownPart(text: string): string {
+  const m = text.match(/(^|\n)\s*(non[- ]related\s+)?(referees?|references?)\b/i);
+  return m?.index != null ? text.slice(0, m.index) : text;
+}
+
+/**
+ * The person's LinkedIn address, as https://www.linkedin.com/in/<slug>. A LinkedIn PDF wraps a long
+ * address after a hyphen ("linkedin.com/in/k-" then "perera-123" on the next line), so a
+ * hyphen followed by a line break carries on into the next word.
+ */
+export function linkedinFrom(text: string): string | null {
+  const m = /linkedin\.com\/in\/([A-Za-z0-9_%-]+)/i.exec(text);
+  if (!m) return null;
+  let slug = m[1];
+  let rest = text.slice(m.index + m[0].length);
+  for (let w; slug.endsWith("-") && (w = /^\s*\n\s*([A-Za-z0-9_%-]+)/.exec(rest)); rest = rest.slice(w[0].length)) slug += w[1];
+  slug = slug.replace(/-+$/, "").toLowerCase();
+  return slug.length >= 3 ? `https://www.linkedin.com/in/${slug}` : null;
 }
