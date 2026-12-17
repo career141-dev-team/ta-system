@@ -15,7 +15,7 @@
 import { makeFunctionReference, type FunctionReference } from "convex/server";
 import { httpAction } from "../_generated/server";
 import { hasPartnerBearerToken } from "../lib/partnerReadAuth";
-import type { OpsClient, OpsClientSet, OpsOpening, OpsPerson, OpsPipeline, OpsPlacement } from "./opsRead";
+import type { OpsClient, OpsClientSet, OpsOpening, OpsPerson, OpsPipeline, OpsPlacement, OpsShortlist } from "./opsRead";
 
 // These modules are not in the checked-in `_generated/api`, so they are
 // referenced by name (the repository's rule for new Convex modules).
@@ -34,6 +34,7 @@ const openingRef = ref<{ openingId: string }, OpsOpening | null>("integrations/o
 const pipelineRef = ref<{ openingId: string; stage?: string }, OpsPipeline | null>(
   "integrations/opsRead:opsPipeline",
 );
+const shortlistRef = ref<{ openingId: string }, OpsShortlist | null>("integrations/opsRead:opsShortlist");
 const clientSetsRef = ref<{ openingId: string; setNumber?: number }, OpsClientSet[] | null>(
   "integrations/opsRead:opsClientSets",
 );
@@ -42,6 +43,9 @@ const placementsRef = ref<{ placementId?: string; openingId?: string }, OpsPlace
 );
 const preparedCvRef = ref<{ applicationId: string }, { uploadId: string } | null>(
   "integrations/opsRead:opsPreparedCvId",
+);
+const shortlistCvRef = ref<{ applicationId: string }, { uploadId: string } | null>(
+  "integrations/opsRead:opsShortlistCvId",
 );
 const eventsRef = ref<{ after?: number; limit?: number }, { id: string; type: string; at: number; data: Record<string, unknown> }[]>(
   "integrations/opsRead:opsEventsAfter",
@@ -181,6 +185,15 @@ export const opsReadOpening = httpAction(async (ctx, request) => {
     return json(200, pipeline);
   }
 
+  // The Director's shortlist with each person's details (17 Dec): what an Ops
+  // position linked by this opening's id shows.
+  if (parts.length === 2 && parts[1] === "shortlist") {
+    const shortlist = await ctx.runQuery(shortlistRef, { openingId });
+    if (!shortlist) return json(404, { error: "Opening not found" });
+    console.info("[ops-read] shortlist", JSON.stringify({ rows: shortlist.applications.length }));
+    return json(200, shortlist);
+  }
+
   return json(404, { error: "Unknown endpoint" });
 });
 
@@ -225,11 +238,13 @@ export const opsReadPreparedCv = httpAction(async (ctx, request) => {
 
   const url = new URL(request.url);
   const parts = url.pathname.slice("/integrations/v1/applications/".length).split("/").filter(Boolean);
-  if (parts.length !== 2 || parts[1] !== "prepared-cv") return json(404, { error: "Unknown endpoint" });
+  // `/cv` is the same file under the name the shortlist hands out (17 Dec).
+  if (parts.length !== 2 || (parts[1] !== "prepared-cv" && parts[1] !== "cv")) return json(404, { error: "Unknown endpoint" });
   const applicationId = decodeURIComponent(parts[0]);
   if (!looksLikeId(applicationId)) return json(400, { error: "Invalid application id" });
 
-  const found = await ctx.runQuery(preparedCvRef, { applicationId });
+  // `/cv` is the shortlist's file (the board's own answer, candidate record included); `/prepared-cv` stays as Ops already knows it.
+  const found = await ctx.runQuery(parts[1] === "cv" ? shortlistCvRef : preparedCvRef, { applicationId });
   if (!found) return json(404, { error: "That application has no prepared CV" });
 
   try {
@@ -244,7 +259,8 @@ export const opsReadPreparedCv = httpAction(async (ctx, request) => {
       status: 200,
       headers: new Headers({
         "cache-control": "no-store",
-        "content-disposition": 'attachment; filename="' + filename + '"',
+        // `?inline=1` opens it in the reader's browser instead of saving it.
+        "content-disposition": (url.searchParams.get("inline") === "1" ? "inline" : "attachment") + '; filename="' + filename + '"',
         "content-type": file.fileType || upstream.headers.get("content-type") || "application/octet-stream",
         "x-content-type-options": "nosniff",
       }),

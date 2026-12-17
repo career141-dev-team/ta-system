@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ViewSkeleton } from "@/app/Skeleton";
 import DatabaseCvsView from "./DatabaseCvsView";
 import dynamic from "next/dynamic";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DUR, EASE, HOVER_IN, HOVER_OUT, gsap, loadFlip, useExit, useGSAP, useGlide } from "@/lib/gsap";
 import { HH_VIEWS, SHOW_TABS, VIEW_TABS, ViewContext, setOf, useOpeningView, viewLabel, type View, type ViewSet } from "./view";
 import { ATS_ROWS, HH_ROWS } from "./rows";
@@ -15,6 +15,7 @@ import Notch from "./Notch";
 import LoadingBar from "@/app/LoadingBar";
 import { useAnyBusy } from "@/lib/busy";
 import PipelineBoard from "./PipelineBoard";
+import OpsKeyMenu from "./OpsKeyMenu";
 import { BackButton } from "./PipelineBoard";
 import { warmPdf } from "./CvPages";
 import { CAN_SOURCE } from "@/lib/user";
@@ -1037,8 +1038,8 @@ function ViewTabs({
           const on = value === view;
           const count = live ? undefined : COUNTS[value];
           return (
+            <Fragment key={value}>
             <button
-              key={value}
               type="button"
               data-view={value}
               aria-current={on ? "page" : undefined}
@@ -1061,6 +1062,8 @@ function ViewTabs({
                 </span>
               )}
             </button>
+            {value === "pipeline" && <OpsKeyMenu onOpen={onHold} />}
+            </Fragment>
           );
         })}
         {docked && onClose && (
