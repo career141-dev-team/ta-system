@@ -698,15 +698,24 @@ export const sheetRowsOf = query({
     const sheet = await ctx.db.query("pastSheets").withIndex("by_key", (q) => q.eq("key", args.key)).first();
     if (!sheet) return refused("That sheet is not read into AURA yet.");
     const tab = sheet.tabs.find((t) => t.name === args.tab) ?? sheet.tabs.find((t) => t.rows > 0) ?? sheet.tabs[0];
-    const total = tab?.rows ?? 0;
+    // The first row names the columns, as in the L sheets, unless it already holds a phone or email
+    // (a tracker kept with no heading): then the columns are Excel's letters.
+    const first = tab
+      ? await ctx.db.query("pastSheetRows").withIndex("by_key_tab_row", (q) => q.eq("key", sheet.key).eq("tab", tab.name)).first()
+      : null;
+    const headed = !!first && !first.candidateId && first.cells.some((c) => c) && !/@|\d{9}/.test(first.cells.join(" ").replace(/[\s-]/g, ""));
+    const skip = headed ? 1 : 0;
+    const total = Math.max(0, (tab?.rows ?? 0) - skip);
     const pages = Math.max(1, Math.ceil(total / SHEET_ROWS_A_PAGE));
     const page = Math.min(Math.max(1, Math.floor(args.page ?? 1)), pages);
     const rows = tab
       ? await ctx.db
           .query("pastSheetRows")
-          .withIndex("by_key_tab_row", (q) => q.eq("key", sheet.key).eq("tab", tab.name).gt("row", (page - 1) * SHEET_ROWS_A_PAGE))
+          .withIndex("by_key_tab_row", (q) => q.eq("key", sheet.key).eq("tab", tab.name).gt("row", skip + (page - 1) * SHEET_ROWS_A_PAGE))
           .take(SHEET_ROWS_A_PAGE)
       : [];
+    const letter = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : letter(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
+    const columns = Array.from({ length: tab?.cols ?? 0 }, (_, i) => (headed && first!.cells[i]) || (headed ? "" : letter(i)));
     const people = new Map<string, { id: string; name: string } | null>();
     for (const r of rows) {
       if (!r.candidateId || people.has(r.candidateId)) continue;
@@ -718,7 +727,7 @@ export const sheetRowsOf = query({
       file: { name: sheet.name, key: sheet.key },
       tabs: sheet.tabs.map((t) => t.name),
       tab: tab?.name,
-      cols: tab?.cols ?? 0,
+      columns,
       matched: sheet.matched,
       rows: rows.map((r) => ({ row: r.row, cells: r.cells, person: r.candidateId ? people.get(r.candidateId) ?? undefined : undefined })),
       total, page, pages,

@@ -346,9 +346,7 @@ function SheetFiles({ p, tell }: { p: PositionPage; tell: (s: string) => void })
   );
 }
 
-const colName = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : colName(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
-
-/** Any other sheet, cell for cell as in Excel (columns A, B, C...), with the AURA person each row's
+/** Any other sheet, cell for cell, in the L sheets' table, with the AURA person each row's
  *  own phone or email proved; tick those rows to export them or add them to an opening. */
 function RowsTable({ fileKey, tell }: { fileKey: string; tell: (s: string) => void }) {
   const [tab, setTab] = useState<string | undefined>(undefined);
@@ -358,7 +356,6 @@ function RowsTable({ fileKey, tell }: { fileKey: string; tell: (s: string) => vo
   const file = useOpenFile();
   if (!got) return <div role="status" aria-label="Loading" className="shimmer h-48 rounded-md" />;
   if (!got.ok) return <p className="text-small text-danger">{got.message}</p>;
-  const cols = Array.from({ length: got.cols }, (_, i) => colName(i));
   const flip = (id: string) =>
     setTicked((t) => {
       const n = new Set(t);
@@ -393,32 +390,37 @@ function RowsTable({ fileKey, tell }: { fileKey: string; tell: (s: string) => vo
       {ticked.size > 0 && <TickBar candidateIds={[...ticked]} from="database" onClear={() => setTicked(new Set())} />}
       <div className="min-h-0 flex-1 overflow-auto rounded-md border border-border">
         <table className="w-full border-collapse text-small">
-          <thead className="sticky top-0 z-10 bg-surface-2">
+          <thead className="sticky top-0 bg-surface-2">
             <tr>
-              <th className="w-10 px-2 py-2 text-left font-medium text-ink-3">#</th>
-              <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-ink-2">In AURA</th>
-              {cols.map((c) => (
-                <th key={c} className="px-3 py-2 text-left font-medium text-ink-3">{c}</th>
+              {got.matched > 0 && <th className="w-8 px-3 py-2" aria-label="Tick" />}
+              {got.columns.map((c, j) => (
+                <th key={j} className="whitespace-nowrap px-3 py-2 text-left font-medium text-ink-2">
+                  {c}
+                </th>
               ))}
+              {got.matched > 0 && <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-ink-2">In AURA</th>}
             </tr>
           </thead>
           <tbody>
             {got.rows.map((r) => (
               <tr key={r.row} className={"border-t border-border " + (r.person && ticked.has(r.person.id) ? "bg-brand-tint" : "")}>
-                <td className="px-2 py-2 font-mono text-mono text-ink-3">{r.row}</td>
-                <td className="whitespace-nowrap px-3 py-2">
-                  {r.person && (
-                    <label className="flex cursor-pointer items-center gap-2 text-brand">
-                      <input type="checkbox" checked={ticked.has(r.person.id)} onChange={() => flip(r.person!.id)} className="accent-[var(--color-brand)]" aria-label={`Tick ${r.person.name}`} />
-                      <span className="max-w-[12rem] truncate rounded-sm bg-brand-soft px-2 py-0.5 text-caption font-medium" title={r.person.name}>{r.person.name}</span>
-                    </label>
-                  )}
-                </td>
-                {cols.map((c, j) => (
-                  <td key={c} className="max-w-[22rem] truncate px-3 py-2 text-ink" title={r.cells[j]}>
-                    {r.cells[j]}
+                {got.matched > 0 && (
+                  <td className="px-3 py-2">
+                    {r.person && <input type="checkbox" checked={ticked.has(r.person.id)} onChange={() => flip(r.person!.id)} className="accent-[var(--color-brand)]" aria-label={`Tick ${r.person.name}`} />}
+                  </td>
+                )}
+                {got.columns.map((_, j) => (
+                  <td key={j} className="max-w-[22rem] truncate px-3 py-2 text-ink" title={r.cells[j]}>
+                    {/^https?:\/\//.test(r.cells[j] ?? "") ? (
+                      <a href={r.cells[j]} target="_blank" rel="noopener noreferrer" className="text-brand hover:text-brand-strong">
+                        {/linkedin\.com/i.test(r.cells[j]) ? "Profile" : "Link"}
+                      </a>
+                    ) : (
+                      r.cells[j]
+                    )}
                   </td>
                 ))}
+                {got.matched > 0 && <td className="max-w-[14rem] truncate px-3 py-2 font-medium text-brand" title={r.person?.name}>{r.person?.name}</td>}
               </tr>
             ))}
           </tbody>

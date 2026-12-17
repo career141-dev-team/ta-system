@@ -29,7 +29,7 @@ export type Sheet = { file: { name: string; key: string }; tabs: string[]; tab?:
 
 /** A sheet that is not an L list, row by row (17 Dec 2026); person = the AURA person the row's phone/email proved. */
 export type RowsSheet = {
-  file: { name: string; key: string }; tabs: string[]; tab?: string; cols: number; matched: number;
+  file: { name: string; key: string }; tabs: string[]; tab?: string; columns: string[]; matched: number;
   rows: { row: number; cells: string[]; person?: { id: string; name: string } }[];
   page: number; pages: number; total: number;
 };
@@ -149,13 +149,12 @@ export function useSheet(listId: string, tab: string | undefined, page: number):
 
 const S_ROWS: RowsSheet = {
   file: { name: "Candidates.xlsx", key: "s/Candidates.xlsx" },
-  tabs: ["Sheet1"], tab: "Sheet1", cols: 4, matched: 1,
+  tabs: ["Sheet1"], tab: "Sheet1", columns: ["S/No", "Candidate Name", "Contact Number", "Status"], matched: 1,
   rows: [
-    { row: 1, cells: ["S/No", "Candidate Name", "Contact Number", "Status"] },
     { row: 2, cells: ["1", "Sample Person One", "077 000 0000", "Interested"], person: { id: "c1", name: "Sample Person One" } },
     { row: 3, cells: ["2", "Sample Person Two", "076 000 0000", "No answer"] },
   ],
-  page: 1, pages: 1, total: 3,
+  page: 1, pages: 1, total: 2,
 };
 
 export function useSheetRows(key: string, tab: string | undefined, page: number): Answer<RowsSheet> | undefined {
