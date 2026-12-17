@@ -17,7 +17,7 @@ export type PositionPage = {
   position: PositionCard;
   overview: { saved: number; approached: number; interested: number; cv: number; not: number; noAnswer: number; unknown: number };
   lists: ListCard[];
-  sheetFiles: { key: string; name: string; size: number; listId?: string }[];
+  sheetFiles: { key: string; name: string; size: number; listId?: string; rowsRead?: boolean }[];
 };
 /** The person in AURA a library CV belongs to, as their card shows them (16 Dec 2026). */
 export type FilePerson = {
@@ -26,6 +26,13 @@ export type FilePerson = {
 };
 export type CvFile = { key: string; name: string; size: number; ext: string; person?: FilePerson };
 export type Sheet = { file: { name: string; key: string }; tabs: string[]; tab?: string; columns: string[]; rows: string[][]; page: number; pages: number; total: number };
+
+/** A sheet that is not an L list, row by row (17 Dec 2026); person = the AURA person the row's phone/email proved. */
+export type RowsSheet = {
+  file: { name: string; key: string }; tabs: string[]; tab?: string; cols: number; matched: number;
+  rows: { row: number; cells: string[]; person?: { id: string; name: string } }[];
+  page: number; pages: number; total: number;
+};
 
 /** "Old data" reads better than the folder's name. */
 export const yearLabel = (y: string) => (y === "OLD DATA" ? "Old data" : y);
@@ -73,7 +80,7 @@ const samplePage = (id: string): PositionPage | null => {
     position: p,
     overview: { saved: p.people, approached: Math.round(p.people * 0.7), interested: 9, cv: 4, not: 12, noAnswer: 20, unknown: p.people - Math.round(p.people * 0.7) },
     lists: p.lists ? [{ id: "l1", position: p.position, client: p.client, year: 2025, people: p.people, check: false }] : [],
-    sheetFiles: p.sheets ? [{ key: "s/L1.xlsx", name: "L1.xlsx", size: 40_000, listId: p.lists ? "l1" : undefined }, ...(p.sheets > 1 ? [{ key: "s/MASTERSHEET.xlsx", name: "MASTERSHEET.xlsx", size: 380_000 }] : [])] : [],
+    sheetFiles: p.sheets ? [{ key: "s/L1.xlsx", name: "L1.xlsx", size: 40_000, listId: p.lists ? "l1" : undefined }, ...(p.sheets > 1 ? [{ key: "s/Candidates.xlsx", name: "Candidates.xlsx", size: 38_000, rowsRead: true }] : [])] : [],
   };
 };
 
@@ -138,6 +145,23 @@ export function useSheet(listId: string, tab: string | undefined, page: number):
   const live = useLive();
   const read = useDoorQuery(door.pastSheet, live ? { listId, tab, page } : "skip") as Answer<Sheet> | undefined;
   return live ? read : { ok: true, ...S_SHEET, tab: tab ?? "L1" };
+}
+
+const S_ROWS: RowsSheet = {
+  file: { name: "Candidates.xlsx", key: "s/Candidates.xlsx" },
+  tabs: ["Sheet1"], tab: "Sheet1", cols: 4, matched: 1,
+  rows: [
+    { row: 1, cells: ["S/No", "Candidate Name", "Contact Number", "Status"] },
+    { row: 2, cells: ["1", "Sample Person One", "077 000 0000", "Interested"], person: { id: "c1", name: "Sample Person One" } },
+    { row: 3, cells: ["2", "Sample Person Two", "076 000 0000", "No answer"] },
+  ],
+  page: 1, pages: 1, total: 3,
+};
+
+export function useSheetRows(key: string, tab: string | undefined, page: number): Answer<RowsSheet> | undefined {
+  const live = useLive();
+  const read = useDoorQuery(door.pastSheetRows, live ? { key, tab, page } : "skip") as Answer<RowsSheet> | undefined;
+  return live ? read : { ok: true, ...S_ROWS };
 }
 
 /**

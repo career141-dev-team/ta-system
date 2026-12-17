@@ -610,14 +610,21 @@ export const position = query({
       .query("pastFiles")
       .withIndex("by_place", (q) => q.eq("year", p.year).eq("client", p.client || undefined).eq("position", p.position || undefined))
       .take(2000);
+    const sheetFiles = await Promise.all(
+      files
+        .filter((f) => f.kind === "sheet")
+        .map(async (f) => ({
+          key: f.key, name: f.name, size: f.size, listId: readKeys.get(f.key),
+          // A sheet that is not an L list, read cell for cell (17 Dec 2026): opens as rows.
+          rowsRead: !readKeys.has(f.key) && !!(await ctx.db.query("pastSheets").withIndex("by_key", (q) => q.eq("key", f.key)).first()),
+        })),
+    );
     return {
       ok: true as const,
       position: positionCard(p),
       overview: { saved, approached: saved - outcomes.unknown, ...outcomes },
       lists,
-      sheetFiles: files
-        .filter((f) => f.kind === "sheet")
-        .map((f) => ({ key: f.key, name: f.name, size: f.size, listId: readKeys.get(f.key) })),
+      sheetFiles,
     };
   },
 });
@@ -677,6 +684,44 @@ export const sheetFile = query({
       columns: sheet.columns,
       rows: shown,
       ...paging,
+    };
+  },
+});
+
+/** A spreadsheet that is not an L list, as the team kept it (17 Dec 2026): its tabs, one tab's rows
+ *  50 at a time, every cell, and the AURA person a row's own phone or email proved (pastWork/sheetRows). */
+export const sheetRowsOf = query({
+  args: { key: v.string(), tab: v.optional(v.string()), page: v.optional(v.number()), as: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { no } = await who(ctx, args.as);
+    if (no) return refused(no);
+    const sheet = await ctx.db.query("pastSheets").withIndex("by_key", (q) => q.eq("key", args.key)).first();
+    if (!sheet) return refused("That sheet is not read into AURA yet.");
+    const tab = sheet.tabs.find((t) => t.name === args.tab) ?? sheet.tabs.find((t) => t.rows > 0) ?? sheet.tabs[0];
+    const total = tab?.rows ?? 0;
+    const pages = Math.max(1, Math.ceil(total / SHEET_ROWS_A_PAGE));
+    const page = Math.min(Math.max(1, Math.floor(args.page ?? 1)), pages);
+    const rows = tab
+      ? await ctx.db
+          .query("pastSheetRows")
+          .withIndex("by_key_tab_row", (q) => q.eq("key", sheet.key).eq("tab", tab.name).gt("row", (page - 1) * SHEET_ROWS_A_PAGE))
+          .take(SHEET_ROWS_A_PAGE)
+      : [];
+    const people = new Map<string, { id: string; name: string } | null>();
+    for (const r of rows) {
+      if (!r.candidateId || people.has(r.candidateId)) continue;
+      const c = await ctx.db.get(r.candidateId);
+      people.set(r.candidateId, c && !c.mergedInto ? { id: c._id, name: c.fullName || "Unnamed" } : null);
+    }
+    return {
+      ok: true as const,
+      file: { name: sheet.name, key: sheet.key },
+      tabs: sheet.tabs.map((t) => t.name),
+      tab: tab?.name,
+      cols: tab?.cols ?? 0,
+      matched: sheet.matched,
+      rows: rows.map((r) => ({ row: r.row, cells: r.cells, person: r.candidateId ? people.get(r.candidateId) ?? undefined : undefined })),
+      total, page, pages,
     };
   },
 });

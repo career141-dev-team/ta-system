@@ -91,6 +91,7 @@ const ALLOWED_PUBLIC = new Set<string>([
   "ui/masterSheet:position",
   "ui/masterSheet:files",
   "ui/masterSheet:sheetFile",
+  "ui/masterSheet:sheetRowsOf",
   "ui/pastFile:link",
   "ui/masterAsk:read",
   "ui/masterSheet:ideas",
