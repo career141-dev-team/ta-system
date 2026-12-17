@@ -236,6 +236,7 @@ Pre-merge checklist:
 6. Anything changing what users see or what reaches candidates is flagged for the owner; any live change goes only through the release pipeline (never `convex deploy/run/import/env set` from a laptop, never point a local run at a live address). Use /merge-teammate for teammate branches.
 
 ## History
+- 2026-12-17 `sanjeev200009/master-sheet-all-sheets` (owner: "why can't they see the master sheet in the system, preview it, select candidates, match them"): `pastWork/sheetRows:run` reads every library spreadsheet the L-list reader left out (5 MASTERSHEET folder lists, ~25 candidate trackers, linkless L sheets, count sheets) cell for cell into `pastSheets` + `pastSheetRows` (one doc per row, no AI, SharePoint read only, caps 30 tabs / 25,000 rows / 40 columns / 300 characters a cell). A row's own email or phone held by exactly one usable person whose whole name is written in the row links it (`linkLibraryDb.holdersOf`, the library-CV rule, `nameFits`). `{"dryRun": true}` counts; `{"dryRun": false}` reads and chains; `"again": true` reads saved sheets over. New UI Master sheet file tab: every read sheet opens as a table (columns A, B, C, all tabs, 50 rows a page, `ui/masterSheet:sheetRowsOf`), an "In AURA" column with the person, ticks on those rows open the shared TickBar (Export / Add N to opening).
 - 2026-12-16 `sanjeev200009/link-library-cvs` (owner: "link them"): `pastWork/linkLibrary:run` links library CVs no AURA person holds (3,902 left out by Uzmaan's check as known people) - the file's text read with no AI (PDF, DOCX), its email/phone (`lib/libraryLink` contactsOf) held by exactly one person whose name fits (the file name, or every word of their name in the CV), saved as a history `cvUploads` row (`source` sharepoint-library, `s3Key` = the SharePoint copy, `libraryYear`); their own CV, card and vector untouched. `{"dryRun": true}` counts first; the last run's counts go to R2 `handover/library-link/`. Master Sheet "in AURA" counts move after `pastWork/positions:build`.
 - 2026-12-16 `sanjeev200009/warehouse-cards`: the Master Sheet position's All CVs are cards like the Pipeline's (new UI `master-sheet/position/Position.tsx` FileCard): name, title, company, town, years, phone, email, LinkedIn, notice, salary, degree and six skills from the person in AURA (`ui/masterSheet:files` person = `fileCard`), anything missing not drawn; a CV not read into AURA is the file alone. Open CV / Download on every card. Position cards and the header show "N in AURA" and "different" CVs from `pastPositions`.
 - 2026-12-16 `sanjeev200009/warehouse-folders` (owner: the Master Sheet is the warehouse, SharePoint exactly): `placeOf` reads the folders as they are (year, the folder under it, every deeper folder joined " / "; OLD DATA no longer skips holder folders or splits "CLIENT - POSITION"), and `groupPositions` no longer merges same-role folders (`roleKey` / `roleNames` removed): one `pastPositions` card per real folder, a file straight in a year folder gets "Files in <year>". Each card keeps `files` (SharePoint's count), `uniqueCvs` (one CV saved twice counts once) and `inAura` (a `cvUploads` row with a person, or a candidate, holds the file). `ui/masterSheet:files` finds the person through any CV of theirs (`personOfFile`: cvUploads by fingerprint, then the record's own file, merged records followed) and shows a CV saved twice in a folder once. Needs `pastWork/positions:build` `{"dryRun": false}` after the release.
@@ -298,9 +299,9 @@ Pre-merge checklist:
 - 2026-11-18 Similar designation feeds Suggestions: Research's other names for the job are searched first (src/lib/similarTitles.ts, sourcing + claudeSourcing prompts), no extra queries.
 
 <!-- skill-meta
-verified-commit: 688b1fa1
-verified-hash: 797ff6d3af12714097c49b4ff1ba62d6e3789d76
-verified-date: 2026-12-16
+verified-commit: aa5d92f9
+verified-hash: 6811a76907efab0c7136dd869b1591b3c9da7c59
+verified-date: 2026-12-17
 sources:
   src/app/openings/[id]/hh/**
   src/app/openings/[id]/sourcingGate.ts

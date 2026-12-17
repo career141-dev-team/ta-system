@@ -6,7 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { useSwap } from "@/lib/gsap";
 import Notch from "../../openings/[id]/Notch";
 import Toast from "../../openings/[id]/Toast";
-import { sizeOf, useCvFiles, useOpenFile, usePosition, useSheet, yearLabel, type CvFile, type FilePerson, type PositionPage } from "../pastLibrary";
+import TickBar from "../../openings/[id]/TickBar";
+import { sizeOf, useCvFiles, useOpenFile, usePosition, useSheet, useSheetRows, yearLabel, type CvFile, type FilePerson, type PositionPage } from "../pastLibrary";
 
 // One old position, laid out like an opening page (owner, 9 Dec 2026): the title row,
 // then one white card with two lists - CVs and Headhunting. A row opens its view in
@@ -302,34 +303,142 @@ function LSheets({ p, tell }: { p: PositionPage; tell: (s: string) => void }) {
   );
 }
 
-/** The sheet files in this position's folder: read ones open as a table, every one downloads. */
+/** The sheet files in this position's folder: every read one opens here (an L list as its list, any
+ *  other sheet row by row, 17 Dec 2026), every one downloads. */
 function SheetFiles({ p, tell }: { p: PositionPage; tell: (s: string) => void }) {
-  const [open, setOpen] = useState(p.sheetFiles.find((f) => f.listId)?.listId ?? "");
+  const first = p.sheetFiles.find((f) => f.listId || f.rowsRead);
+  const [open, setOpen] = useState(first ? first.listId ?? `k:${first.key}` : "");
   const file = useOpenFile();
   if (!p.sheetFiles.length) return <p className="text-small text-ink-3">No sheet file in this position&apos;s folder.</p>;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        {p.sheetFiles.map((f) => (
-          <span key={f.key} className={"flex items-center gap-1 rounded-full py-1 pl-3.5 pr-1 text-small " + (f.listId && open === f.listId ? "bg-ink text-white" : "bg-surface-2 text-ink-2")}>
-            <button type="button" disabled={!f.listId} onClick={() => f.listId && setOpen(f.listId)} title={f.listId ? "Show it here" : "Not read into AURA - download it to look"} className="disabled:cursor-default">
-              {f.name}
-            </button>
-            <button
-              type="button"
-              aria-label={`Download ${f.name}`}
-              title={`Download (${sizeOf(f.size)})`}
-              onClick={() => void file(f.key, true).then((err) => err && tell(err))}
-              className="flex size-6 items-center justify-center rounded-full hover:bg-surface-3 hover:text-ink"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5" aria-hidden="true">
-                <path d="M12 4v12M6 10l6 6 6-6M5 20h14" />
-              </svg>
-            </button>
-          </span>
-        ))}
+        {p.sheetFiles.map((f) => {
+          const id = f.listId ?? (f.rowsRead ? `k:${f.key}` : "");
+          return (
+            <span key={f.key} className={"flex items-center gap-1 rounded-full py-1 pl-3.5 pr-1 text-small " + (id && open === id ? "bg-ink text-white" : "bg-surface-2 text-ink-2")}>
+              <button type="button" disabled={!id} onClick={() => id && setOpen(id)} title={id ? "Show it here" : "Not read into AURA yet - download it to look"} className="disabled:cursor-default">
+                {f.name}
+              </button>
+              <button
+                type="button"
+                aria-label={`Download ${f.name}`}
+                title={`Download (${sizeOf(f.size)})`}
+                onClick={() => void file(f.key, true).then((err) => err && tell(err))}
+                className="flex size-6 items-center justify-center rounded-full hover:bg-surface-3 hover:text-ink"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5" aria-hidden="true">
+                  <path d="M12 4v12M6 10l6 6 6-6M5 20h14" />
+                </svg>
+              </button>
+            </span>
+          );
+        })}
       </div>
-      {open ? <SheetTable listId={open} tell={tell} /> : <p className="text-small text-ink-3">These files were not read into AURA. Download one to look at it.</p>}
+      {!open ? (
+        <p className="text-small text-ink-3">These files are not read into AURA yet. Download one to look at it.</p>
+      ) : open.startsWith("k:") ? (
+        <RowsTable key={open} fileKey={open.slice(2)} tell={tell} />
+      ) : (
+        <SheetTable key={open} listId={open} tell={tell} />
+      )}
+    </div>
+  );
+}
+
+/** Any other sheet, cell for cell, in the L sheets' table, with the AURA person each row's
+ *  own phone or email proved; tick those rows to export them or add them to an opening. */
+function RowsTable({ fileKey, tell }: { fileKey: string; tell: (s: string) => void }) {
+  const [tab, setTab] = useState<string | undefined>(undefined);
+  const [page, setPage] = useState(1);
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const got = useSheetRows(fileKey, tab, page);
+  const file = useOpenFile();
+  if (!got) return <div role="status" aria-label="Loading" className="shimmer h-48 rounded-md" />;
+  if (!got.ok) return <p className="text-small text-danger">{got.message}</p>;
+  const flip = (id: string) =>
+    setTicked((t) => {
+      const n = new Set(t);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {got.tabs.map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => {
+              setTab(t);
+              setPage(1);
+            }}
+            className={"rounded-sm px-3 py-1 text-small transition-colors " + (t === got.tab ? "bg-brand-soft font-medium text-brand" : "text-ink-2 hover:bg-surface-2")}
+          >
+            {t}
+          </button>
+        ))}
+        <span className="ml-auto text-small text-ink-3">
+          {got.total} row{got.total === 1 ? "" : "s"}
+          {got.matched > 0 && ` · ${got.matched} in AURA`}
+        </span>
+        <button type="button" onClick={() => void file(got.file.key, true).then((err) => err && tell(err))} className="rounded-full border border-border px-3.5 py-1.5 text-small text-ink-2 hover:border-border-strong hover:text-ink">
+          Download {got.file.name}
+        </button>
+      </div>
+      {ticked.size > 0 && <TickBar candidateIds={[...ticked]} from="database" onClear={() => setTicked(new Set())} />}
+      <div className="min-h-0 flex-1 overflow-auto rounded-md border border-border">
+        <table className="w-full border-collapse text-small">
+          <thead className="sticky top-0 bg-surface-2">
+            <tr>
+              {got.matched > 0 && <th className="w-8 px-3 py-2" aria-label="Tick" />}
+              {got.columns.map((c, j) => (
+                <th key={j} className="whitespace-nowrap px-3 py-2 text-left font-medium text-ink-2">
+                  {c}
+                </th>
+              ))}
+              {got.matched > 0 && <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-ink-2">In AURA</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {got.rows.map((r) => (
+              <tr key={r.row} className={"border-t border-border " + (r.person && ticked.has(r.person.id) ? "bg-brand-tint" : "")}>
+                {got.matched > 0 && (
+                  <td className="px-3 py-2">
+                    {r.person && <input type="checkbox" checked={ticked.has(r.person.id)} onChange={() => flip(r.person!.id)} className="accent-[var(--color-brand)]" aria-label={`Tick ${r.person.name}`} />}
+                  </td>
+                )}
+                {got.columns.map((_, j) => (
+                  <td key={j} className="max-w-[22rem] truncate px-3 py-2 text-ink" title={r.cells[j]}>
+                    {/^https?:\/\//.test(r.cells[j] ?? "") ? (
+                      <a href={r.cells[j]} target="_blank" rel="noopener noreferrer" className="text-brand hover:text-brand-strong">
+                        {/linkedin\.com/i.test(r.cells[j]) ? "Profile" : "Link"}
+                      </a>
+                    ) : (
+                      r.cells[j]
+                    )}
+                  </td>
+                ))}
+                {got.matched > 0 && <td className="max-w-[14rem] truncate px-3 py-2 font-medium text-brand" title={r.person?.name}>{r.person?.name}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {got.pages > 1 && (
+        <div className="flex items-center justify-center gap-3 text-small text-ink-2">
+          <button type="button" disabled={got.page <= 1} onClick={() => setPage(got.page - 1)} className="rounded-full px-3 py-1 hover:bg-surface-2 disabled:opacity-40">
+            Previous
+          </button>
+          <span className="tabular-nums">
+            {got.page} of {got.pages}
+          </span>
+          <button type="button" disabled={got.page >= got.pages} onClick={() => setPage(got.page + 1)} className="rounded-full px-3 py-1 hover:bg-surface-2 disabled:opacity-40">
+            Next
+          </button>
+        </div>
+      )}
     </div>
   );
 }

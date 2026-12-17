@@ -267,6 +267,7 @@ export const door = {
   pastPosition: makeFunctionReference<"query">("ui/masterSheet:position"),
   pastFiles: makeFunctionReference<"query">("ui/masterSheet:files"),
   pastSheet: makeFunctionReference<"query">("ui/masterSheet:sheetFile"),
+  pastSheetRows: makeFunctionReference<"query">("ui/masterSheet:sheetRowsOf"),
   pastLink: makeFunctionReference<"action">("ui/pastFile:link"),
   followUpChat: makeFunctionReference<"query">("ui/followUp:chat"),
   followUpAct: makeFunctionReference<"mutation">("ui/followUp:act"),

@@ -3176,6 +3176,20 @@ export default defineSchema({
   }).index("by_key", ["key"]).index("by_sha256", ["sha256"]).index("by_year_client", ["year", "client"])
     .index("by_place", ["year", "client", "position"]),
 
+  /** An old library spreadsheet that is not an L list (17 Dec 2026, owner: see every sheet in AURA,
+   *  not only as a download): candidate trackers, MASTERSHEET folder lists. Read by pastWork/sheetRows. */
+  pastSheets: defineTable({
+    key: v.string(), name: v.string(),
+    tabs: v.array(v.object({ name: v.string(), rows: v.number(), cols: v.number() })),
+    matched: v.number(), readAt: v.number(),
+  }).index("by_key", ["key"]),
+
+  /** One row of a pastSheets tab, cell for cell; candidateId when its phone or email is one AURA person's. */
+  pastSheetRows: defineTable({
+    key: v.string(), tab: v.string(), row: v.number(), cells: v.array(v.string()),
+    candidateId: v.optional(v.id("candidates")),
+  }).index("by_key_tab_row", ["key", "tab", "row"]),
+
   /** The Master Sheet's positions (9 Dec): one per year / client / position folder of the old
    *  library, with counts and the L sheets read from it. Built by pastWork/positions:build. */
   pastPositions: defineTable({
