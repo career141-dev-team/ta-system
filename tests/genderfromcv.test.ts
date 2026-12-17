@@ -62,7 +62,25 @@ eq("Prince of Wales → Male", genderFromSchool("Education:\nPrince of Wales' Co
 eq("structured education institution → Female", genderFromSchool("", [{ institution: "Holy Family Convent, Bambalapitiya" }]), "Female");
 eq("mixed school → null", genderFromSchool("Education:\nLyceum International School, Nugegoda"), null);
 eq("teacher at Visakha in Experience (not Education) → null", genderFromSchool("Experience:\nMathematics Teacher at Visakha Vidyalaya\nEducation:\nUniversity of Colombo"), null);
-eq("disagreeing boys + girls schools → null", genderFromSchool("Education:\nRoyal College\nVisakha Vidyalaya"), null);
+eq("disagreeing boys + girls schools → null", genderFromSchool("Education:\nRoyal College, Colombo 07\nVisakha Vidyalaya"), null);
+
+// Ministry of Education 2024 school lists (10,076 government schools): the same name is boys in one
+// town and mixed in another, and foreign colleges share names with ours.
+console.log("\nsame name, different town / foreign college (Ministry 2024 lists)");
+eq("Royal College with no town → null (11 of 14 are mixed)", genderFromSchool("Education:\nRoyal College"), null);
+eq("Rathnapura Royal College (mixed) → null", genderFromSchool("Education:\nRathnapura Royal College"), null);
+eq("Panadura Royal College (boys) → Male", genderFromSchool("Education:\nPanadura Royal College"), "Male");
+eq("St. Anthony's College Kandy → Male", genderFromSchool("Education:\nSt. Anthony's College, Kandy"), "Male");
+eq("St. Anthony's College Moratuwa (mixed) → null", genderFromSchool("Education:\nSt. Anthony's College, Moratuwa"), null);
+eq("Magalkanda Methodist College (mixed) → null", genderFromSchool("Education:\nMagalkanda Methodist College"), null);
+eq("Methodist College Colombo → Female", genderFromSchool("Education:\nMethodist College, Colombo 03"), "Female");
+eq("Methodist College Belfast → null", genderFromSchool("Education:\nMethodist College Belfast"), null);
+eq("Trinity College London → null", genderFromSchool("Education:\nTrinity College London - Grade 8 Piano"), null);
+eq("Trinity College Dublin → null", genderFromSchool("Education:\nBA, Trinity College Dublin"), null);
+eq("Trinity College Kandy → Male", genderFromSchool("Education:\nTrinity College, Kandy"), "Male");
+eq("Wesley College Melbourne → null", genderFromSchool("Education:\nWesley College, Melbourne"), null);
+eq("Kurunegala Mahinda College (mixed) → null", genderFromSchool("Education:\nKurunegala Mahinda College"), null);
+eq("Mahinda College Galle → Male", genderFromSchool("Education:\nMahinda College, Galle"), "Male");
 
 console.log("\n3rd-person executive bio pronouns");
 eq("C-suite male bio → Male", genderFromBio("Executive Summary:\nDavid is a seasoned CEO. He has scaled operations and his leadership drove growth.\nExperience:\nCEO"), "Male");
