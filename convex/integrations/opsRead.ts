@@ -161,6 +161,59 @@ export function toOpsPipeline(applications: Doc<"applications">[]): OpsPipeline 
   };
 }
 
+export interface OpsShortlistApplication {
+  id: string;
+  candidateId: string;
+  candidateName: string;
+  candidateEmail: string | null;
+  candidatePhone: string | null;
+  candidateTitle: string | null;
+  candidateExperience: number | null;
+  currentSalary: number | null;
+  expectedSalary: number | null;
+  noticePeriodDays: number | null;
+  shortlistedAt: number;
+  hasCv: boolean;
+  /** Under the same Ops key; Ops opens it from its own server, never the browser. */
+  cvPath: string | null;
+}
+
+export interface OpsShortlist {
+  openingId: string;
+  title: string;
+  applications: OpsShortlistApplication[];
+}
+
+/**
+ * The Director's shortlist of one opening, with what Ops needs to act on
+ * each person (17 Dec, owner: an Ops position is linked by pasting this
+ * opening's id, and shows these people). Only the `director_shortlist` stage,
+ * by the owner's choice - someone who moves on leaves it.
+ *
+ * The CV is a path on this API, not an R2 link: CVs are personal data, so
+ * Ops fetches the bytes with its key rather than holding a bucket's keys.
+ */
+export function toOpsShortlistApplication(application: Doc<"applications">): OpsShortlistApplication {
+  const entered = [...(application.stageHistory ?? [])].reverse().find((h) => h.stage === "director_shortlist");
+  const enteredAt = entered ? Date.parse(entered.enteredAt) : NaN;
+  const hasCv = Boolean(application.cvFileId ?? application.candidateCvUploadId);
+  return {
+    id: application._id,
+    candidateId: application.candidateId,
+    candidateName: application.candidateName ?? "",
+    candidateEmail: application.candidateEmail || null,
+    candidatePhone: application.candidatePhone || null,
+    candidateTitle: application.candidateTitle || null,
+    candidateExperience: application.candidateExperience ?? null,
+    currentSalary: application.candidateCurrentSalary ?? null,
+    expectedSalary: application.candidateExpectedSalary ?? null,
+    noticePeriodDays: application.candidateNoticePeriodDays ?? null,
+    shortlistedAt: Number.isFinite(enteredAt) ? enteredAt : application.lastStageChangedAt,
+    hasCv,
+    cvPath: hasCv ? "/integrations/v1/applications/" + application._id + "/cv" : null,
+  };
+}
+
 /* ── The queries themselves ─────────────────────────────────────── */
 
 export const opsPeople = internalQuery({
@@ -234,6 +287,24 @@ export const opsPipeline = internalQuery({
     const live = applications.filter((application) => application.isActive !== false);
     const wanted = args.stage ? live.filter((application) => application.currentStage === args.stage) : live;
     return toOpsPipeline(wanted);
+  },
+});
+
+export const opsShortlist = internalQuery({
+  args: { openingId: v.string() },
+  handler: async (ctx, args): Promise<OpsShortlist | null> => {
+    const jobId = args.openingId as Doc<"jobs">["_id"];
+    const job = await ctx.db.get(jobId).catch(() => null);
+    if (!job || !("title" in job)) return null;
+    const rows = await ctx.db
+      .query("applications")
+      .withIndex("by_job_stage", (q) => q.eq("jobId", jobId).eq("currentStage", "director_shortlist"))
+      .take(OPS_READ_LIMIT);
+    return {
+      openingId: job._id,
+      title: job.title,
+      applications: rows.filter((a) => a.isActive !== false).map(toOpsShortlistApplication),
+    };
   },
 });
 

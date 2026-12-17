@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { hasPartnerBearerToken } from "../convex/lib/partnerReadAuth";
-import { toOpsClient, toOpsOpening, toOpsPerson, toOpsPipeline } from "../convex/integrations/opsRead";
+import { toOpsClient, toOpsOpening, toOpsPerson, toOpsPipeline, toOpsShortlistApplication } from "../convex/integrations/opsRead";
 
 /* ── The shapes are the Ops client's ───────────────────────────── */
 
@@ -139,4 +139,51 @@ assert.ok(
   "and it is the partner API's own, not a second copy of it",
 );
 
-console.log("  ok  ops read API: shapes, honest gaps, routes, its own key, read-only");
+/* ── The Director's shortlist (17 Dec) ─────────────────────────── */
+
+const shortlisted = toOpsShortlistApplication({
+  _id: "app1",
+  candidateId: "cand1",
+  candidateName: "A Candidate",
+  candidateEmail: "a@example.test",
+  candidatePhone: "",
+  candidateTitle: "Accountant",
+  candidateExperience: 6,
+  candidateCurrentSalary: 150000,
+  candidateExpectedSalary: 200000,
+  candidateNoticePeriodDays: 30,
+  cvFileId: "cv1",
+  currentStage: "director_shortlist",
+  lastStageChangedAt: 5,
+  stageHistory: [
+    { stage: "director_shortlist", enteredAt: "2026-12-01T00:00:00.000Z", changedBy: "system" },
+    { stage: "follow_up", enteredAt: "2026-12-02T00:00:00.000Z", changedBy: "system" },
+    { stage: "director_shortlist", enteredAt: "2026-12-03T00:00:00.000Z", changedBy: "system" },
+  ],
+} as never);
+assert.deepEqual(shortlisted, {
+  id: "app1",
+  candidateId: "cand1",
+  candidateName: "A Candidate",
+  candidateEmail: "a@example.test",
+  // An empty phone is "not known", not an empty box.
+  candidatePhone: null,
+  candidateTitle: "Accountant",
+  candidateExperience: 6,
+  currentSalary: 150000,
+  expectedSalary: 200000,
+  noticePeriodDays: 30,
+  // The latest time they reached the Director's shortlist, not the first.
+  shortlistedAt: Date.parse("2026-12-03T00:00:00.000Z"),
+  hasCv: true,
+  cvPath: "/integrations/v1/applications/app1/cv",
+});
+// No CV on record: no path to a file that is not there.
+const noCv = toOpsShortlistApplication({ _id: "app2", candidateId: "c2", currentStage: "director_shortlist", lastStageChangedAt: 7 } as never);
+assert.equal(noCv.hasCv, false);
+assert.equal(noCv.cvPath, null);
+assert.equal(noCv.shortlistedAt, 7);
+assert.ok(handlers.includes('parts[1] === "shortlist"'), "The shortlist is served under /openings/{id}/shortlist");
+assert.ok(handlers.includes('parts[1] !== "cv"'), "and its cvPath is a route that exists");
+
+console.log("  ok  ops read API: shapes, honest gaps, routes, its own key, read-only, shortlist");

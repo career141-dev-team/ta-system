@@ -40,9 +40,11 @@ Base URL: the TA Convex HTTP endpoint (production: `https://api.career141.com`).
 | `GET /integrations/v1/openings` | `clientId=`, `status=` | `id, title, clientId, status, primaryRecruiterId, taLeadId, headcount, assignedAt` |
 | `GET /integrations/v1/openings/{id}` | — | the same shape, one opening |
 | `GET /integrations/v1/openings/{id}/pipeline` | `stage=` | `applications[]` (`id, candidateName, currentStage, setNumber, backupForApplicationId`) and `counts` per stage |
+| `GET /integrations/v1/openings/{id}/shortlist` | — | the Director's shortlist (stage `director_shortlist` only): `{ openingId, title, applications[] }`, each `id, candidateId, candidateName, candidateEmail, candidatePhone, candidateTitle, candidateExperience, currentSalary, expectedSalary, noticePeriodDays, shortlistedAt, hasCv, cvPath`. How an Ops position linked by this opening's id (copied from the ⋮ beside the Pipeline tab) shows its people (17 Dec) |
 | `GET /integrations/v1/openings/{id}/client-sets` · `/client-sets/{n}` | — | the client rounds: `setNumber, applicationIds, applications[] (id, name, preparedCv), dispatch, status, sentAt, receivedAt`. By number it answers one set, not a list of one |
 | `GET /integrations/v1/placements?openingId=` · `/placements/{id}` | — | `placedSalary, currency, salaryBasis, package, offerLetterFileId, joinDateMs, joinConfirmedAt, fellThroughAt/Reason` |
 | `GET /integrations/v1/applications/{id}/prepared-cv` | — | the file itself, streamed, `no-store`. Ops fetches it once and keeps its own copy |
+| `GET /integrations/v1/applications/{id}/cv` | `inline=1` | the same file under the name `cvPath` hands out; `inline=1` opens it in a browser instead of saving it. TA's R2 keys never leave TA: Ops fetches the bytes with its own key, from its own server |
 | `GET /integrations/v1/events?after=&limit=` | — | `{ events: [{id, type, at, data}], cursor }` — see **The events** below |
 
 **The body is the payload itself**, not an `{ok, data}` envelope: the Ops
