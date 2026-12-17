@@ -13,7 +13,7 @@
  */
 import { v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
-import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
 import { internalAction } from "../_generated/server";
 import { getS3Client } from "../storage/r2";
 import type { Readable } from "node:stream";
@@ -95,5 +95,37 @@ export const run = internalAction({
     // Counts and record ids only (an id says nothing on its own): names stay in the private R2 report.
     console.log(`[not-cv check] ${JSON.stringify({ done, counts, ...(done ? { ids: hits.map((h) => `${h.kind}:${h.how}:${h.id}`) } : {}) })}`);
     return { done, counts };
+  },
+});
+
+/**
+ * Read-only (17 Dec 2026, owner: "Yes, build it"): the chained check logs its last line to
+ * the Convex log, not the pipeline's, so this prints the newest finished report from R2 -
+ * counts and `kind:how:id` only (the Actions log is public; names stay in R2).
+ * Run: run_function pastWork/notCvCheck:report, no args.
+ */
+export const report = internalAction({
+  args: {},
+  handler: async () => {
+    const s3 = getS3Client();
+    const bucket = process.env.R2_BUCKET_NAME!;
+    const keys: string[] = [];
+    let next: string | undefined;
+    do {
+      const out = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: "handover/not-cv-check/", ContinuationToken: next }));
+      for (const o of out.Contents ?? []) if (o.Key) keys.push(o.Key);
+      next = out.IsTruncated ? out.NextContinuationToken : undefined;
+    } while (next);
+    // Keys end in Date.now(): the longest/greatest is the newest.
+    const key = keys.sort((a, b) => a.length - b.length || a.localeCompare(b)).at(-1);
+    if (!key) {
+      console.log("[not-cv report] no finished report yet - the check is still running");
+      return { ready: false };
+    }
+    const r = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const { counts, hits } = JSON.parse(await r.Body!.transformToString("utf-8")) as { counts: Record<string, number>; hits: Hit[] };
+    const ids = hits.map((h) => `${h.kind}:${h.how}:${h.id}`);
+    console.log(`[not-cv report] ${JSON.stringify({ key, counts, ids })}`);
+    return { ready: true, key, counts, ids };
   },
 });
