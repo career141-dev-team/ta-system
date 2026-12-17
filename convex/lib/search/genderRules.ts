@@ -18,6 +18,14 @@ function agree(found: Gender[]): Gender | null {
 const EDU_START = /(?:^|\n)[ \t]*(?:education(?:al)?(?:\s+(?:and\s+qualifications|background|qualifications|details|history))?|academic(?:\s+(?:qualifications|background|details))?|school(?:ing|\s+education)?|secondary\s+education)\b[^\n]*/gi;
 const OTHER_SECTION = /(?:^|\n)[ \t]*(?:work\s+experience|professional\s+experience|experience(?:\s*\(newest first\))?|employment(?:\s+history)?|career(?:\s+history|\s+summary)?|skills|certifications|languages|industries|referees?|references|projects|awards|publications|summary|profile|objective)\s*[:\-–]?(?:[ \t]*\n|[ \t]*$)/i;
 
+// Several Sri Lankan school names exist in many towns with different sexes (the Ministry's 2024
+// school lists, 10,076 schools: "St. Anthony's College" is boys in Kandy and mixed in Moratuwa, 11
+// of 14 "Royal College"s are mixed). So these names count only with their town on the same line.
+const inTown = (name: string, towns: string) => `^(?=.*\\b(?:${towns})\\b).*${name}`;
+
+// A foreign institution is never a Sri Lankan school ("Trinity College London", "Methodist College Belfast").
+const FOREIGN = /\b(?:london|dublin|belfast|oxford|cambridge|melbourne|sydney|perth|adelaide|australia|england|scotland|united\s+kingdom|u\.?k|usa|u\.s\.a?|united\s+states|canada|india|singapore|malaysia|dubai|new\s+zealand)\b/i;
+
 // Female patterns are checked BEFORE male patterns on each line so e.g.
 // "Maliyadeva Balika Vidyalaya" -> Female, never Male, and "Princess of Wales" -> Female.
 const FEMALE_SCHOOL_RE = new RegExp(
@@ -38,7 +46,7 @@ const FEMALE_SCHOOL_RE = new RegExp(
     "\\bvembadi\\s+girls",
     "\\bchundikuli\\s+girls",
     "\\bst\\.?\\s*paul['’]?s\\s+girls",
-    "\\bmethodist\\s+college\\b",
+    inTown("\\bmethodist\\s+college\\b", "colombo"),
     "\\bst\\.?\\s*lawrence['’]?s\\s+convent\\b",
     "\\bour\\s+lady\\s+of\\s+victories\\s+convent\\b",
     "\\bprincess\\s+of\\s+wales['’]?\\s+college\\b",
@@ -50,7 +58,7 @@ const FEMALE_SCHOOL_RE = new RegExp(
 const MALE_SCHOOL_RE = new RegExp(
   [
     "\\bboys['’]?\\s+(?:high\\s+)?(?:school|college|vidyalaya|maha\\s+vidyalaya)\\b",
-    "\\broyal\\s+college(?!\\s+of\\b)\\b",
+    inTown("\\broyal\\s+college(?!\\s+of\\b)\\b", "colombo|cinnamon|panadura|peradeniya|ranabima"),
     "\\bananda\\s+college\\b",
     "\\bnalanda\\s+college\\b",
     "\\bd\\.?\\s*s\\.?\\s*senanayake\\s+college\\b",
@@ -58,19 +66,19 @@ const MALE_SCHOOL_RE = new RegExp(
     "\\bthurstan\\s+college\\b",
     "\\bmahanama\\s+college\\b",
     "\\bs\\.?\\s*thomas['’]?\\s+college\\b",
-    "\\bst\\.?\\s*joseph['’]?s\\s+college\\b",
+    inTown("\\bst\\.?\\s*joseph['’]?s\\s+college\\b", "colombo|maradana|anuradhapura|trincomalee"),
     "\\bst\\.?\\s*peter['’]?s\\s+college\\b",
     "\\bwesley\\s+college\\b",
-    "\\btrinity\\s+college\\b",
+    inTown("\\btrinity\\s+college\\b", "kandy"),
     "\\bkingswood\\s+college\\b",
-    "\\bst\\.?\\s*anthony['’]?s\\s+college\\b",
+    inTown("\\bst\\.?\\s*anthony['’]?s\\s+college\\b", "kandy"),
     "\\bdharmaraja\\s+college\\b",
     "\\brichmond\\s+college\\b",
-    "\\bmahinda\\s+college\\b",
+    inTown("\\bmahinda\\s+college\\b", "galle"),
     "\\bst\\.?\\s*aloysius['’]?\\s+college\\b",
-    "\\brahula\\s+college\\b",
+    inTown("\\brahula\\s+college\\b", "matara"),
     "\\bst\\.?\\s*servatius['’]?\\s+college\\b",
-    "\\bst\\.?\\s*sebastian['’]?s\\s+college\\b",
+    inTown("\\bst\\.?\\s*sebastian['’]?s\\s+college\\b", "moratuwa"),
     "\\bmaris\\s+stella\\s+college\\b",
     "\\bmaliyadeva\\s+college\\b",
     "\\bst\\.?\\s*benedict['’]?s\\s+college\\b",
@@ -115,6 +123,7 @@ export function genderFromSchool(
   }
   const found: Gender[] = [];
   for (const line of lines) {
+    if (FOREIGN.test(line)) continue;
     if (FEMALE_SCHOOL_RE.test(line)) found.push("Female");
     else if (MALE_SCHOOL_RE.test(line)) found.push("Male");
   }
