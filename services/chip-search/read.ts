@@ -5,9 +5,18 @@ import fs from "node:fs";
 
 const unc = (s: string) => s.replace(/\\(.)/g, (_m, c) => (c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "\r" : c));
 
+// 17 Dec 2026: the nightly run died on res.jsonl (562 MB after the batch-001 save) - a file read
+// as one string cannot pass ~512 MB (ERR_STRING_TOO_LONG). The bytes are cut at each newline and
+// only one line at a time becomes a string. ponytail: still holds the file's bytes once (Node
+// buffers go to ~4 GB); a streaming reader if an export ever gets that big.
 export function lines(file: string): any[] {
   const out: any[] = [];
-  for (const l of fs.readFileSync(file, "utf8").split("\n")) {
+  const buf = fs.readFileSync(file);
+  for (let at = 0; at < buf.length; ) {
+    let end = buf.indexOf(10, at);
+    if (end < 0) end = buf.length;
+    const l = buf.toString("utf8", at, end);
+    at = end + 1;
     if (!l) continue;
     try { out.push(JSON.parse(unc(l))); } catch { /* skip a broken row */ }
   }
