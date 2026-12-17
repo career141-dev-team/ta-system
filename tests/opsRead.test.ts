@@ -173,6 +173,7 @@ assert.deepEqual(shortlisted, {
   currentSalary: 150000,
   expectedSalary: 200000,
   noticePeriodDays: 30,
+  noticePeriodText: null,
   // The latest time they reached the Director's shortlist, not the first.
   shortlistedAt: Date.parse("2026-12-03T00:00:00.000Z"),
   hasCv: true,
@@ -183,6 +184,41 @@ const noCv = toOpsShortlistApplication({ _id: "app2", candidateId: "c2", current
 assert.equal(noCv.hasCv, false);
 assert.equal(noCv.cvPath, null);
 assert.equal(noCv.shortlistedAt, 7);
+// Found by moving a person on a local stack: the application's own copies were empty, the candidate record
+// had everything (and the board showed it). The API reads the candidate when the copy is missing.
+const bare = toOpsShortlistApplication(
+  { _id: "app3", candidateId: "cand3", currentStage: "director_shortlist", lastStageChangedAt: 9 } as never,
+  {
+    fullName: "  Sanduni Fernando ",
+    email: "candidate8@example.test",
+    phone: "0700010007",
+    currentJobTitle: "Finance Manager",
+    totalExperienceYears: 9,
+    currentSalary: 300000,
+    expectedSalary: 400000,
+    noticePeriodDays: 28,
+    noticePeriod: " 1 month ",
+    cvUploadId: "cvu1",
+  } as never,
+);
+assert.equal(bare.candidateName, "Sanduni Fernando");
+assert.deepEqual(
+  [bare.candidateEmail, bare.candidatePhone, bare.candidateTitle, bare.candidateExperience, bare.currentSalary, bare.expectedSalary, bare.noticePeriodDays],
+  ["candidate8@example.test", "0700010007", "Finance Manager", 9, 300000, 400000, 28],
+);
+assert.equal(bare.noticePeriodText, "1 month", "the notice as said, trimmed, beside the day count");
+assert.equal(bare.hasCv, true, "a CV on the candidate counts, as it does for Director Review");
+assert.equal(bare.cvPath, "/integrations/v1/applications/app3/cv");
+// The application's own copy still wins when it has one.
+const both = toOpsShortlistApplication(
+  { _id: "app4", candidateId: "c4", candidateName: "Copy Name", candidateEmail: "copy@example.test", currentStage: "director_shortlist", lastStageChangedAt: 1 } as never,
+  { fullName: "Record Name", email: "record@example.test" } as never,
+);
+assert.deepEqual([both.candidateName, both.candidateEmail], ["Copy Name", "copy@example.test"]);
+// A candidate that cannot be read leaves the same nulls as before, not a crash.
+assert.equal(toOpsShortlistApplication({ _id: "app5", candidateId: "c5", currentStage: "director_shortlist", lastStageChangedAt: 1 } as never, null).candidateName, "");
+assert.ok(handlers.includes('"integrations/opsRead:opsShortlistCvId"'), "/cv asks for the candidate-aware CV lookup");
+assert.ok(handlers.includes('"integrations/opsRead:opsPreparedCvId"'), "and /prepared-cv keeps its own, unchanged");
 assert.ok(handlers.includes('parts[1] === "shortlist"'), "The shortlist is served under /openings/{id}/shortlist");
 assert.ok(handlers.includes('parts[1] !== "cv"'), "and its cvPath is a route that exists");
 

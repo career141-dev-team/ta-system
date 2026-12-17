@@ -44,6 +44,9 @@ const placementsRef = ref<{ placementId?: string; openingId?: string }, OpsPlace
 const preparedCvRef = ref<{ applicationId: string }, { uploadId: string } | null>(
   "integrations/opsRead:opsPreparedCvId",
 );
+const shortlistCvRef = ref<{ applicationId: string }, { uploadId: string } | null>(
+  "integrations/opsRead:opsShortlistCvId",
+);
 const eventsRef = ref<{ after?: number; limit?: number }, { id: string; type: string; at: number; data: Record<string, unknown> }[]>(
   "integrations/opsRead:opsEventsAfter",
 );
@@ -240,7 +243,8 @@ export const opsReadPreparedCv = httpAction(async (ctx, request) => {
   const applicationId = decodeURIComponent(parts[0]);
   if (!looksLikeId(applicationId)) return json(400, { error: "Invalid application id" });
 
-  const found = await ctx.runQuery(preparedCvRef, { applicationId });
+  // `/cv` is the shortlist's file (the board's own answer, candidate record included); `/prepared-cv` stays as Ops already knows it.
+  const found = await ctx.runQuery(parts[1] === "cv" ? shortlistCvRef : preparedCvRef, { applicationId });
   if (!found) return json(404, { error: "That application has no prepared CV" });
 
   try {
