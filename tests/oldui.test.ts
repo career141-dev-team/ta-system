@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { oldUiRedirect } from "../src/lib/oldUi";
 
-const N = "https://new.career141.com";
+const N = "https://aura.career141.com";
 
 // On, unset or anything else: old AURA as it is.
 assert.equal(oldUiRedirect("/openings", undefined), null);

@@ -3,10 +3,24 @@
 # Static export in /opt/new-ui/current (a link to the live release, see
 # deploy/scripts/remote-new-ui.sh); the two Apify routes run in the new-ui-api
 # container on 127.0.0.1:3200.
-new.career141.com {
+#
+# 18 Dec 2026: aura.career141.com serves new AURA too (old AURA moved to
+# old.career141.com, which joins ta-system.career141.com on the old app's block).
+# On aura, /api and /trpc still go to the old app (127.0.0.1:3110) and the
+# screening call paths to LiveKit (127.0.0.1:7890), so the extension, mobile app,
+# webhooks and calls keep working on either name.
+new.career141.com, aura.career141.com {
 	encode zstd gzip
 	handle /api/linkedin-* {
 		reverse_proxy 127.0.0.1:3200
+	}
+	@livekit path /rtc* /twirp/* /ready
+	handle @livekit {
+		reverse_proxy 127.0.0.1:7890
+	}
+	@oldapp path /api/* /trpc/*
+	handle @oldapp {
+		reverse_proxy 127.0.0.1:3110
 	}
 	handle {
 		root * /opt/new-ui/current
