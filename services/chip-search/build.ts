@@ -236,7 +236,12 @@ await Promise.all(Array.from({ length: PARALLEL }, async () => {
   }
 }));
 const tmp = CARDS + ".new";
-fs.writeFileSync(tmp, keep.concat(built).join("\n") + "\n");
+// 18 Dec 2026: the 17 Dec night died here (RangeError: Invalid string length) - 153k cards joined
+// into one string pass Node's ~512 MB string limit. Written one card at a time instead.
+const fd = fs.openSync(tmp, "w");
+for (const line of keep) fs.writeSync(fd, line + "\n");
+for (const line of built) fs.writeSync(fd, line + "\n");
+fs.closeSync(fd);
 fs.copyFileSync(CARDS, CARDS + ".prev");
 fs.renameSync(tmp, CARDS);
 await toStore("cards");

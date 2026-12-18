@@ -69,7 +69,7 @@ console.log("the card's place: the full Sri Lanka reader settles a district the 
   const b = fs.readFileSync("services/chip-search/build.ts", "utf8");
   const planExit = b.indexOf('if (mode === "plan") process.exit(0)');
   ok("the nightly run corrects the place and gender of kept cards, file and extraction ones", b.includes("replaced(o, cv)") && b.includes("correctGender(o, cv)") && b.includes("genders filled on kept cards"));
-  ok("'plan' counts the places it would change and writes nothing", b.indexOf("places corrected on kept cards") < planExit && b.indexOf("fs.writeFileSync(tmp") > planExit && b.indexOf("upsertCards(pg, fixedExtraction") > planExit);
+  ok("'plan' counts the places it would change and writes nothing", b.indexOf("places corrected on kept cards") < planExit && b.indexOf("fs.openSync(tmp") > planExit && b.indexOf("upsertCards(pg, fixedExtraction") > planExit);
 }
 
 const nc = server.slice(server.indexOf("async function newCard"));
