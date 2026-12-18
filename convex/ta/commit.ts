@@ -23,7 +23,7 @@
 import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
 import { resolveActor } from "../lib/auth";
-import { TABLES, looselySame, sameValue, type ModelCx, type Row } from "./model/tables";
+import { TABLES, looselySame, readFromCvOnly, sameValue, type ModelCx, type Row } from "./model/tables";
 import { refreshEmployersText } from "../candidates/candidates";
 import { assertWorkdayScope } from "../lib/workdayScope";
 import { refreshWorkdayChecks } from "./workdays";
@@ -173,6 +173,7 @@ export const apply = internalMutation({
         if (!looselySame(current[field], before[field])) {
           // If the database already holds what this action wants to write, continue
           if (looselySame(current[field], after?.[field])) continue;
+          if (readFromCvOnly(op.table, current[field])) continue;
           throw new Error(`conflict:${op.table}:${op.key}:${field}: changed by someone else since it was loaded`);
         }
       }

@@ -3,7 +3,7 @@
  * decides what is written, so it is exact on text; `looselySame` is only for
  * the "changed by someone else" check (review of PR #10, 22 September).
  */
-import { looselySame, sameValue } from "../convex/ta/model/tables";
+import { looselySame, readFromCvOnly, sameValue } from "../convex/ta/model/tables";
 
 let pass = 0, fail = 0;
 const eq = (l: string, got: unknown, want: unknown) => {
@@ -24,6 +24,10 @@ eq("a value only reformatted is not someone else's edit", looselySame("250,000",
 eq("… nor one only re-cased", looselySame("Colombo ", "colombo"), true);
 eq("a real change still is", looselySame("250,000", "300,000"), false);
 eq("non-text falls back to the exact rule", looselySame(3, 4), false);
+eq("a candidate field the record does not hold was shown from the CV", readFromCvOnly("candidates", undefined), true);
+eq("… nor when it is empty text", readFromCvOnly("candidates", ""), true);
+eq("a field the record holds is still checked", readFromCvOnly("candidates", "Voguetex"), false);
+eq("other tables are still checked", readFromCvOnly("applications", undefined), false);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
