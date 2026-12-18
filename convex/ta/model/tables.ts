@@ -789,4 +789,15 @@ export function looselySame(a: unknown, b: unknown): boolean {
   return sameValue(a, b);
 }
 
+/**
+ * A candidate field the record does not hold is not "changed by someone else" (18 Dec
+ * 2026). The page reads a candidate WITH their CV, so a record with no company or title
+ * of its own shows the CV's; the save check reads the record alone and found nothing,
+ * so every save of that field was refused and the retry could never clear it.
+ * ponytail: a field cleared by someone else between load and save is overwritten here.
+ */
+export function readFromCvOnly(table: string, current: unknown): boolean {
+  return table === "candidates" && (current === null || current === undefined || current === "");
+}
+
 export type { Id };
