@@ -185,6 +185,12 @@ export default function CvPreview({
   const page = useRef<Page | null>(null);
   // Saves still waiting for their pause: run at once if the CV is closed first.
   const waitingText = useRef<(() => void) | null>(null);
+  // One box save at a time (18 Dec 2026: two saves sent while a TA typed met on a
+  // slow server; one wrote half-typed words, the next was refused as "someone else
+  // changed this record" and the final words were lost). A change made while a
+  // save is out is sent when it comes back.
+  const boxSaving = useRef(false);
+  const boxAgain = useRef(false);
   const waitingAt = useRef<(() => void) | null>(null);
   useEffect(
     () => () => {
@@ -245,6 +251,11 @@ export default function CvPreview({
     if (now === savedText.current) return;
     const save = async () => {
       waitingText.current = null;
+      if (boxSaving.current) {
+        boxAgain.current = true;
+        return;
+      }
+      boxSaving.current = true;
       setSaving("saving");
       const url = `${OLD_SERVER}/api/ui/cv-box`;
       const res = (await fetch(url, {
@@ -252,12 +263,19 @@ export default function CvPreview({
         headers: { "Content-Type": "application/json", ...(await cvHeaders(url)) },
         body: JSON.stringify(boxBody(appId, openingId, box.content, JSON.parse(savedText.current) as BoxContent)),
       }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; message?: string } | null;
+      boxSaving.current = false;
       if (res?.ok) savedText.current = now;
+      if (boxAgain.current) {
+        // The TA kept typing: send what the box holds now, not this result.
+        boxAgain.current = false;
+        return setSaveTick((n) => n + 1);
+      }
       setSaving(res?.ok ? "saved" : "failed");
       setSaveNote(res?.message ?? "Could not save the box's details - check your connection.");
     };
     waitingText.current = save;
-    const t = setTimeout(save, 900);
+    // 1.5 s, not 0.9: a TA pausing mid-word no longer saves half a word.
+    const t = setTimeout(save, 1500);
     return () => clearTimeout(t);
   }, [box, held, live, appId, openingId, saveTick]);
   // A refresh or close inside the 0.9 s wait sends the box at once and asks the
