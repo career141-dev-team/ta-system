@@ -1,6 +1,6 @@
 /**
  * The old screens' switch (owner, 11 Dec 2026): the team moves to new AURA
- * (new.career141.com), and old AURA's pages are switched off - not deleted - so
+ * (aura.career141.com since 18 Dec 2026), and old AURA's pages are switched off - not deleted - so
  * they can come back in a minute if the team needs them.
  *
  * `C141_OLD_UI=off` sends every old page to the same place in new AURA. Anything
@@ -9,7 +9,8 @@
  * other value = old AURA as it always was. Switching back = set it to `on` (or
  * remove it) in the server's env file and restart the app; no release.
  */
-export const NEW_UI = "https://new.career141.com";
+// New AURA's address since 18 Dec 2026 (was new.career141.com, which still serves it).
+export const NEW_UI = "https://aura.career141.com";
 
 /** Where an old page lives in new AURA, or null to let the request through. */
 export function oldUiRedirect(pathname: string, setting = process.env.C141_OLD_UI): string | null {

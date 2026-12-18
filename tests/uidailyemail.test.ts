@@ -21,7 +21,7 @@ ok("sent: id and message", () => assert.deepEqual(readSendRedirect("/openings/j1
 ok("not sent: tone error", () => assert.deepEqual(readSendRedirect("/openings/j1/eod?msg=Nothing%20was%20sent&tone=error"), { ok: false, message: "Nothing was sent", sentId: null }));
 ok("redirect digest read", () => assert.equal(redirectUrl("NEXT_REDIRECT;replace;/openings/j1/eod?msg=a;b&sent=e1;307;"), "/openings/j1/eod?msg=a;b&sent=e1"));
 ok("not a redirect", () => assert.equal(redirectUrl("boom"), null));
-ok("only the new UI's own address may call from a browser", () => assert.deepEqual(UI_ORIGINS, ["https://new.career141.com"]));
+ok("only the new UI's own address may call from a browser", () => assert.deepEqual(UI_ORIGINS, ["https://aura.career141.com", "https://new.career141.com"]));
 ok("the route runs the old action, nothing of its own", () => {
   const src = fs.readFileSync("src/app/api/ui/daily-email/route.ts", "utf8");
   assert.ok(src.includes("sendDailyEmail(form)"));

@@ -73,8 +73,9 @@ server disappears at the next release.
 
 ## Old AURA's screens on or off
 
-New AURA (new.career141.com) uses this app's `/api` routes, so the app always
-runs. Only its pages can be switched off (`src/lib/oldUi.ts`): with
+New AURA (aura.career141.com since 18 Dec 2026; new.career141.com still serves it)
+uses this app's `/api` routes. Old AURA's pages are on old.career141.com and
+ta-system.career141.com. So the app always runs. Only its pages can be switched off (`src/lib/oldUi.ts`): with
 `C141_OLD_UI=off` every old page goes to the same place in new AURA; `/api`
 (new AURA, extension, mobile app, crons, webhooks) is untouched. Nothing is
 deleted. Put the line in `/opt/ta-prod/.env.production`, then recreate the app
