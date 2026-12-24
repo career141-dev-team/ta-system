@@ -52,6 +52,8 @@ import {
   type SortKey,
 } from "./filters";
 import { HOME } from "../createRules";
+import type { MoreRow } from "../../database/live";
+import { SHOW_STEP, everyone, nextBatch } from "./wholeList";
 import { usePlaces } from "@/lib/places";
 import type { PlaceIndex } from "@/lib/lkPlacesCore";
 
@@ -245,6 +247,11 @@ export type SearchResults = {
   more?: number;
   loadingMore?: boolean;
   onMore?: () => void;
+  /** Everyone found but not loaded, and how to read a batch of them: the filters cover the whole search
+   *  (24 Dec 2026), not only the people on screen. `listKey` changes when this becomes another list. */
+  rest?: MoreRow[];
+  readRest?: (rows: MoreRow[], signal: AbortSignal) => Promise<Person[] | null>;
+  listKey?: string;
   /** Where a Shortlist can go; asked for each time, as a search belongs to no job. */
   jobs: { id: string; label: string }[];
   ticked: string[];
@@ -268,6 +275,48 @@ const fromSearch = (p: Person): Person => {
   const qual = (p as { qualification?: string }).qualification;
   return { ...p, notice: unknown ? Number.NaN : p.notice, noticeDays: p.noticeDays ?? (unknown ? Number.NaN : p.notice * 30), quals: p.quals ?? (qual ? [qual] : []), school: p.school };
 };
+
+type WholeRead = { key: string; asked: Set<string>; people: Person[]; facts: Map<string, ChipFacts>; noFacts: number; failed: boolean };
+const nothingRead = (key: string): WholeRead => ({ key, asked: new Set(), people: [], facts: new Map(), noFacts: 0, failed: false });
+
+/** Reads the rest of a search's people, one batch at a time, while `on`. A new list starts again; leaving stops it. */
+function useWholeRead(search: SearchResults | undefined, on: boolean) {
+  const key = search?.listKey ?? "";
+  const rest = search?.rest;
+  const readRest = search?.readRest;
+  const [held, setHeld] = useState<WholeRead>(() => nothingRead(key));
+  if (held.key !== key) setHeld(nothingRead(key));
+  const read = held.key === key ? held : nothingRead(key);
+  const batch = useMemo(() => (held.key === key ? nextBatch(rest, held.asked) : []), [held, key, rest]);
+  const failed = held.failed;
+  useEffect(() => {
+    if (!on || !readRest || failed || !batch.length) return;
+    const stop = new AbortController();
+    void (async () => {
+      const twice = async <T,>(call: () => Promise<T | null>) => (await call()) ?? (stop.signal.aborted ? null : await call());
+      const found = await twice(() => readRest(batch, stop.signal));
+      if (stop.signal.aborted) return;
+      if (!found) return setHeld((h) => (h.key === key ? { ...h, failed: true } : h));
+      const people = found.map(fromSearch);
+      const facts = people.length ? await twice(() => chipFacts<ChipFacts>(null, people.map((p) => p.id))) : {};
+      if (stop.signal.aborted) return;
+      setHeld((h) =>
+        h.key !== key
+          ? h
+          : {
+              ...h,
+              asked: new Set([...h.asked, ...batch.map((r) => r[0])]),
+              people: [...h.people, ...people],
+              facts: new Map([...h.facts, ...Object.entries(facts ?? {})]),
+              noFacts: h.noFacts + (facts ? 0 : people.length),
+            },
+      );
+    })();
+    return () => stop.abort();
+  }, [on, readRest, failed, batch, key]);
+  const unread = readRest ? (rest ?? []).filter((r) => !read.asked.has(r[0])).length : 0;
+  return { ...read, unread, reading: on && unread > 0 && !read.failed, retry: () => setHeld((h) => ({ ...h, failed: false })) };
+}
 
 export default function DatabaseCvsView({ search }: { search?: SearchResults }) {
   const gate = useWorkdayGate();
@@ -311,10 +360,17 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
   const notForJob = useDoorMutation(door.notForJob);
   const rerunLive = useDoorMutation(door.rerunMatching);
   const candidateIds = useMemo(() => rows.map(factIdOf), [rows]);
-  const facts = useChipFacts(job, candidateIds);
+  const loadedFacts = useChipFacts(job, candidateIds);
   // Real matches start unfiltered: the design's sample filters would hide most of them.
   const [f, setF] = useState<Filters>(live || search ? { ...ANY } : { ...ANY, fit: "strong", where: ["Colombo"] });
   const [fOpen, setFOpen] = useState(false);
+  // A search's filters (or another sort) work on everyone it found, drawn 60 at a time.
+  const wide = !!search && (countOf(f) > 0 || f.sort !== "fit");
+  const read = useWholeRead(search, fOpen || wide);
+  const all = useMemo(() => everyone(rows, read.people, leftIds), [rows, read.people, leftIds]);
+  const facts = useMemo(() => (read.facts.size ? new Map([...read.facts, ...loadedFacts]) : loadedFacts), [read.facts, loadedFacts]);
+  const [visible, setVisible] = useState({ f, n: SHOW_STEP });
+  if (visible.f !== f) setVisible({ f, n: SHOW_STEP });
   // Ticked people for Export / Add to opening (PR 3, 30 Nov 2026); ids are candidates.
   const [ownTicked, setOwnTicked] = useState<string[]>([]);
   const ticked = search?.ticked ?? ownTicked;
@@ -359,26 +415,35 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
   }, [fromSearchPage]);
 
   // shortcut: the words are looked for in the record's and chip's text; with the backend AURA reads them.
-  const words = asked.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = rows
-    .filter(keep(f, HOME, facts))
-    .filter((p) => {
-      const chip = facts.get(factIdOf(p));
-      const all = [
-        p.name,
-        p.title,
-        p.company,
-        p.city,
-        ...p.tags,
-        ...(chip?.skills ?? []),
-        ...(chip?.quals ?? []),
-        ...(chip?.companyTypes ?? []),
-        ...(chip?.places ?? []),
-        ...(p.career ?? []).flatMap((x) => [x.title, x.company]),
-      ].join(" ").toLowerCase();
-      return words.every((w) => all.includes(w));
-    })
-    .sort(bySort(search && f.sort === "fit" ? "new" : f.sort, facts));
+  const matched = useMemo(() => {
+    const words = asked.toLowerCase().split(/\s+/).filter(Boolean);
+    return (wide ? all : rows)
+      .filter(keep(f, HOME, facts))
+      .filter((p) => {
+        if (!words.length) return true;
+        const chip = facts.get(factIdOf(p));
+        const text = [
+          p.name,
+          p.title,
+          p.company,
+          p.city,
+          ...p.tags,
+          ...(chip?.skills ?? []),
+          ...(chip?.quals ?? []),
+          ...(chip?.companyTypes ?? []),
+          ...(chip?.places ?? []),
+          ...(p.career ?? []).flatMap((x) => [x.title, x.company]),
+        ].join(" ").toLowerCase();
+        return words.every((w) => text.includes(w));
+      })
+      .sort(bySort(fromSearchPage && f.sort === "fit" ? "new" : f.sort, facts))
+      // The years the filter used: the CV card's when the record holds none (a row said "0 years" under "2-8 years").
+      .map((p) => {
+        const years = facts.get(factIdOf(p))?.years ?? 0;
+        return p.years > 0 || !(years > 0) ? p : { ...p, years };
+      });
+  }, [asked, wide, all, rows, f, facts, fromSearchPage]);
+  const shown = wide ? matched.slice(0, visible.n) : matched;
   const picked = shown.find((p) => p.id === pickedId) ?? shown[0];
   const open = rows.filter((p) => !CLAIMED[p.id]).length;
   useSwap(cv, picked?.id ?? "");
@@ -533,8 +598,14 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
         {search ? (
           <>
             <p className="flex items-baseline gap-2 text-small text-ink-2">
+              {wide && (
+                <span className="text-ink">
+                  {matched.length.toLocaleString()} {matched.length === 1 ? "matches" : "match"}
+                  {read.unread > 0 ? " so far" : ""} ·
+                </span>
+              )}
               <Count n={search.more ? Math.max(search.total ?? 0, rows.length + search.more) : rows.length} className="text-h2 text-ink" /> people found
-              {!!search.more && <span className="text-ink-3">· {rows.length.toLocaleString()} shown</span>}
+              {!wide && !!search.more && <span className="text-ink-3">· {rows.length.toLocaleString()} shown</span>}
             </p>
             <label className="flex items-center gap-2 text-small text-ink-2">
               <input
@@ -583,8 +654,8 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
           {search && ticked.length > 0 && (
             <button
               type="button"
-              disabled={!rows.some((p) => p.cv && ticked.includes(p.id))}
-              onClick={() => search.onDownload(rows.filter((p) => ticked.includes(p.id)))}
+              disabled={!all.some((p) => p.cv && ticked.includes(p.id))}
+              onClick={() => search.onDownload(all.filter((p) => ticked.includes(p.id)))}
               className="flex h-[max(2.6rem,34px)] items-center rounded-full bg-brand px-4 text-small font-medium text-white hover:bg-brand-strong disabled:opacity-40"
             >
               Download CVs
@@ -633,7 +704,11 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
               {search?.narrowing
                 ? "AURA is narrowing this list…"
                 : rows.length
-                ? "Nobody here with these filters."
+                ? read.reading
+                  ? "Nobody so far - still reading everyone the search found…"
+                  : read.unread > 0
+                    ? "Nobody in the people read so far - some could not be read."
+                    : "Nobody here with these filters."
                 : search?.narrowedBy?.length
                   ? "Nobody in this list matches that. Take the AURA filter off to see them again."
                   : search
@@ -693,7 +768,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
                       </span>
                       {p.flag && <span className="w-fit max-w-full truncate rounded-full bg-warn-soft px-2 py-0.5 text-caption font-medium text-warn">{p.flag}</span>}
                       <span className="truncate text-small text-ink-3">
-                        {p.years} years · {p.city}
+                        {p.years > 0 ? `${p.years} years` : "Years not on file"} · {p.city}
                         {p.away && p.away !== `0 km from ${p.city}` ? ` · ${p.away}` : ""}
                       </span>
                     </span>
@@ -723,7 +798,18 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
               </li>
             );
           })}
-          {search && (search.more ?? 0) > 0 && search.onMore && (
+          {wide && matched.length > shown.length && (
+            <li className="flex items-center justify-center py-[max(1.25rem,14px)]">
+              <button
+                type="button"
+                onClick={() => setVisible((v) => ({ ...v, n: v.n + SHOW_STEP }))}
+                className="flex h-[max(2.6rem,34px)] items-center gap-2 rounded-full border border-border-strong bg-surface px-5 text-small font-medium text-ink transition-colors hover:border-brand"
+              >
+                {`See ${Math.min(SHOW_STEP, matched.length - shown.length)} more · ${(matched.length - shown.length).toLocaleString()} remaining`}
+              </button>
+            </li>
+          )}
+          {search && !wide && (search.more ?? 0) > 0 && search.onMore && (
             <li className="flex items-center justify-center py-[max(1.25rem,14px)]">
               <button
                 type="button"
@@ -757,7 +843,7 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
               <div className="flex min-w-0 flex-col">
                 <p className="truncate text-[max(1.036rem,13px)] font-medium text-ink">{picked.name}</p>
                 <p className="truncate text-[max(0.7875rem,11px)] text-ink-2">
-                  {picked.title} · {picked.company} · {picked.years} yrs
+                  {picked.title} · {picked.company} · {picked.years > 0 ? `${picked.years} yrs` : "years not on file"}
                 </p>
               </div>
               <span className="shrink-0 rounded-[0.52rem] bg-brand-soft px-[0.415rem] py-[0.1rem] text-[max(0.7875rem,11px)] text-brand">{picked.score}</span>
@@ -900,9 +986,10 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
         {fOpen && (
           <FiltersPanel
             applied={f}
-            rows={rows}
+            rows={all}
             facts={facts}
             places={places}
+            status={search && <ReadStatus read={read} listed={all.length + leftIds.length} found={Math.max(search.total ?? 0, rows.length + leftIds.length + (search.more ?? 0))} />}
             onLive={setF}
             onAsk={(t) => (search?.onAsk ? search.onAsk(t) : setAsked(t))}
             onClear={() => {
@@ -999,6 +1086,25 @@ export function Ring({ score }: { score: number }) {
 const BOX = "rounded-lg border border-border bg-surface hover:border-border-strong";
 const FOCUS = "focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/30";
 
+/** How many of the people found the counts cover: still reading, stopped, or done with some who cannot be listed. */
+function ReadStatus({ read, listed, found }: { read: ReturnType<typeof useWholeRead>; listed: number; found: number }) {
+  const n = (x: number) => x.toLocaleString();
+  if (read.reading) return <>Reading {n(Math.max(0, found - read.unread))} of {n(found)}…</>;
+  if (read.unread > 0)
+    return (
+      <>
+        Counts cover {n(Math.max(0, found - read.unread))} of {n(found)}.{" "}
+        <button type="button" onClick={read.retry} className="font-medium text-brand hover:underline">Try again</button>
+      </>
+    );
+  return (
+    <>
+      {listed < found && <>{n(found - listed)} of {n(found)} not listed: repeats, no contact details, or past the list&apos;s limit. </>}
+      {read.noFacts > 0 && <>CV details could not be read for {n(read.noFacts)} people, so some filters may miss them.</>}
+    </>
+  );
+}
+
 export function FiltersPanel(props: {
   applied: Filters;
   /** What "Clear all" goes back to; a view in arrival order passes NEWEST. */
@@ -1014,6 +1120,8 @@ export function FiltersPanel(props: {
   places: PlaceIndex | null;
   /** The job's country: "Local" and "Expat" mean for this job. */
   homeCountry?: string;
+  /** How much of the list the counts cover, when it is still being read. */
+  status?: ReactNode;
 }) {
   const home = props.homeCountry ?? HOME;
   const base = props.base ?? ANY;
@@ -1032,10 +1140,11 @@ export function FiltersPanel(props: {
     setSeenApplied(applied);
     if (JSON.stringify(d) !== JSON.stringify(applied)) setD(applied);
   }
-  const n = props.rows.filter(keep(d, home, props.facts)).length;
+  const { rows, facts } = props;
+  const n = useMemo(() => rows.filter(keep(d, home, facts)).length, [rows, facts, d, home]);
   // Structured Country -> District/City -> Town for every listed person (chip card first, record fallback).
-  const rowWheres = props.rows.map((p) => whereOfPerson(p, props.facts?.get(factIdOf(p))));
-  const countryTallies = tally(rowWheres, (w) => w.country);
+  const rowWheres = useMemo(() => rows.map((p) => whereOfPerson(p, facts?.get(factIdOf(p)))), [rows, facts]);
+  const countryTallies = useMemo(() => tally(rowWheres, (w) => w.country), [rowWheres]);
   const countryOptions = distinct([...countryTallies.map(([c]) => c), ...(d.countries ?? [])]).map((c) => {
     const cnt = countryTallies.find(([x]) => x.toLowerCase() === c.toLowerCase())?.[1] ?? 0;
     return { value: c, label: `${c} (${cnt})` };
@@ -1068,9 +1177,10 @@ export function FiltersPanel(props: {
   const active = countOf(d);
   const yearsText =
     d.minYears !== null && d.maxYears !== null ? `${d.minYears} – ${d.maxYears} years` : d.minYears !== null ? `${d.minYears}+ years` : d.maxYears !== null ? `Up to ${d.maxYears} years` : "";
-  const row = (id: string, label: string, summary: string, body: ReactNode) => (
+  const row = (id: string, label: string, summary: string, body: ReactNode | (() => ReactNode)) => (
     <FRow key={id} label={label} summary={summary} open={openRow === id} onToggle={() => setOpenRow((o) => (o === id ? "" : id))}>
-      {body}
+      {/* Built only while open: a closed row over thousands of people cost time on every key. */}
+      {openRow === id && (typeof body === "function" ? body() : body)}
     </FRow>
   );
   const pend = (g: 1 | 2 | 3) =>
@@ -1097,6 +1207,9 @@ export function FiltersPanel(props: {
   const words = (k: ListKey) => {
     const label = LISTS.find(([key]) => key === k)![1];
     const v = d.lists[k] ?? [];
+    return row(k, label, v.join(", "), () => listBody(k, label, v));
+  };
+  const listBody = (k: ListKey, label: string, v: string[]): ReactNode => {
     // Tags come from what the listed candidates' chip cards (or fallback records) actually hold.
     const rowValues = props.rows.flatMap((p) => valuesOf(k, p, props.facts?.get(factIdOf(p))));
     const values = [...rowValues, ...v];
@@ -1110,6 +1223,7 @@ export function FiltersPanel(props: {
           value=""
           many={v}
           onChange={(x) => listSet(k)(v.includes(x) ? v.filter((y) => y !== x) : [...v, x])}
+          note="With no nationality on file, where they live decides. With neither on file, they count as Local and as Expat."
         />
       );
     } else if (k === "titles") {
@@ -1150,7 +1264,7 @@ export function FiltersPanel(props: {
         />
       );
     }
-    return row(k, label, v.join(", "), body);
+    return body;
   };
 
   // Slides in from the right while the list shrinks; the content keeps its width (min-w on the inner box) so nothing re-wraps.
@@ -1318,8 +1432,9 @@ export function FiltersPanel(props: {
           </div>
         </div>
 
+        {props.status && <p role="status" className="shrink-0 text-caption text-ink-3">{props.status}</p>}
         <div className="flex shrink-0 items-center gap-4 pt-1">
-          <span className="ml-auto text-[max(0.875rem,12px)] text-ink-2">{n === 1 ? "1 person matches" : `${n} people match`}</span>
+          <span className="ml-auto shrink-0 text-[max(0.875rem,12px)] text-ink-2">{n === 1 ? "1 person matches" : `${n} people match`}</span>
           <button
             type="button"
             onClick={() => props.onApply(d)}

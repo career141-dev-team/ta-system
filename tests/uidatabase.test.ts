@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Candidate } from "../src/data/types";
 import { limitAsked } from "../src/lib/chipSearchClient";
+import { everyone, nextBatch } from "../apps/new-ui/src/app/openings/[id]/wholeList";
 import { MAX_TURNS, moreOf, oneEach, readPage, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf, searchStart, countFits, cleanReply } from "../src/lib/uiDatabase";
 import { AGE_BANDS, ANY, CHIP_LEVELS, chipsOf, countOf, keep, readFilters, valuesOf, type ChipFacts, type Filters } from "../apps/new-ui/src/app/openings/[id]/filters";
 import type { Person } from "../apps/new-ui/src/app/database/aura";
@@ -160,11 +161,47 @@ ok("every match a page at a time, one row per person, the chat id kept (2 Dec 20
   assert.equal(readPage({ q: "x" }), null);
   const page = readPage({ page: [["a", 200, 1, "why"], [5, 1, 0, ""], ["", 1, 0, ""], ...Array.from({ length: 80 }, (_, i) => [`p${i}`, 50, 0, ""])] })!;
   assert.deepEqual(page[0], ["a", 99, 1, "why"]);
-  assert.ok(page.length <= 60);
+  assert.equal(page.length, 81, "82 entries, two of them unusable");
+  assert.equal(readPage({ page: Array.from({ length: 300 }, (_, i) => [`p${i}`, 50, 0, ""]) })!.length, 200, "never more than 200 in one request");
   const rows = oneEach([{ name: "Shashika K", company: "Little Lion" }, { name: "shashika k ", company: "Little Lion" }, { name: "Shashika K", company: "Other" }, { name: "", company: "" }, { name: "", company: "" }]);
   assert.equal(rows.length, 4);
   assert.equal((readSearchBody({ q: "x", chatId: "c_1" }) as { body: { chatId?: string } }).body.chatId, "c_1");
   assert.ok(route.includes("readPage(body)") && route.includes("chatId"));
+});
+
+ok("See all filters cover everyone found, not the 60 loaded (24 Dec 2026)", () => {
+  const someone = (i: number, over: Partial<Person> = {}): Person => ({ id: `c${i}`, name: `Person ${i}`, title: "Executive", company: `Firm ${i}`, city: "Colombo, Sri Lanka", years: 12, notice: Number.NaN, tags: [], score: 99 - (i % 60), why: "", ...over }) as Person;
+  const found = Array.from({ length: 1390 }, (_, i) => someone(i, i === 900 ? { city: "Nuwara Eliya, Sri Lanka", years: 5 } : i % 10 === 0 ? { city: "Kandy, Sri Lanka" } : {}));
+  const loaded = found.slice(0, 60);
+  const rest = moreOf(found.slice(60).map((p) => ({ id: p.id, fit: p.score })));
+  // Read the way the page does: batch after batch until none is left.
+  const asked = new Set<string>();
+  const read: Person[] = [];
+  let trips = 0;
+  for (let b = nextBatch(rest, asked); b.length; b = nextBatch(rest, asked)) {
+    assert.equal(readPage({ page: b })!.length, b.length, "the server reads the whole batch");
+    for (const [id] of b) { asked.add(id); read.push(found[Number(id.slice(1))]); }
+    trips++;
+  }
+  assert.equal(trips, 7);
+  const all = everyone(loaded, read, []);
+  assert.deepEqual(all.map((p) => p.id), found.map((p) => p.id), "the search's own order, everyone once");
+  const eliya = keep({ ...ANY, where: ["Nuwara Eliya"], minYears: 2, maxYears: 8 });
+  assert.equal(loaded.filter(eliya).length, 0, "the old fault: nobody in the first 60");
+  assert.deepEqual(all.filter(eliya).map((p) => p.id), ["c900"]);
+  const kandy = all.filter(keep({ ...ANY, where: ["Kandy"] }));
+  assert.equal(kandy.length, 138);
+  assert.deepEqual(kandy.map((p) => p.id), found.filter((p) => p.city.startsWith("Kandy")).map((p) => p.id), "filtering never reorders");
+  // Repeats, a person already shortlisted, a page loaded by See more after it was read, and unnamed people.
+  const twice = everyone(loaded, [found[59], someone(5000, { name: "person 1 ", company: "firm 1" }), found[60], found[61], someone(1, { id: "n1", name: "Unnamed candidate" }), someone(1, { id: "n2", name: "Unnamed candidate" })], ["c61"]);
+  assert.deepEqual(twice.slice(60).map((p) => p.id), ["c60", "n1", "n2"]);
+});
+
+ok("reading everyone for the filters is not a new search and is never saved into the chat (24 Dec 2026)", () => {
+  const dbView = fs.readFileSync("apps/new-ui/src/app/database/DatabaseView.tsx", "utf8");
+  const fn = dbView.slice(dbView.indexOf("const readRest ="), dbView.indexOf("/** What to ask next"));
+  assert.ok(fn.includes("searchLive({ page: rows }, signal)"));
+  assert.ok(!/record\(|setThreads|begin\(/.test(fn), "no chat history, and not the chat's Stop button");
 });
 
 ok("see all shows full result count; See more with remaining balance lives at the bottom of See all (7 Dec 2026)", () => {
