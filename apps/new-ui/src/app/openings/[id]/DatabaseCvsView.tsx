@@ -32,6 +32,8 @@ import {
   SHOW_PENDING,
   SORTS,
   bySort,
+  chipCountryMatches,
+  chipPlaceMatches,
   chipsOf,
   countOf,
   distinct,
@@ -53,7 +55,7 @@ import {
 } from "./filters";
 import { HOME } from "../createRules";
 import type { MoreRow } from "../../database/live";
-import { SHOW_STEP, everyone, nextBatch } from "./wholeList";
+import { SHOW_STEP, everyone, nextBatches } from "./wholeList";
 import { usePlaces } from "@/lib/places";
 import type { PlaceIndex } from "@/lib/lkPlacesCore";
 
@@ -279,7 +281,7 @@ const fromSearch = (p: Person): Person => {
 type WholeRead = { key: string; asked: Set<string>; people: Person[]; facts: Map<string, ChipFacts>; noFacts: number; failed: boolean };
 const nothingRead = (key: string): WholeRead => ({ key, asked: new Set(), people: [], facts: new Map(), noFacts: 0, failed: false });
 
-/** Reads the rest of a search's people, one batch at a time, while `on`. A new list starts again; leaving stops it. */
+/** Reads the rest of a search's people, two batches at a time, while `on`. A new list starts again; leaving stops it. */
 function useWholeRead(search: SearchResults | undefined, on: boolean) {
   const key = search?.listKey ?? "";
   const rest = search?.rest;
@@ -287,33 +289,41 @@ function useWholeRead(search: SearchResults | undefined, on: boolean) {
   const [held, setHeld] = useState<WholeRead>(() => nothingRead(key));
   if (held.key !== key) setHeld(nothingRead(key));
   const read = held.key === key ? held : nothingRead(key);
-  const batch = useMemo(() => (held.key === key ? nextBatch(rest, held.asked) : []), [held, key, rest]);
+  const batches = useMemo(() => (held.key === key ? nextBatches(rest, held.asked) : []), [held, key, rest]);
   const failed = held.failed;
   useEffect(() => {
-    if (!on || !readRest || failed || !batch.length) return;
+    if (!on || !readRest || failed || !batches.length) return;
     const stop = new AbortController();
+    const twice = async <T,>(call: () => Promise<T | null>) => (await call()) ?? (stop.signal.aborted ? null : await call());
     void (async () => {
-      const twice = async <T,>(call: () => Promise<T | null>) => (await call()) ?? (stop.signal.aborted ? null : await call());
-      const found = await twice(() => readRest(batch, stop.signal));
-      if (stop.signal.aborted) return;
-      if (!found) return setHeld((h) => (h.key === key ? { ...h, failed: true } : h));
-      const people = found.map(fromSearch);
-      const facts = people.length ? await twice(() => chipFacts<ChipFacts>(null, people.map((p) => p.id))) : {};
-      if (stop.signal.aborted) return;
-      setHeld((h) =>
-        h.key !== key
-          ? h
-          : {
-              ...h,
-              asked: new Set([...h.asked, ...batch.map((r) => r[0])]),
-              people: [...h.people, ...people],
-              facts: new Map([...h.facts, ...Object.entries(facts ?? {})]),
-              noFacts: h.noFacts + (facts ? 0 : people.length),
-            },
+      // The people and their CV card details are asked for together (24 Dec 2026: 3,000 people took 42 s one after the other).
+      const got = await Promise.all(
+        batches.map(async (batch) => {
+          const [found, facts] = await Promise.all([
+            twice(() => readRest(batch, stop.signal)),
+            twice(() => chipFacts<ChipFacts>(null, batch.map((r) => r[0]))),
+          ]);
+          return { batch, found, facts };
+        }),
       );
+      if (stop.signal.aborted) return;
+      // A batch after a failed one is read again later, so people stay in the search's order.
+      const bad = got.findIndex((g) => !g.found);
+      const good = bad < 0 ? got : got.slice(0, bad);
+      setHeld((h) => {
+        if (h.key !== key) return h;
+        const next: WholeRead = { ...h, asked: new Set(h.asked), people: [...h.people], facts: new Map(h.facts), failed: bad >= 0 };
+        for (const { batch, found, facts } of good) {
+          for (const r of batch) next.asked.add(r[0]);
+          next.people.push(...found!.map(fromSearch));
+          for (const [id, f] of Object.entries(facts ?? {})) next.facts.set(id, f);
+          if (!facts) next.noFacts += found!.length;
+        }
+        return next;
+      });
     })();
     return () => stop.abort();
-  }, [on, readRest, failed, batch, key]);
+  }, [on, readRest, failed, batches, key]);
   const unread = readRest ? (rest ?? []).filter((r) => !read.asked.has(r[0])).length : 0;
   return { ...read, unread, reading: on && unread > 0 && !read.failed, retry: () => setHeld((h) => ({ ...h, failed: false })) };
 }
@@ -442,7 +452,8 @@ export default function DatabaseCvsView({ search }: { search?: SearchResults }) 
         const years = facts.get(factIdOf(p))?.years ?? 0;
         return p.years > 0 || !(years > 0) ? p : { ...p, years };
       });
-  }, [asked, wide, all, rows, f, facts, fromSearchPage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the place rules read the list useAllPlaces holds
+  }, [asked, wide, all, rows, f, facts, fromSearchPage, places]);
   const shown = wide ? matched.slice(0, visible.n) : matched;
   const picked = shown.find((p) => p.id === pickedId) ?? shown[0];
   const open = rows.filter((p) => !CLAIMED[p.id]).length;
@@ -1140,19 +1151,21 @@ export function FiltersPanel(props: {
     setSeenApplied(applied);
     if (JSON.stringify(d) !== JSON.stringify(applied)) setD(applied);
   }
-  const { rows, facts } = props;
-  const n = useMemo(() => rows.filter(keep(d, home, facts)).length, [rows, facts, d, home]);
+  // `places` is in the memos because the place rules read its list once it has loaded (useAllPlaces).
+  const { rows, facts, places } = props;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the place rules read the list useAllPlaces holds
+  const n = useMemo(() => rows.filter(keep(d, home, facts)).length, [rows, facts, d, home, places]);
   // Structured Country -> District/City -> Town for every listed person (chip card first, record fallback).
-  const rowWheres = useMemo(() => rows.map((p) => whereOfPerson(p, facts?.get(factIdOf(p)))), [rows, facts]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the place rules read the list useAllPlaces holds
+  const rowWheres = useMemo(() => rows.map((p) => whereOfPerson(p, facts?.get(factIdOf(p)))), [rows, facts, places]);
   const countryTallies = useMemo(() => tally(rowWheres, (w) => w.country), [rowWheres]);
   const countryOptions = distinct([...countryTallies.map(([c]) => c), ...(d.countries ?? [])]).map((c) => {
     const cnt = countryTallies.find(([x]) => x.toLowerCase() === c.toLowerCase())?.[1] ?? 0;
     return { value: c, label: `${c} (${cnt})` };
   });
-  const pickedCountries = new Set((d.countries ?? []).map((c) => c.toLowerCase()));
-  const scopedWheres = pickedCountries.size
-    ? rowWheres.filter((w) => !!w.country && pickedCountries.has(w.country.toLowerCase()))
-    : rowWheres;
+  const scoped = rows
+    .map((p, i) => ({ p, w: rowWheres[i] }))
+    .filter(({ p }) => !d.countries?.length || d.countries.some((c) => chipCountryMatches(p, facts?.get(factIdOf(p)), c)));
   const toggleCountry = (c: string) => {
     const cur = d.countries ?? [];
     const next = cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c];
@@ -1408,7 +1421,15 @@ export function FiltersPanel(props: {
               "city",
               "District / City",
               d.where.map((w) => { const x = districtOf(w); return x && x !== w ? `${w}, ${x}` : w; }).join(" · "),
-              <LocationSearch values={d.where} onChange={(v) => set("where", v)} wheres={scopedWheres} selectedCountries={d.countries ?? []} />,
+              () => (
+                <LocationSearch
+                  values={d.where}
+                  onChange={(v) => set("where", v)}
+                  wheres={scoped.map((x) => x.w)}
+                  countOf={(place) => scoped.filter(({ p }) => chipPlaceMatches(p, facts?.get(factIdOf(p)), place)).length}
+                  selectedCountries={d.countries ?? []}
+                />
+              ),
             )}
             {words("nationality")}
             {words("workedIn")}
@@ -1458,7 +1479,7 @@ const tally = (ws: Where[], pick: (w: Where) => string | null) => {
   return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 };
 
-function LocationSearch(props: { values: string[]; onChange: (v: string[]) => void; wheres: Where[]; selectedCountries: string[] }) {
+function LocationSearch(props: { values: string[]; onChange: (v: string[]) => void; wheres: Where[]; countOf: (place: string) => number; selectedCountries: string[] }) {
   const [q, setQ] = useState("");
   const low = (x: string) => x.toLowerCase();
   const t = low(q.trim());
@@ -1472,7 +1493,8 @@ function LocationSearch(props: { values: string[]; onChange: (v: string[]) => vo
 
   const primaryList = tally(ws, primaryOf).map(([v, n]) => ({
     value: v,
-    hint: `${primaryKind(v)} · ${n}`,
+    hint: primaryKind(v),
+    n,
     parentDistrict: null as string | null,
   }));
 
@@ -1486,10 +1508,10 @@ function LocationSearch(props: { values: string[]; onChange: (v: string[]) => vo
   const townsIn = (subset: Where[]) =>
     tally(subset, (w) => (w.town && (!w.district || low(w.town) !== low(w.district)) ? w.town : null)).map(([v, n]) => {
       const parent = townParent.get(low(v)) ?? null;
-      return { value: v, hint: parent ? `${parent} · ${n}` : `Town · ${n}`, parentDistrict: parent };
+      return { value: v, hint: parent ?? "Town", n, parentDistrict: parent };
     });
 
-  let list: { value: string; hint: string; parentDistrict: string | null }[];
+  let list: { value: string; hint: string; n: number; parentDistrict: string | null }[];
   if (!t) {
     const inPickedDistrict = ws.filter((w) => !!w.district && picked.has(low(w.district)));
     const seen = new Set<string>();
@@ -1504,7 +1526,8 @@ function LocationSearch(props: { values: string[]; onChange: (v: string[]) => vo
       return !seen.has(k) && seen.add(k) && k.includes(t);
     });
   }
-  list = list.filter((o) => !picked.has(low(o.value))).slice(0, t ? 10 : 12);
+  // The number beside a place is what picking it gives, by the filter's own rule (24 Dec 2026).
+  list = list.filter((o) => !picked.has(low(o.value))).slice(0, t ? 10 : 12).map((o) => ({ ...o, n: props.countOf(o.value) }));
 
   const add = (o: { value: string; parentDistrict: string | null }) => {
     // Drilling from District -> Town replaces the parent District so the filter narrows instead of staying wide.
@@ -1552,7 +1575,7 @@ function LocationSearch(props: { values: string[]; onChange: (v: string[]) => vo
               className="flex w-full items-center gap-2 rounded-sm px-3 py-1.5 text-left text-small text-ink hover:bg-surface-2"
             >
               {o.value}
-              {o.hint && <span className="text-ink-3">{o.hint}</span>}
+              <span className="text-ink-3">{o.hint} · {o.n.toLocaleString()}</span>
             </button>
           </li>
         ))}

@@ -6,6 +6,8 @@ import type { MoreRow } from "../../database/live";
 
 /** How many ids go in one background read; the server reads no more than this at a time. */
 export const READ_BATCH = 200;
+/** Batches read at the same time: enough to halve the wait, few enough to leave the server to everyone else. */
+export const READ_LANES = 2;
 /** How many matches are drawn at a time. */
 export const SHOW_STEP = 60;
 
@@ -15,13 +17,15 @@ const nameKey = (p: Person) => {
   return !name || name === "unnamed candidate" ? "" : `${name}|${p.company.trim().toLowerCase()}`;
 };
 
-/** The next ids to read: in search order, leaving out the ones already asked for. */
-export const nextBatch = (rest: MoreRow[] | undefined, asked: ReadonlySet<string>): MoreRow[] => {
-  const out: MoreRow[] = [];
+/** The next batches to read together: in search order, leaving out the ids already asked for. */
+export const nextBatches = (rest: MoreRow[] | undefined, asked: ReadonlySet<string>): MoreRow[][] => {
+  const out: MoreRow[][] = [];
   for (const r of rest ?? []) {
     if (asked.has(r[0])) continue;
-    out.push(r);
-    if (out.length === READ_BATCH) break;
+    const last = out.at(-1);
+    if (last && last.length < READ_BATCH) last.push(r);
+    else if (out.length < READ_LANES) out.push([r]);
+    else break;
   }
   return out;
 };
