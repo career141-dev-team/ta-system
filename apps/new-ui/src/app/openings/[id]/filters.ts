@@ -434,8 +434,10 @@ export function whereOfPerson(
   p: { city?: string | null; country?: string | null },
   chip?: ChipFacts,
 ): { country: string | null; district: string | null; town: string | null } {
-  if (chip?.where && (chip.where.country || chip.where.district || chip.where.town)) return chip.where;
-  const country = chip?.places.find((pl) => isCountry(pl)) ?? p.country ?? countryIn(p.city) ?? null;
+  // A card that knows only the country still leaves the record's own words to say the town: the filter reads them
+  // (chipPlaceMatches), so the menu must too (24 Dec 2026: "Nuwara Eliya 16" gave 24 people).
+  if (chip?.where && (chip.where.district || chip.where.town)) return chip.where;
+  const country = chip?.where?.country ?? chip?.places.find((pl) => isCountry(pl)) ?? p.country ?? countryIn(p.city) ?? null;
   const raw = (p.city ?? "").replace(/\([^)]*\)/g, " ").split(/[,/|]/).map((s) => s.trim()).filter((s) => s && !STREET.test(s));
   const dist = raw.map((part) => districtOf(part)).find(Boolean) ?? null;
   const first = raw[0] ?? null;

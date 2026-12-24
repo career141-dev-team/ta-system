@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Candidate } from "../src/data/types";
 import { limitAsked } from "../src/lib/chipSearchClient";
-import { everyone, nextBatch } from "../apps/new-ui/src/app/openings/[id]/wholeList";
+import { READ_LANES, everyone, nextBatches } from "../apps/new-ui/src/app/openings/[id]/wholeList";
 import { MAX_TURNS, moreOf, oneEach, readPage, byEducation, educationAsked, markCvs, personOf, readSearchBody, asNear, townOf, searchStart, countFits, cleanReply } from "../src/lib/uiDatabase";
-import { AGE_BANDS, ANY, CHIP_LEVELS, chipsOf, countOf, keep, readFilters, valuesOf, type ChipFacts, type Filters } from "../apps/new-ui/src/app/openings/[id]/filters";
+import { AGE_BANDS, ANY, CHIP_LEVELS, chipsOf, countOf, chipPlaceMatches, keep, readFilters, valuesOf, whereOfPerson, type ChipFacts, type Filters } from "../apps/new-ui/src/app/openings/[id]/filters";
 import type { Person } from "../apps/new-ui/src/app/database/aura";
 
 let n = 0;
@@ -177,13 +177,17 @@ ok("See all filters cover everyone found, not the 60 loaded (24 Dec 2026)", () =
   // Read the way the page does: batch after batch until none is left.
   const asked = new Set<string>();
   const read: Person[] = [];
-  let trips = 0;
-  for (let b = nextBatch(rest, asked); b.length; b = nextBatch(rest, asked)) {
-    assert.equal(readPage({ page: b })!.length, b.length, "the server reads the whole batch");
-    for (const [id] of b) { asked.add(id); read.push(found[Number(id.slice(1))]); }
-    trips++;
+  let rounds = 0, requests = 0;
+  for (let got = nextBatches(rest, asked); got.length; got = nextBatches(rest, asked)) {
+    assert.ok(got.length <= READ_LANES);
+    for (const batch of got) {
+      assert.equal(readPage({ page: batch })!.length, batch.length, "the server reads the whole batch");
+      for (const [id] of batch) { asked.add(id); read.push(found[Number(id.slice(1))]); }
+      requests++;
+    }
+    rounds++;
   }
-  assert.equal(trips, 7);
+  assert.deepEqual([requests, rounds], [7, 4], "1,330 people: 7 requests, two at a time");
   const all = everyone(loaded, read, []);
   assert.deepEqual(all.map((p) => p.id), found.map((p) => p.id), "the search's own order, everyone once");
   const eliya = keep({ ...ANY, where: ["Nuwara Eliya"], minYears: 2, maxYears: 8 });
@@ -195,6 +199,21 @@ ok("See all filters cover everyone found, not the 60 loaded (24 Dec 2026)", () =
   // Repeats, a person already shortlisted, a page loaded by See more after it was read, and unnamed people.
   const twice = everyone(loaded, [found[59], someone(5000, { name: "person 1 ", company: "firm 1" }), found[60], found[61], someone(1, { id: "n1", name: "Unnamed candidate" }), someone(1, { id: "n2", name: "Unnamed candidate" })], ["c61"]);
   assert.deepEqual(twice.slice(60).map((p) => p.id), ["c60", "n1", "n2"]);
+});
+
+ok("the number beside a place is what picking it gives (24 Dec 2026)", () => {
+  const card = (where: ChipFacts["where"], places: string[]) => ({ gender: null, places, hasSubCountryPlace: !!where?.district, where, level: null, age: null, years: null, noticeDays: null, nationality: null, languages: [], skills: [], quals: [], companyTypes: [], workedIn: [] }) as ChipFacts;
+  const p = (city: string) => ({ city, country: null });
+  // Live: the card knew only "Sri Lanka", the record said the town. Picked by the filter, missing from the menu.
+  const onlyCountry = card({ country: "Sri Lanka", district: null, town: null }, ["Sri Lanka"]);
+  assert.deepEqual(whereOfPerson(p("Hatton"), onlyCountry), { country: "Sri Lanka", district: "Nuwara Eliya", town: "Hatton" });
+  assert.equal(chipPlaceMatches(p("Hatton"), onlyCountry, "Nuwara Eliya"), true);
+  // A card that names the district still wins over the record's words, in both.
+  const kandy = card({ country: "Sri Lanka", district: "Kandy", town: null }, ["Kandy", "Sri Lanka"]);
+  assert.equal(whereOfPerson(p("Colombo"), kandy).district, "Kandy");
+  assert.equal(chipPlaceMatches(p("Colombo"), kandy, "Colombo"), false);
+  const view = fs.readFileSync("apps/new-ui/src/app/openings/[id]/DatabaseCvsView.tsx", "utf8");
+  assert.ok(view.includes("countOf={(place) => scoped.filter(({ p }) => chipPlaceMatches("), "the menu counts by the filter's own rule");
 });
 
 ok("reading everyone for the filters is not a new search and is never saved into the chat (24 Dec 2026)", () => {
