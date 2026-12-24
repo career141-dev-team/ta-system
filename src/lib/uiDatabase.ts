@@ -45,7 +45,8 @@ export function readSearchBody(body: unknown): { ok: true; body: SearchBody } | 
  * and asks for them a page at a time.
  */
 export type MoreRow = [string, number, number, string];
-export const PAGE = 60;
+/** Most ids one page request reads. The list asks for 60; the filters read everyone found, 200 at a time (24 Dec 2026). */
+export const PAGE = 200;
 export const moreOf = (list: { id: string; fit: number; tier?: string; reason?: string }[]): MoreRow[] =>
   list.map((c) => [c.id, c.fit, c.tier === "unconfirmed" ? 1 : 0, (c.reason ?? "").slice(0, 180)]);
 export function readPage(body: unknown): MoreRow[] | null {

@@ -86,6 +86,12 @@ async function searchLive(body: { q: string; mode: "natural" | "boolean"; full?:
   return got ?? { ok: false, message: NO_LINE };
 }
 const cardsOf = (a: LiveAnswer, skip = "") => a.rows.filter((r) => r.id !== skip).map((r) => personOf(r, r.hasCv ? cvUrl({ candidate: r.id }) : undefined));
+/** People the search found but has not loaded, read for the filters (24 Dec 2026). Not loadMore: that saves
+ *  everyone it loads into the chat, and its request belongs to the chat's Stop button. null = could not be read. */
+const readRest = async (rows: MoreRow[], signal: AbortSignal): Promise<Person[] | null> => {
+  const a = await searchLive({ page: rows }, signal);
+  return a.ok ? cardsOf(a) : null;
+};
 /** What to ask next, read from this answer (owner, 28 Nov 2026: the same three were always shown):
  *  narrow by what varies among these people (their town, notice, fit), then act on them. */
 const liveNext = (people: Person[], asked = "") => {
@@ -988,6 +994,9 @@ ${t}` : t;
           more: (step ? step.more : allTurn.more)?.length ?? 0,
           loadingMore,
           onMore: thread && (step ? step.more : allTurn.more)?.length ? () => void loadMore(thread.id, seeAll) : undefined,
+          rest: step ? step.more : allTurn.more,
+          readRest: live ? readRest : undefined,
+          listKey: JSON.stringify([seeAll, ...steps.map((x) => x.words)]),
           narrowedBy: steps.map((x) => x.words),
           narrowing,
           onUnnarrow: (from) => setNarrows((n) => ({ ...n, [seeAll]: (n[seeAll] ?? []).slice(0, from) })),
