@@ -138,8 +138,7 @@ export default function TellButton() {
       {/* Sits right beside the search box, in the
           search box's own look so it belongs to the bar; it only stands out while a
           picture is being dragged. */}
-      <div className="flex min-w-0 flex-1 px-2 max-lg:justify-end">
-        <span className="flex-1 max-lg:hidden" />
+      <div className="ml-auto flex shrink-0 items-center px-2">
         <button
           ref={button}
           type="button"
@@ -154,12 +153,12 @@ export default function TellButton() {
           title="Tell us what is wrong or what you need. Drag a screenshot here, or press Ctrl+V."
           aria-label="Tell us - drop a screenshot, record a voice note or type"
           className={
-            "flex h-[max(2.875rem,36px)] shrink-0 items-center gap-2 rounded-full pl-1.5 pr-[max(1rem,12px)] transition-[transform,background-color,box-shadow] max-md:pr-1.5 " +
+            "flex h-[max(2.875rem,36px)] shrink-0 items-center gap-2 rounded-full pl-1.5 pr-[max(1rem,12px)] transition-[transform,background-color,box-shadow] max-[1680px]:pr-1.5 " +
             (drag ? "bg-brand-soft ring-2 ring-brand " + (over ? "scale-110" : "scale-105") : "bg-surface-2 hover:bg-brand-tint")
           }
         >
           <Bucket className="size-[max(2.125rem,28px)]" />
-          <span className="pointer-events-none whitespace-nowrap text-[max(1rem,14.5px)] text-ink-2 max-md:hidden">{drag ? "Drop it here" : "Tell us"}</span>
+          <span className="pointer-events-none whitespace-nowrap text-[max(1rem,14.5px)] text-ink-2 max-[1680px]:hidden">{drag ? "Drop it here" : "Tell us"}</span>
         </button>
       </div>
       {/* The bucket, while a picture is being dragged and the panel (with its own) is shut. */}

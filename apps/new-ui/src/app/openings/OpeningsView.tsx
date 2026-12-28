@@ -20,8 +20,10 @@ import { OPENINGS, ORDER, STATUS, TARGET, inList, type List, type Opening } from
 // page); "New opening" opens the sheet where AURA reads a brief. Rules in ./data.ts.
 
 import { JoinSection, RequestOpening, RequestsChip } from "./AccessPanels";
+import { BULK_STATUSES, STATUS_PREVIEW_NOTE, STATUS_TO_BACKEND } from "./BulkClientStatus";
 const Spotlight = dynamic(() => import("./Spotlight"));
 const NewOpening = dynamic(() => import("./NewOpening"));
+const BulkClientStatus = dynamic(() => import("./BulkClientStatus").then((m) => m.BulkClientStatus));
 
 /** Placeholder for `opening.manage`: a lead or admin may send an opening to the Bin. */
 type Tab = "all" | List;
@@ -65,9 +67,11 @@ export default function OpeningsView() {
   const setSort = (v: Sort) => set({ sort: v });
   const [spot, setSpot] = useState(false);
   const [sheet, setSheet] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ bold?: string; rest: string; n: number } | null>(null);
+  const [bulk, setBulk] = useState<{ client: string; status: "active" | "hold" | "placed" | "lost" } | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [toast, setToast] = useState<{ bold?: string; rest: string; n: number; warn?: boolean } | null>(null);
   // Signed in: the old TA System answers each press in its own words (openingsLive.ts, D9).
-  const tell = (rest: string, bold?: string) => setToast({ bold, rest, n: Date.now() });
+  const tell = (rest: string, bold?: string, warn?: boolean) => setToast({ bold, rest, n: Date.now(), warn });
   // Signed in: the old New opening page's clients and TAs, read when the sheet opens.
   const [form, setForm] = useState<OpeningForm | null>(null);
   useEffect(() => {
@@ -131,6 +135,44 @@ export default function OpeningsView() {
     setToast({ bold: o.title, rest: " is in the Bin for 7 days. Anyone on the desk can put it back from the Bin.", n: ++said.current });
   };
 
+  // Bulk status change by client: live goes through /api/ui/openings do:statusMany (same
+  // per-opening permission check & TA bell as changing one opening).
+  const applyBulkStatus = async (pickedClient: string, ids: string[], nextStatus: "active" | "hold" | "placed" | "lost") => {
+    if (!ids.length) return;
+    if (live) {
+      setBulkBusy(true);
+      try {
+        const res = await sendOpenings({ do: "statusMany", openingIds: ids, status: STATUS_TO_BACKEND[nextStatus] });
+        tell(res.message, undefined, !res.ok);
+        if (res.ok) setBulk(null);
+      } finally {
+        setBulkBusy(false);
+      }
+      return;
+    }
+    const idSet = new Set(ids);
+    setRows((r) => r.map((x) => (idSet.has(x.id) ? { ...x, status: nextStatus, note: STATUS_PREVIEW_NOTE[nextStatus] } : x)));
+    setBulk(null);
+    setToast({
+      bold: `${ids.length} ${ids.length === 1 ? "position" : "positions"}`,
+      rest: ` for ${pickedClient} marked ${STATUS[nextStatus].label}.`,
+      n: ++said.current,
+    });
+  };
+  const canBulk = rows.length > 0 && (me.lead || rows.some((o) => o.team.includes(me.first)));
+  const clientRowsCount = client ? rows.filter((o) => o.client === client).length : 0;
+  const clientActiveCount = client ? rows.filter((o) => o.client === client && o.status === "active").length : 0;
+  const clientHoldCount = client ? rows.filter((o) => o.client === client && o.status === "hold").length : 0;
+  const barCount =
+    tab === "hold"
+      ? { n: clientHoldCount, label: "On hold" }
+      : clientActiveCount > 0
+        ? { n: clientActiveCount, label: "Active" }
+        : clientHoldCount > 0
+          ? { n: clientHoldCount, label: "On hold" }
+          : { n: clientRowsCount, label: clientRowsCount === 1 ? "position" : "positions" };
+  const quickBulkStatus: "active" | "hold" = tab === "hold" || (client && clientActiveCount === 0 && clientHoldCount > 0) ? "active" : "hold";
+
   return (
     <div className="flex min-h-0 flex-1 flex-col px-[max(3.5rem,14px)] pt-[clamp(14px,3.3dvh,36px)] max-md:pt-12">
       {/* Tabs and tools */}
@@ -162,7 +204,7 @@ export default function OpeningsView() {
         <button
           type="button"
           onClick={() => setSpot(true)}
-          className="flex h-[max(3.25rem,40px)] w-[max(26.25rem,220px)] items-center gap-3 rounded-full bg-surface-2 pl-5 pr-3 text-left text-body text-ink-3 transition-colors hover:bg-surface-3 max-sm:w-full"
+          className="flex h-[max(3.25rem,40px)] w-[min(22rem,100%)] min-w-[14rem] max-w-[max(26.25rem,220px)] shrink items-center gap-3 rounded-full bg-surface-2 pl-5 pr-3 text-left text-body text-ink-3 transition-colors hover:bg-surface-3 max-sm:w-full"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-[max(1.1rem,15px)] shrink-0" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
@@ -195,6 +237,24 @@ export default function OpeningsView() {
           </svg>
           New opening
         </button>
+        {canBulk &&
+          (client ? (
+            <ClientBulkBar
+              client={client}
+              count={barCount.n}
+              countLabel={barCount.label}
+              onPick={(status) => setBulk({ client, status })}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setBulk({ client: "", status: quickBulkStatus })}
+              className="flex h-[max(3.25rem,40px)] items-center gap-2 rounded-full border border-border bg-surface-2 px-5 text-small font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-3"
+            >
+              <LayersIcon />
+              Update by client
+            </button>
+          ))}
       </div>
 
       {/* The lists */}
@@ -291,7 +351,18 @@ export default function OpeningsView() {
           }}
         />
       )}
-      {toast && <Toast key={toast.n} bold={toast.bold} rest={toast.rest} />}
+      {bulk && (
+        <BulkClientStatus
+          rows={rows}
+          initialClient={bulk.client}
+          initialStatus={bulk.status}
+          canManage={canBin}
+          busy={bulkBusy}
+          onApply={(pickedClient, ids, nextStatus) => void applyBulkStatus(pickedClient, ids, nextStatus)}
+          onClose={() => !bulkBusy && setBulk(null)}
+        />
+      )}
+      {toast && <Toast key={toast.n} bold={toast.bold} rest={toast.rest} warn={toast.warn} />}
     </div>
   );
 }
@@ -491,6 +562,72 @@ const GlobeIcon = () => (
     <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
   </svg>
 );
+
+const LayersIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0" aria-hidden="true">
+    <path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" />
+  </svg>
+);
+
+/** Inline bar next to New opening when a client filter is active. */
+function ClientBulkBar({
+  client,
+  count,
+  countLabel,
+  onPick,
+}: {
+  client: string;
+  count: number;
+  countLabel: string;
+  onPick: (status: "active" | "hold" | "placed" | "lost") => void;
+}) {
+  const { open, setOpen, root, panel, shown } = useLiftMenu();
+  return (
+    <div
+      ref={root}
+      className="relative flex h-[max(3.25rem,40px)] items-center gap-2.5 rounded-full border border-border-strong bg-surface pl-4 pr-1.5 shadow-card"
+    >
+      <span className="max-w-[12rem] truncate text-small font-medium text-ink">{client}</span>
+      <span className="text-caption text-ink-3">
+        {count} {countLabel}
+      </span>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className="flex h-[max(2.35rem,32px)] items-center gap-1.5 rounded-full bg-surface-2 px-3.5 text-small font-medium text-ink transition-colors hover:bg-surface-3"
+      >
+        Change status
+        <span aria-hidden="true" className="text-caption text-ink-3">▾</span>
+      </button>
+      {shown && (
+        <div
+          ref={panel}
+          role="menu"
+          aria-label={`Change ${client} status`}
+          className="absolute right-0 top-full z-30 mt-2 flex min-w-[11rem] flex-col gap-0.5 rounded-lg bg-surface p-1.5 shadow-float ring-1 ring-border/60"
+        >
+          {BULK_STATUSES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onPick(s);
+              }}
+              className="flex items-center gap-2.5 rounded-sm px-3 py-2 text-left text-small text-ink transition-colors hover:bg-surface-2"
+            >
+              <span className={"size-2 shrink-0 rounded-full " + STATUS[s].dot} aria-hidden="true" />
+              {STATUS[s].label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** "Show" which lists, then client, TA and sort (owner's popover). */
 function Filters(p: {

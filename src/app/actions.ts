@@ -13,11 +13,13 @@ import {
   binOpeningNamed as binOpeningShared,
   binOpenings,
   decideOn,
+  OPENING_STATUSES,
   writeOpeningStatus,
   writeWorkingStage,
   type OpeningStatusValue,
   type OpeningWriteDeps,
 } from "@/lib/openings/writes";
+import { OPENING_STATUS_LABEL } from "@/lib/openingStatus";
 import { decideAccess, requestAccess, writeOpeningDetails, writeOpeningTeam } from "@/lib/openings/admin";
 import {
   amendJdText as amendJdShared,
@@ -1985,6 +1987,15 @@ export async function setOpeningStatus(formData: FormData) {
   const openingId = String(formData.get("openingId"));
   const status = String(formData.get("status")) as OpeningStatusValue;
   await write(() => writeOpeningStatus(user, openingId, status, OPENING_DEPS));
+}
+
+export async function setOpeningsStatus(formData: FormData) {
+  const status = String(formData.get("status") ?? "") as OpeningStatusValue;
+  if (!OPENING_STATUSES.includes(status)) return fail("Pick a valid status.");
+  const ids = [...new Set(formData.getAll("openingIds").map(String).filter(Boolean))];
+  if (ids.length === 0) return fail("Tick at least one opening.");
+  const r = await eachInline(ids, (openingId) => setOpeningStatus(one(formData, { openingId, status })));
+  await (r.ok ? (r.notOk ? note : done) : fail)(bulkSummary(r, `marked ${OPENING_STATUS_LABEL[status]}`));
 }
 
 export async function setWorkingStage(formData: FormData) {

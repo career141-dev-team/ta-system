@@ -20,6 +20,8 @@ ok("a button carries only its old form's fields; the team may be a list", () => 
   assert.equal(readUiBody(OPENING_ACTIONS, { do: "create", title: "x", priority: "1" }).ok, false);
   assert.equal(readUiBody(OPENING_ACTIONS, { do: "bin", openingId: ["a", "b"] }).ok, false);
   assert.equal(readUiBody(OPENING_ACTIONS, { do: "drop", id: "x" }).ok, false);
+  const many = readUiBody(OPENING_ACTIONS, { do: "statusMany", openingIds: ["a", "b"], status: "on_hold" });
+  assert.ok(many.ok && many.fields.filter(([k]) => k === "openingIds").length === 2);
 });
 ok("a job abroad: country and hiring-for pass, and \"local\" is stored as that country's nationality", () => {
   const r = readUiBody(OPENING_ACTIONS, { do: "create", clientId: "c", title: "T", country: "Qatar", hiringFor: "" });
@@ -29,7 +31,7 @@ ok("a job abroad: country and hiring-for pass, and \"local\" is stored as that c
   assert.ok(fs.readFileSync("convex/ta/openings.ts", "utf8").includes('args.hiringFor === "local"'));
 });
 ok("every button runs the old action", () => {
-  for (const fn of ["createOpeningInline(form)", "createClientInline(form)", "setOpeningOnWebsite(form)", "deleteOpening", "restoreFromBin", "deleteFromBinNow"]) assert.ok(route.includes(fn), fn);
+  for (const fn of ["createOpeningInline(form)", "createClientInline(form)", "setOpeningOnWebsite(form)", "deleteOpening", "restoreFromBin", "deleteFromBinNow", "setOpeningsStatus"]) assert.ok(route.includes(fn), fn);
 });
 ok("reads are the old pages': the Bin kept from clients and viewers, the form needs opening.create", () => {
   assert.ok(route.includes('isReadOnly(user) || user.role === "client"') && route.includes("mayPurge: isDeskWide(user)"));
