@@ -65,6 +65,11 @@ const posts = [
   eq("website subject 'Application: <title>' matches the post", [web?.openingId, web?.postId], ["op_mkt", "p3"]);
   const webFwd = routeShared({ subject: "FW: Application: Head of Marketing", linkedinOnly: false }, posts);
   eq("forwarded website subject matches the post", webFwd?.postId, "p3");
+  // Live career141.com Apply form sends "Job Application: <title> — <name>" (em-dash) or "- <name>" to job@career141.com.
+  const webFormEm = routeShared({ subject: "Job Application: Head of Marketing — Nimal Perera", linkedinOnly: false }, posts);
+  eq("website form em-dash subject matches the post", [webFormEm?.openingId, webFormEm?.postId], ["op_mkt", "p3"]);
+  const webFormHyphen = routeShared({ subject: "Job Application: Head of Marketing - Nimal Perera", linkedinOnly: false }, posts);
+  eq("website form hyphen subject matches the post", [webFormHyphen?.openingId, webFormHyphen?.postId], ["op_mkt", "p3"]);
   const campaign = post("p_camp", "op_camp", "Head of Marketing", { channel: "email_campaign", campaignCode: "C141-M9K2", status: "live" });
   const coded = routeShared({ subject: "Application: Head of Marketing [C141-M9K2]", linkedinOnly: false }, [...posts, campaign]);
   eq("email campaign code beats duplicate title on cv@", [coded?.openingId, coded?.postId, coded?.how], ["op_camp", "p_camp", "campaign_code"]);

@@ -226,7 +226,7 @@ const ago = (t: number) => {
   return h < 1 ? "Applied just now" : h < 24 ? `Applied ${h} h ago` : h < 48 ? "Applied yesterday" : `Applied ${Math.floor(h / 24)} days ago`;
 };
 
-const WEBSITE_EMAIL = "cv@career141.com";
+const WEBSITE_EMAIL = "job@career141.com";
 const sourceKind = (sourceChannel?: string | null, postChannel?: Channel): "linkedin" | "email" | "meta" | "other" => {
   const s = (sourceChannel ?? "").toLowerCase();
   if (s === "email" || s === "email_campaign") return "email";
@@ -706,7 +706,7 @@ export default function LinkedInJobView() {
               emailPosts.map(renderPostItem)
             ) : (
               <li className="rounded-md border border-dashed border-border-strong bg-canvas px-[max(1.25rem,12px)] py-3">
-                <p className="text-caption text-ink-2">Track website &amp; email campaign CVs sent to <b>{WEBSITE_EMAIL}</b> with a unique code so none are missed.</p>
+                <p className="text-caption text-ink-2">Track website &amp; email campaign CVs sent to <b>{WEBSITE_EMAIL}</b> (or <b>cv@career141.com</b>) with a unique code so none are missed.</p>
                 <button type="button" onClick={() => openDialog("new", "email_campaign")} className="mt-2 text-caption font-medium text-brand hover:underline">
                   + Create campaign post
                 </button>
@@ -1373,7 +1373,7 @@ function SubjectTest({ openingId }: { openingId: string }) {
       }}
     >
       <div className="flex gap-1.5">
-        {([["cv", `Website / Email (${WEBSITE_EMAIL})`], ["linkedin", "LinkedIn"]] as const).map(([m, label]) => (
+        {([["cv", `Website / Email (${WEBSITE_EMAIL} · cv@)`], ["linkedin", "LinkedIn"]] as const).map(([m, label]) => (
           <button
             key={m}
             type="button"

@@ -81,8 +81,8 @@ const WRAPPERS: RegExp[] = [
   /^\s*(?:you\s+)?have\s+(?:a\s+)?new\s+applicants?\s+ready\s+for\s+review\s+for\s*:?\s*/i,
   /^\s*(?:your )?applicant(?:s)? for\s*:?\s*/i,
   /^\s*application (?:for|to)\s*:?\s*/i,
-  // career141.com website Apply emails use "Application: <title>" (src/lib/websiteJobs.ts).
-  /^\s*application\s*:\s*/i,
+  // career141.com website Apply form ("Job Application: <title> — <name>") and feed ("Application: <title>").
+  /^\s*(?:job\s+)?application\s*:\s*/i,
   /\s*[-–|]\s*linkedin\s*$/i,
   /\s*\|\s*(?:indeed|jobstreet|topjobs|xpress ?jobs|rozee)\s*$/i,
 ];
@@ -101,7 +101,7 @@ export function titleCandidates(subject: string): string[] {
   // "Brand Manager of Delmo"
   const ofClient = s.match(/^(.+?)\s+of\s+\S+/i);
   if (ofClient?.[1]) out.add(ofClient[1]);
-  for (const part of s.split(/\s+[-–|]\s+/)) out.add(part);
+  for (const part of s.split(/\s+[-–—|]\s+/)) out.add(part);
   // "Country Head / General Manager Sales and Marketing - Sea freight": either
   // side of a spaced slash is a title on its own.
   for (const part of s.split(/\s+\/\s+/)) out.add(part);
@@ -115,12 +115,18 @@ export function titleCandidates(subject: string): string[] {
  */
 export function wholeTitles(subject: string): string[] {
   let s = (subject ?? "").replace(/\s+/g, " ").trim();
+  const isWebJobApp = /^\s*(?:(?:re|fw|fwd)\s*:\s*)?job\s+application\s*:/i.test(s);
   for (const w of WRAPPERS) s = s.replace(w, "");
   const out = new Set<string>([s]);
   const appliedTo = s.match(/\bapplied\s+(?:to|for)\s+(.+?)(?:\s+at\s+.+)?$/i);
   if (appliedTo?.[1]) out.add(appliedTo[1]);
   const before = s.match(/^(.+?)\s+(?:from|by)\s+\S+/i);
   if (before?.[1]) out.add(before[1]);
+  // career141.com Apply form appends " — First Last" / " - First Last" after the job title.
+  if (isWebJobApp) {
+    const stripped = s.replace(/\s+[-–—]\s+[^-–—]+$/, "").trim();
+    if (stripped && stripped !== s) out.add(stripped);
+  }
   return [...out].map((x) => x.trim()).filter((x) => x.length >= 3);
 }
 
@@ -130,7 +136,7 @@ export function wholeTitles(subject: string): string[] {
  * Manufacturing Industry". The LinkedIn advert often carries only that.
  */
 export function titleHead(title: string): string {
-  return (title ?? "").split(/\s+(?:[-–|]|from)\s+/i)[0].trim();
+  return (title ?? "").split(/\s+(?:[-–—|]|from)\s+/i)[0].trim();
 }
 
 export function norm(s: string): string {

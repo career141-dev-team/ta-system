@@ -78,10 +78,11 @@ export async function unmatchedRows(ctx: QueryCtx, days = 14): Promise<Unmatched
   }
 
   // Mail intake's shared-mailbox applicants with no CV that matched no post:
-  // both linkedin@ and cv@ (website & email campaign applications, 28 Dec 2026).
-  const mailboxes: [string, "linkedin" | "email"][] = [
+  // linkedin@, cv@, and job@ (live career141.com website JOBS_RECIPIENT_EMAIL, 28 Dec 2026).
+  const mailboxes: [string, "linkedin" | "email" | "email_campaign"][] = [
     [linkedinMailbox(), "linkedin"],
     ["cv@career141.com", "email"],
+    ["job@career141.com", "email_campaign"],
   ];
   for (const [box, source] of mailboxes) {
     const msgs = await ctx.db
