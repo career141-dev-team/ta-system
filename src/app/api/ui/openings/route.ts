@@ -16,7 +16,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import {
-  createClientInline, createOpeningInline, deleteFromBinNow, deleteOpening, restoreFromBin, setOpeningOnWebsite, setOpeningStatus, updateOpening,
+  createClientInline, createOpeningInline, deleteFromBinNow, deleteOpening, restoreFromBin, setOpeningOnWebsite, setOpeningsStatus, setOpeningStatus, updateOpening,
 } from "@/app/actions";
 import { primeStore } from "@/data/prime";
 import { isConvex } from "@/data/mode";
@@ -108,7 +108,7 @@ export async function POST(req: Request) {
       }
       default: {
         // bin / restore / purge answer by a redirect or by done()/fail().
-        const run = { bin: deleteOpening, restore: restoreFromBin, purge: deleteFromBinNow, status: setOpeningStatus, details: updateOpening }[read.action];
+        const run = { bin: deleteOpening, restore: restoreFromBin, purge: deleteFromBinNow, status: setOpeningStatus, details: updateOpening, statusMany: setOpeningsStatus }[read.action];
         const r = await inline(() => run(form));
         return answer(req, { ok: r.ok, message: r.message });
       }

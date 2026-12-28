@@ -94,7 +94,7 @@ export default function AskBar({ circle }: { circle: string }) {
       }}
       className={
         wide
-          ? "hidden h-[max(2.875rem,36px)] w-[max(21.25rem,180px)] min-w-36 shrink items-center gap-[max(0.625rem,6px)] rounded-full bg-surface-2 pl-[max(1.125rem,12px)] pr-[max(0.625rem,6px)] has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-brand/30 min-[1520px]:flex"
+          ? "hidden h-[max(2.875rem,36px)] w-[max(21.25rem,180px)] min-w-36 shrink items-center gap-[max(0.625rem,6px)] rounded-full bg-surface-2 pl-[max(1.125rem,12px)] pr-[max(0.625rem,6px)] has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-brand/30 min-[1680px]:flex"
           : "flex h-10 items-center gap-2 rounded-full bg-surface-2 pl-4 pr-2"
       }
     >
@@ -127,9 +127,9 @@ export default function AskBar({ circle }: { circle: string }) {
 
   return (
     // min-w-0: without it the box keeps its content's width and pushes the person off the bar.
-    <div ref={root} className="relative ml-auto flex min-w-0 items-center">
+    <div ref={root} className="relative flex min-w-0 shrink items-center">
       {field(true)}
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-label="Search or ask AURA" aria-expanded={open} className={circle + " bg-surface-2 text-ink min-[1520px]:hidden"}>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-label="Search or ask AURA" aria-expanded={open} className={circle + " bg-surface-2 text-ink min-[1680px]:hidden"}>
         <SearchIcon className="size-[45%]" />
       </button>
       {hist && (
@@ -177,7 +177,7 @@ export default function AskBar({ circle }: { circle: string }) {
       )}
       {(open || answer) && (
         <div className="absolute right-0 top-full z-40 mt-2 w-[max(24rem,280px)] rounded-md bg-surface p-3 shadow-float">
-          <div className={open ? "" : "min-[1520px]:hidden"}>{(open || !answer) && field(false)}</div>
+          <div className={open ? "" : "min-[1680px]:hidden"}>{(open || !answer) && field(false)}</div>
           {answer && <AskReply answer={answer} onLeave={close} />}
           <p className="mt-2 px-1 text-caption text-ink-3">Ask about your day, find people, or say “open Pipeline for …”.</p>
         </div>

@@ -15,6 +15,8 @@ export const OPENING_ACTIONS = {
   website: ["openingId", "listed"],
   // The opening page's Status pill and Edit details (11 Dec 2026): old setOpeningStatus / updateOpening.
   status: ["openingId", "status"],
+  // Bulk status update by client on the Openings page: old setOpeningsStatus.
+  statusMany: ["openingIds", "status"],
   details: ["openingId", "title", "salaryMin", "salaryMax", "salaryCurrency", "packageNotes", "locations", "targetNationalities", "headcount", "priorityTier"],
 } as const;
 export type OpeningAction = keyof typeof OPENING_ACTIONS;
