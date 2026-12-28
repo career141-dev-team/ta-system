@@ -396,17 +396,33 @@ export const list = query({
       ctx.db.query("applications").withIndex("by_job_stage", (q) => q.eq("jobId", jobId).eq("currentStage", "matched_candidates")).order("desc").take(1000),
       ctx.db.query("applications").withIndex("by_jobId", (q) => q.eq("jobId", jobId).gte("_creationTime", colomboDayStart(Date.now()))).take(1000),
     ]);
-    const perPost = (apps: Doc<"applications">[]) => {
-      const n = new Map<string, number>();
-      for (const a of apps) if (a.jobPostId) n.set(a.jobPostId, (n.get(a.jobPostId) ?? 0) + 1);
-      return n;
+    const isWebEmailSource = (src: string | undefined) => {
+      const s = (src ?? "").trim().toLowerCase();
+      return s === "email" || s === "email_campaign";
     };
-    const waiting = perPost([...fresh, ...matched]);
+    const emailPostIds = new Set(rows.filter((p) => p.channel === "email_campaign").map((p) => p._id as string));
+    const splitCounts = (apps: Doc<"applications">[]) => {
+      const byPost = new Map<string, number>();
+      let webAuto = 0;
+      for (const a of apps) {
+        const pid = a.jobPostId as string | undefined;
+        // Website / email campaign CVs that routed onto a LinkedIn post (or no post) belong in
+        // the built-in Email & Website Campaign bucket, not inside LinkedIn post counts.
+        if (isWebEmailSource(a.sourceChannel) && (!pid || !emailPostIds.has(pid))) {
+          webAuto++;
+        } else if (pid) {
+          byPost.set(pid, (byPost.get(pid) ?? 0) + 1);
+        }
+      }
+      return { byPost, webAuto };
+    };
+    const waiting = splitCounts([...fresh, ...matched]);
     // Scoops are a lead's CVs, not applicants of the day.
-    const today = perPost(sinceMidnight.filter((a) => !a.scoopReceivedAt && !a.scoopByUserId && !a.scoopFromUserId));
+    const today = splitCounts(sinceMidnight.filter((a) => !a.scoopReceivedAt && !a.scoopByUserId && !a.scoopFromUserId));
     return {
       ok: true as const,
       me: user._id as string,
+      webCampaign: { waiting: waiting.webAuto, today: today.webAuto },
       posts: rows.map((p) => ({
         id: p._id as string,
         title: p.title,
@@ -421,8 +437,8 @@ export const list = query({
         referee: p.referee ?? false,
         ownerId: (p.assignedTaId ?? null) as string | null,
         owner: p.assignedTaId ? nameOf.get(p.assignedTaId as string) ?? "" : "",
-        today: today.get(p._id) ?? 0,
-        waiting: waiting.get(p._id) ?? 0,
+        today: today.byPost.get(p._id) ?? 0,
+        waiting: waiting.byPost.get(p._id) ?? 0,
       })),
     };
   },
