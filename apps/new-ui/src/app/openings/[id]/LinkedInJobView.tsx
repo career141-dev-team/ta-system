@@ -1151,9 +1151,9 @@ function PostHeader({
         {post.channel === "linkedin" && <Detail label="Public link" value={post.publicLink} link wide missing="No public link · candidates get no link on WhatsApp" />}
         {post.channel === "email_campaign" && (
           <>
-            <CopyDetail label="Apply mailbox (website & campaign)" value={WEBSITE_EMAIL} />
-            <CopyDetail label="Email campaign code" value={post.code ?? ""} />
-            <CopyDetail label="Recommended email subject" value={campaignSubject(post)} wide />
+            <CopyDetail label="Apply mailbox" value={WEBSITE_EMAIL} />
+            <CopyDetail label="Campaign code" value={post.code ?? ""} />
+            <CopyDetail label="Email subject" value={campaignSubject(post)} wide />
           </>
         )}
         {post.channel === "facebook" && post.code && <CopyDetail label="Meta campaign code" value={post.code} />}
@@ -1179,14 +1179,14 @@ function CopyDetail({ label, value, wide }: { label: string; value: string; wide
     setTimeout(() => setCopied(false), 1600);
   };
   return (
-    <div className={"flex items-center gap-2 rounded-md bg-canvas px-[max(1.25rem,14px)] py-[max(0.75rem,9px)] " + (wide ? "min-w-[max(16rem,220px)] flex-[2]" : "min-w-[max(9rem,120px)] flex-1")}>
-      <div className="min-w-0 flex-1">
-        <dt className={CAPTION + " text-ink-3"}>{label}</dt>
-        <dd className="truncate text-small font-medium text-ink" title={value}>{value}</dd>
+    <div className={"flex flex-col justify-between gap-1.5 rounded-md bg-canvas px-[max(1.25rem,14px)] py-[max(0.75rem,9px)] " + (wide ? "min-w-[max(22rem,300px)] flex-[2.5]" : "min-w-[max(12rem,170px)] flex-1")}>
+      <div className="flex items-center justify-between gap-2">
+        <dt className={CAPTION + " whitespace-nowrap text-ink-3"}>{label}</dt>
+        <button type="button" onClick={copy} className="shrink-0 rounded-full border border-border-strong bg-surface px-2.5 py-0.5 text-caption font-medium text-ink-2 transition-colors hover:border-brand hover:text-brand">
+          {copied ? "Copied" : "Copy"}
+        </button>
       </div>
-      <button type="button" onClick={copy} className="shrink-0 rounded-full border border-border-strong bg-surface px-2.5 py-1 text-caption font-medium text-ink-2 transition-colors hover:border-brand hover:text-brand">
-        {copied ? "Copied" : "Copy"}
-      </button>
+      <dd className="break-words text-small font-medium text-ink" title={value}>{value}</dd>
     </div>
   );
 }
@@ -1564,14 +1564,14 @@ function PostDialog({ ref: root, post, startChannel = "linkedin", others, onClos
             <div className="flex flex-col gap-1.5">
               <span className={CAPTION + " pl-3 text-ink-3"}>Channel</span>
               <div className="grid grid-cols-3 gap-2">
-                {([["linkedin", "LinkedIn"], ["email_campaign", "Email / Website"], ["facebook", "Meta"]] as const).map(([c, label]) => (
+                {([["linkedin", "LinkedIn"], ["email_campaign", "Email & Web"], ["facebook", "Meta"]] as const).map(([c, label]) => (
                   <button
                     key={c}
                     type="button"
                     aria-pressed={channel === c}
                     onClick={() => setPickedChannel(c)}
                     className={
-                      "rounded-full border px-3 py-2 text-caption font-medium transition-colors " +
+                      "whitespace-nowrap rounded-full border px-3 py-2 text-caption font-medium transition-colors " +
                       (channel === c ? "border-ink bg-ink text-white" : "border-border bg-surface-2 text-ink-2 hover:border-border-strong hover:text-ink")
                     }
                   >
