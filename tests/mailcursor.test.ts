@@ -34,7 +34,7 @@ console.log("\na backlog of 10,000 is worked through, not held at its start (23 
   eq("the shared mailboxes take 40 a run", size, 40);
   eq("the next run starts at the 41st message", cursor, backlog[40].receivedDateTime);
   eq("…so it lists fewer each run", backlog.filter((m) => m.receivedDateTime >= cursor).length, 9_960);
-  eq("job@ keeps 15 a run", pollBatch(false), POLL_BATCH);
+  eq("per-job mailboxes keep 15 a run", pollBatch(false), POLL_BATCH);
 }
 
 console.log("\nthe desk is told once when a mailbox stops being read");
@@ -57,7 +57,8 @@ eq("the input is left as it was", msgs.map((m) => m.id), ["c", "a", "b"]);
 console.log("\nthe application mailboxes are read by the log, not the read flag");
 eq("linkedin@ by the log", readsByLog("LinkedIn@Career141.com"), true);
 eq("cv@ by the log", readsByLog("cv@career141.com"), true);
-eq("job@ keeps the read flag — its mail is replies", readsByLog("job@career141.com"), false);
+eq("job@ by the log too — receives website Apply CVs (28 Dec 2026)", readsByLog("job@career141.com"), true);
+eq("per-job inbox keeps the read flag", readsByLog("sales-campaign@career141.com"), false);
 eq("the configured LinkedIn inbox too", readsByLog("apply@career141.com", "apply@career141.com"), true);
 
 const since = "2026-10-06T00:00:00Z";

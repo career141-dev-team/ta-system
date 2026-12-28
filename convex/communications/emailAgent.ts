@@ -322,7 +322,7 @@ export const pollEmailInbox = internalAction({
     const currentFetchTime = new Date().toISOString();
 
     // 1. Fetch inbox emails (including read emails for Sanjeev or when ignoreReadStatus is true)
-    // linkedin@ and cv@ are read by the log, not the read flag (lib/mailCursor.ts).
+    // linkedin@, cv@ and job@ are read by the log, not the read flag (lib/mailCursor.ts).
     const byLog = readsByLog(targetInboxEmail, process.env.LINKEDIN_SHARED_INBOX);
     const fetched = await fetchInboxEmails(targetInboxEmail, lastFetch, byLog || (ignoreReadStatus ?? false));
     const fetchedAll = fetched.fetchedAll;
