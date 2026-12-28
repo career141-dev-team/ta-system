@@ -322,7 +322,7 @@ export const pollEmailInbox = internalAction({
     const currentFetchTime = new Date().toISOString();
 
     // 1. Fetch inbox emails (including read emails for Sanjeev or when ignoreReadStatus is true)
-    // linkedin@ and cv@ are read by the log, not the read flag (lib/mailCursor.ts).
+    // linkedin@, cv@ and job@ are read by the log, not the read flag (lib/mailCursor.ts).
     const byLog = readsByLog(targetInboxEmail, process.env.LINKEDIN_SHARED_INBOX);
     const fetched = await fetchInboxEmails(targetInboxEmail, lastFetch, byLog || (ignoreReadStatus ?? false));
     const fetchedAll = fetched.fetchedAll;
@@ -398,8 +398,10 @@ export const pollEmailInbox = internalAction({
       let isReplyProcessed = false;
       let isCandidateMatched = false;
 
-      // Check if it's a follow-up reply
-      if (senderEmail) {
+      const isWebsiteForm = /^\s*(?:(?:re|fw|fwd)\s*:\s*)?job\s+application\s*:/i.test(subject);
+
+      // Check if it's a follow-up reply (never treat website Apply form notifications as a reply)
+      if (senderEmail && !isWebsiteForm) {
         const checkResult = await ctx.runMutation(internal.communications.emailAgent.checkAndRecordEmailReply, {
           senderEmail,
           subject,
@@ -586,7 +588,7 @@ Respond ONLY with a valid JSON object in this exact format:
       const isInternalTeamEmail = senderEmail?.toLowerCase().endsWith("@career141.com");
 
       // Extract details from the email text body (salary, expected salary, notice period) for direct candidate emails
-      if (senderEmail && !isLinkedInNoReply && !isInternalTeamEmail) {
+      if (senderEmail && !isLinkedInNoReply && !isInternalTeamEmail && !isWebsiteForm) {
 
         await ctx.scheduler.runAfter(0, internal.communications.emailAgent.extractAndApplyEmailBodyDetails, {
           senderEmail,

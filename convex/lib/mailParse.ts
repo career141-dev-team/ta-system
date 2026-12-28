@@ -78,6 +78,8 @@ const NAME_PATTERNS: RegExp[] = [
   /\bfrom\s+([A-Z][\p{L}'.-]+(?:\s+[A-Z][\p{L}'.-]+){0,3})\s*$/u,
   // "Nimal Perera applied to Brand Manager at Delmo" / "… applied for your job …"
   /^(?:(?:re|fw|fwd)\s*:\s*)?([A-Z][\p{L}'.-]+(?:\s+[A-Z][\p{L}'.-]+){0,3})\s+(?:has\s+)?applied\s+(?:to|for)\b/u,
+  // "Job Application: Brand Manager — Nimal Perera" (career141.com website Apply form)
+  /^(?:(?:re|fw|fwd)\s*:\s*)?job\s+application\s*:\s*.+\s+[-–—]\s+([A-Z][\p{L}'.-]+(?:\s+[A-Z][\p{L}'.-]+){0,3})\s*$/u,
 ];
 
 function nameFromSubject(subject: string): string | null {
@@ -99,6 +101,10 @@ const OUR_DOMAINS = /@(career141\.com|[a-z0-9-]+\.onmicrosoft\.com|linkedin\.com
  */
 export function isNotAnApplication(fromAddress: string, subject: string): boolean {
   const from = (fromAddress ?? "").toLowerCase();
+  // career141.com website Apply form sends via Brevo from noreply@career141.com.
+  if (from === "noreply@career141.com" && /^\s*(?:(?:re|fw|fwd)\s*:\s*)?(?:job\s+)?application\s*:/i.test(subject ?? "")) {
+    return false;
+  }
   if (/@(career141\.com|[a-z0-9-]+\.onmicrosoft\.com)$/.test(from)) return true;
   return isAutoReply(fromAddress, subject);
 }

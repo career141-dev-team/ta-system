@@ -95,6 +95,10 @@ eq("dropped out card carries droppedOutReason only", [dropCard.rejectReason, dro
 const sm = read("convex/pipeline/pipelineStateMachine.ts");
 eq("state machine writes rejectReason, rejectedAt and rejectedBy", /patch\.rejectReason = reason/.test(sm) && /patch\.rejectedAt = now/.test(sm) && /patch\.rejectedBy = actorUserId/.test(sm), true);
 eq("ExcelTablesView renders clickable LeadNotesButton", read("apps/new-ui/src/app/openings/[id]/ExcelTablesView.tsx").includes("<LeadNotesButton "), true);
+// Email & website campaign tracking: cv@ unmatched rows, testSubject mailbox switch, sourceChannel on applicants (28 Dec).
+eq("unmatched scans cv@career141.com as well as linkedin@", read("convex/ta/unmatched.ts").includes('"cv@career141.com"'), true);
+eq("testSubject supports cv@ mode (not only linkedinOnly)", /linkedinOnly:\s*!emailMode/.test(read("convex/ui/posts.ts")), true);
+eq("postApplicants returns sourceChannel", /sourceChannel:/.test(read("convex/ui/opening.ts")), true);
 
 // ── Only writes whose rules live in the backend ───────────────────────────
 const opening = read("convex/ui/opening.ts");

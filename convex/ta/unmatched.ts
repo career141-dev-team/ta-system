@@ -77,31 +77,38 @@ export async function unmatchedRows(ctx: QueryCtx, days = 14): Promise<Unmatched
     }
   }
 
-  // Mail intake's LinkedIn applicants with no CV that matched no post.
-  const box = linkedinMailbox();
-  const msgs = await ctx.db
-    .query("mailIntakeMessages")
-    .withIndex("by_mailbox_received", (q) => q.eq("mailbox", box).gte("receivedAt", since))
-    .order("desc")
-    .take(2000);
-  for (const m of msgs) {
-    if (m.outcome !== "database") continue;
-    const candidateId = m.candidateIds[0];
-    if (!candidateId || seen.has(candidateId)) continue;
-    seen.add(candidateId);
-    if (!(await onNoOpening(candidateId))) continue;
-    const candidate = await ctx.db.get(candidateId);
-    if (!candidate) continue;
-    rows.push({
-      candidateId: candidateId as string,
-      name: candidate.fullName ?? null,
-      subject: m.subject,
-      note: m.note ?? null,
-      source: "linkedin",
-      from: m.fromAddress,
-      receivedAt: m.receivedAt,
-      hasCv: false,
-    });
+  // Mail intake's shared-mailbox applicants with no CV that matched no post:
+  // linkedin@, cv@, and job@ (live career141.com website JOBS_RECIPIENT_EMAIL, 28 Dec 2026).
+  const mailboxes: [string, "linkedin" | "email" | "email_campaign"][] = [
+    [linkedinMailbox(), "linkedin"],
+    ["cv@career141.com", "email"],
+    ["job@career141.com", "email_campaign"],
+  ];
+  for (const [box, source] of mailboxes) {
+    const msgs = await ctx.db
+      .query("mailIntakeMessages")
+      .withIndex("by_mailbox_received", (q) => q.eq("mailbox", box).gte("receivedAt", since))
+      .order("desc")
+      .take(2000);
+    for (const m of msgs) {
+      if (m.outcome !== "database") continue;
+      const candidateId = m.candidateIds[0];
+      if (!candidateId || seen.has(candidateId)) continue;
+      seen.add(candidateId);
+      if (!(await onNoOpening(candidateId))) continue;
+      const candidate = await ctx.db.get(candidateId);
+      if (!candidate) continue;
+      rows.push({
+        candidateId: candidateId as string,
+        name: candidate.fullName ?? null,
+        subject: m.subject,
+        note: m.note ?? null,
+        source,
+        from: m.fromAddress,
+        receivedAt: m.receivedAt,
+        hasCv: false,
+      });
+    }
   }
   return rows.sort((a, b) => b.receivedAt - a.receivedAt).slice(0, MAX_ROWS);
 }

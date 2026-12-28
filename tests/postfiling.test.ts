@@ -60,6 +60,24 @@ const posts = [
   eq("a near title is not a match — nothing is guessed", r, null);
   const r2 = routeShared({ subject: "CV for any suitable vacancy", linkedinOnly: false }, posts);
   eq("no title at all goes to the database", r2, null);
+  // Website Apply emails to cv@ use "Application: <title>" (src/lib/websiteJobs.ts).
+  const web = routeShared({ subject: "Application: Head of Marketing", linkedinOnly: false }, posts);
+  eq("website subject 'Application: <title>' matches the post", [web?.openingId, web?.postId], ["op_mkt", "p3"]);
+  const webFwd = routeShared({ subject: "FW: Application: Head of Marketing", linkedinOnly: false }, posts);
+  eq("forwarded website subject matches the post", webFwd?.postId, "p3");
+  // Live career141.com Apply form sends "Job Application: <title> — <name>" (em-dash) or "- <name>" to job@career141.com.
+  const webFormEm = routeShared({ subject: "Job Application: Head of Marketing — Nimal Perera", linkedinOnly: false }, posts);
+  eq("website form em-dash subject matches the post", [webFormEm?.openingId, webFormEm?.postId], ["op_mkt", "p3"]);
+  const webFormHyphen = routeShared({ subject: "Job Application: Head of Marketing - Nimal Perera", linkedinOnly: false }, posts);
+  eq("website form hyphen subject matches the post", [webFormHyphen?.openingId, webFormHyphen?.postId], ["op_mkt", "p3"]);
+  const campaign = post("p_camp", "op_camp", "Head of Marketing", { channel: "email_campaign", campaignCode: "C141-M9K2", status: "live" });
+  const coded = routeShared({ subject: "Application: Head of Marketing [C141-M9K2]", linkedinOnly: false }, [...posts, campaign]);
+  eq("email campaign code beats duplicate title on cv@", [coded?.openingId, coded?.postId, coded?.how], ["op_camp", "p_camp", "campaign_code"]);
+  // Same opening has both a LinkedIn post and an email_campaign post with the same title:
+  // website/email CVs (no code) land on the email_campaign post instead of LinkedIn.
+  const sameOpEmail = post("p_mkt_email", "op_mkt", "Head of Marketing", { channel: "email_campaign", campaignCode: "C141-E111", status: "live", postedAt: -10 });
+  const webToEmail = routeShared({ subject: "Job Application: Head of Marketing — Nimal Perera", linkedinOnly: false }, [post("p3", "op_mkt", "Head of Marketing", { postedAt: 10 }), sameOpEmail]);
+  eq("website form without code prefers the opening's email_campaign post", [webToEmail?.openingId, webToEmail?.postId], ["op_mkt", "p_mkt_email"]);
 }
 
 console.log("\nthe LinkedIn Recruiter project number");

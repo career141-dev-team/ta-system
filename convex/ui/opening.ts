@@ -292,6 +292,7 @@ export const postApplicants = query({
           score: a.aiMatchScore ?? a.taMatchScore ?? null,
           linkedinUrl: c?.linkedinUrl ?? null,
           postId: (a.jobPostId ?? null) as string | null,
+          sourceChannel: (a.sourceChannel ?? null) as string | null,
         };
       }),
     );
