@@ -245,12 +245,20 @@ export const postApplicants = query({
   handler: async (ctx, args) => {
     const o = await openFor(ctx, args.openingId, args.as);
     if (!o.ok) return o;
+    const isWebEmailSource = (src: string | undefined) => {
+      const s = (src ?? "").trim().toLowerCase();
+      return s === "email" || s === "email_campaign";
+    };
     let rows: Doc<"applications">[];
     if (args.postId) {
       const postId = ctx.db.normalizeId("jobPosts", args.postId);
       const post = postId ? await ctx.db.get(postId) : null;
       if (!postId || !post || post.openingId !== o.jobId) return refused("That post is not on this opening.");
       rows = await ctx.db.query("applications").withIndex("by_jobPostId", (q) => q.eq("jobPostId", postId)).order("desc").take(Math.min(args.limit ?? 50, 200));
+      // Keep website/email campaign CVs out of LinkedIn posts — they show under Email & Website Campaign and All posts.
+      if ((post.channel ?? "linkedin") === "linkedin") {
+        rows = rows.filter((a) => !isWebEmailSource(a.sourceChannel));
+      }
     } else {
       // ponytail: the newest 600 applications of the opening; an index on [jobId, jobPostId] if openings outgrow it.
       const posts = await ctx.db.query("jobPosts").withIndex("by_opening", (q) => q.eq("openingId", o.jobId)).take(200);
@@ -264,6 +272,7 @@ export const postApplicants = query({
           const owner = a.ownerTaId as string | undefined;
           if (owner === me) return true;
           if (owner) return !!a.shortlistedAt;
+          if (isWebEmailSource(a.sourceChannel)) return true;
           return !!a.jobPostId && mine.has(a.jobPostId as string);
         })
         .slice(0, Math.min(args.limit ?? 200, 400));

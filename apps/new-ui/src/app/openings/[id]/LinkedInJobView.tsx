@@ -174,6 +174,7 @@ const TABS: [Tab, string][] = [
 ];
 const STATUS_LABEL: Record<Status, string> = { draft: "Draft", live: "Live", paused: "Paused", closed: "Closed" };
 const ALL = "all";
+const WEB_AUTO = "__web_campaign__";
 
 const initials = (name: string) =>
   name
@@ -210,6 +211,7 @@ const count = (p: Post & { waiting?: number }, t: Tab) => (t === "new" && p.wait
  *  posts') applicants on the right, each to be shortlisted or marked not a fit. */
 type DoorPosts = Answer<{
   me: string;
+  webCampaign?: { waiting: number; today: number };
   posts: { id: string; title: string; status: Status; channel: string; aliases: string[]; city: string; country: string; code: string | null; link: string; publicLink: string; referee?: boolean; owner: string; ownerId?: string | null; today: number; waiting?: number }[];
 }>;
 type DoorApps = Answer<{
@@ -288,7 +290,7 @@ export default function LinkedInJobView() {
   const ownsPost = (p: Post) => (meId ? !p.ownerId || p.ownerId === meId : p.owner === me.first);
   const posts = allPosts.filter((p) => me.lead || ownsPost(p));
   const canEdit = (p: Post) => me.lead || ownsPost(p);
-  const [chosen, setChosen] = useState<string>(POSTS[0].id);
+  const [chosen, setChosen] = useState<string>(isLive ? ALL : POSTS[0].id);
   // Eight rows a tab; "Show N more" opens the rest, until the post or tab changes.
   const [fullKey, setFullKey] = useState("");
   const [tab, setTab] = useState<Tab>("new");
@@ -354,11 +356,13 @@ export default function LinkedInJobView() {
   const [cvN, setCvN] = useState(0);
 
   const all = chosen === ALL;
-  const post = all ? undefined : (posts.find((p) => p.id === chosen) ?? posts[0]);
+  const webAuto = chosen === WEB_AUTO;
+  const post = all || webAuto ? undefined : (posts.find((p) => p.id === chosen) ?? posts[0]);
+  const webCampaign = realPosts?.ok && realPosts.webCampaign ? realPosts.webCampaign : { waiting: 0, today: 0 };
   const listKey = `${chosen}-${tab}`;
   const realApps = useDoorQuery(door.postApplicants, job && post ? { openingId: job, postId: post.id, limit: 200 } : "skip") as DoorApps | undefined;
-  // All posts, signed in: one read of the whole pool, new CVs with no post included (as old AURA).
-  const realPool = useDoorQuery(door.postApplicants, job && all ? { openingId: job, limit: 400 } : "skip") as DoorApps | undefined;
+  // All posts & built-in Website/Email bucket, signed in: one read of the whole opening pool (as old AURA).
+  const realPool = useDoorQuery(door.postApplicants, job && (all || webAuto) ? { openingId: job, limit: 400 } : "skip") as DoorApps | undefined;
   const [seenApps, setSeenApps] = useState<DoorApps | undefined>(undefined);
   const [pool, setPool] = useState<{ a: Applicant; postId: string; postTitle: string; tab: Tab }[]>([]);
   const [seenPool, setSeenPool] = useState<DoorApps | undefined>(undefined);
@@ -429,13 +433,20 @@ export default function LinkedInJobView() {
     return true;
   };
   const live = posts.filter((p) => p.status === "live");
-  // The applicants on show: one post's, or every post's together (one pool).
+  const emailPostIds = new Set(posts.filter((p) => p.channel === "email_campaign").map((p) => p.id));
+  // The applicants on show: one post's, built-in Website/Email bucket, or every post's together (one pool).
   const channelOfRow = (r: { a: Applicant; postId: string }) =>
     sourceKind(r.a.sourceChannel, allPosts.find((p) => p.id === r.postId)?.channel);
+  const isWebAutoRow = (r: { a: Applicant; postId: string }) =>
+    sourceKind(r.a.sourceChannel) === "email" && !emailPostIds.has(r.postId);
   const rawRows: { a: Applicant; postId: string; postTitle: string }[] =
-    all && job
-      ? pool.filter((r) => r.tab === tab)
-      : (all ? posts : post ? [post] : []).flatMap((p) => p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })));
+    webAuto
+      ? (job
+          ? pool.filter((r) => r.tab === tab && isWebAutoRow(r))
+          : posts.flatMap((p) => p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title }))).filter(isWebAutoRow))
+      : all && job
+        ? pool.filter((r) => r.tab === tab)
+        : (all ? posts : post ? [post] : []).flatMap((p) => p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })));
   const rows = all && poolChannel !== "all" ? rawRows.filter((r) => channelOfRow(r) === poolChannel) : rawRows;
   const people = rows.map(({ a }) => toPerson(a));
   const facts = useChipFacts(job, people.map((p) => p.candidateId ?? p.id));
@@ -468,7 +479,17 @@ export default function LinkedInJobView() {
   const keyOf = (postId: string, a: Applicant) => postId + ":" + a.id;
   const free = (a: Applicant) => tab === "new" && !a.lockedBy && !gate;
   const pickable = shown.filter(({ a, postId }) => free(a) && picked.includes(keyOf(postId, a)));
-  const tabCount = (t: Tab) => (all ? posts.reduce((n, p) => n + count(p, t), 0) : post ? count(post, t) : 0);
+  const tabCount = (t: Tab) => {
+    if (webAuto) {
+      if (job && realPool?.ok) return pool.filter((r) => r.tab === t && isWebAutoRow(r)).length;
+      return t === "new" ? webCampaign.waiting : 0;
+    }
+    if (all) {
+      if (job && realPool?.ok) return pool.filter((r) => r.tab === t && (poolChannel === "all" || channelOfRow(r) === poolChannel)).length;
+      return posts.reduce((n, p) => n + count(p, t), 0) + (t === "new" ? webCampaign.waiting : 0);
+    }
+    return post ? count(post, t) : 0;
+  };
 
   // What may be ticked for a move: anyone within the opening; across openings only
   // people nobody has started on (the backend checks again).
@@ -618,11 +639,12 @@ export default function LinkedInJobView() {
     setDialogOpen(true);
   };
 
-  const waiting = posts.reduce((n, p) => n + count(p, "new"), 0);
-  const todayAll = live.reduce((n, p) => n + p.today, 0);
+  const waiting = posts.reduce((n, p) => n + count(p, "new"), 0) + webCampaign.waiting;
+  const todayAll = live.reduce((n, p) => n + p.today, 0) + webCampaign.today;
   const linkedinPosts = posts.filter((p) => p.channel === "linkedin");
   const emailPosts = posts.filter((p) => p.channel === "email_campaign");
   const metaPosts = posts.filter((p) => p.channel === "facebook");
+  const showAutoWeb = emailPosts.length === 0 || webCampaign.waiting > 0 || webCampaign.today > 0 || pool.some(isWebAutoRow);
   const rejected = STAGES.find((s) => s.name === "Rejected")!;
 
   const renderPostItem = (p: Post) => (
@@ -704,16 +726,25 @@ export default function LinkedInJobView() {
                 + Add
               </button>
             </li>
-            {emailPosts.length > 0 ? (
-              emailPosts.map(renderPostItem)
-            ) : (
-              <li className="rounded-md border border-dashed border-border-strong bg-canvas px-[max(1.25rem,12px)] py-3">
-                <p className="text-caption text-ink-2">Track website &amp; email campaign CVs sent to <b>{WEBSITE_EMAIL}</b> (or <b>cv@career141.com</b>) with a unique code so none are missed.</p>
-                <button type="button" onClick={() => openDialog("new", "email_campaign")} className="mt-2 text-caption font-medium text-brand hover:underline">
-                  + Create campaign post
-                </button>
+            {showAutoWeb && (
+              <li>
+                <PostCard
+                  on={webAuto}
+                  onClick={() => choose(WEB_AUTO)}
+                  dot="bg-brand-leaf"
+                  title="Website & Email (career141.com)"
+                  sub={`${WEBSITE_EMAIL} · Auto-tracked`}
+                  chip={`${webCampaign.waiting} new applicants`}
+                  chipClass="bg-info-soft text-info"
+                  extra={
+                    <span className={CAPTION + (webCampaign.today > 0 && webCampaign.today < 10 ? " text-danger" : " text-ink-3")}>
+                      {webCampaign.today} today
+                    </span>
+                  }
+                />
               </li>
             )}
+            {emailPosts.map(renderPostItem)}
             {metaPosts.length > 0 && (
               <>
                 <li className="px-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-ink-3">Meta Campaign</li>
@@ -742,6 +773,19 @@ export default function LinkedInJobView() {
                 setMoving(kind);
               }}
             />
+          ) : webAuto ? (
+            <>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span className={CHIP + " bg-violet-soft text-violet"}>Email / Web</span>
+                <h3 className="text-h2 text-ink">Website &amp; Email Campaign</h3>
+                <span className={CHIP + " bg-success-soft text-success"}>Auto-tracked</span>
+              </div>
+              <dl className="flex flex-wrap gap-3.5">
+                <CopyDetail label="Apply mailbox" value={WEBSITE_EMAIL} />
+                <CopyDetail label="Matched title" value={openingTitle || posts[0]?.title || "Opening title"} wide />
+                <Detail label="Source" value="career141.com & Email Campaigns" />
+              </dl>
+            </>
           ) : (
             <div className="flex flex-wrap items-center gap-3">
               <h3 className="text-h2 text-ink">All posts</h3>
