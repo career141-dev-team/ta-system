@@ -73,6 +73,11 @@ const posts = [
   const campaign = post("p_camp", "op_camp", "Head of Marketing", { channel: "email_campaign", campaignCode: "C141-M9K2", status: "live" });
   const coded = routeShared({ subject: "Application: Head of Marketing [C141-M9K2]", linkedinOnly: false }, [...posts, campaign]);
   eq("email campaign code beats duplicate title on cv@", [coded?.openingId, coded?.postId, coded?.how], ["op_camp", "p_camp", "campaign_code"]);
+  // Same opening has both a LinkedIn post and an email_campaign post with the same title:
+  // website/email CVs (no code) land on the email_campaign post instead of LinkedIn.
+  const sameOpEmail = post("p_mkt_email", "op_mkt", "Head of Marketing", { channel: "email_campaign", campaignCode: "C141-E111", status: "live", postedAt: -10 });
+  const webToEmail = routeShared({ subject: "Job Application: Head of Marketing — Nimal Perera", linkedinOnly: false }, [post("p3", "op_mkt", "Head of Marketing", { postedAt: 10 }), sameOpEmail]);
+  eq("website form without code prefers the opening's email_campaign post", [webToEmail?.openingId, webToEmail?.postId], ["op_mkt", "p_mkt_email"]);
 }
 
 console.log("\nthe LinkedIn Recruiter project number");

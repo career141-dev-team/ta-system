@@ -251,6 +251,8 @@ export default function LinkedInJobView() {
   // (ui/opening:postApplicants); every button saves through the backend's rules.
   const isLive = useLive();
   const job = isLive ? jobFromAddress() : null;
+  const summary = useDoorQuery(door.summary, job ? { openingId: job } : "skip") as Answer<{ opening: { title: string | null } }> | undefined;
+  const openingTitle = summary?.ok ? (summary.opening.title?.trim() ?? "") : "";
   const doAdd = useDoorMutation(door.addPost);
   const doUpdate = useDoorMutation(door.updatePost);
   const doStatus = useDoorMutation(door.setPostStatus);
@@ -1023,7 +1025,7 @@ export default function LinkedInJobView() {
 
       {notice && <Toast key={notice.n} bold={notice.bold} rest={notice.rest} warn={notice.warn} />}
       {readingShown && reading && <CvPreview key={cvN} ref={cvBox} from={cvFrom} name={reading.name} title={reading.title} src={reading.cv} appId={job ? reading.id : undefined} openingId={job ?? undefined} onClose={() => setReadingOpen(false)} />}
-      {dialogShown && editing && <PostDialog ref={dialog} post={editing === "new" ? null : editing} startChannel={dialogChannel} others={allPosts.filter((p) => editing === "new" || p.id !== editing.id)} onClose={() => setDialogOpen(false)} onSave={savePost} onOpen={(id) => (setDialogOpen(false), choose(id))} />}
+      {dialogShown && editing && <PostDialog ref={dialog} post={editing === "new" ? null : editing} startChannel={dialogChannel} defaultTitle={openingTitle || posts[0]?.title || ""} others={allPosts.filter((p) => editing === "new" || p.id !== editing.id)} onClose={() => setDialogOpen(false)} onSave={savePost} onOpen={(id) => (setDialogOpen(false), choose(id))} />}
       {moveShown && moving && post && (
         <MoveDialog
           ref={moveBox}
@@ -1457,19 +1459,21 @@ function Unmatched({ openingId, posts }: { openingId: string; posts: { id: strin
 /** Add a post (the design's popup, Figma 789:6080) and Edit post, one window: the
  *  title candidates see, where it is posted and whether it is live now (new posts),
  *  the two links, other names, city, country and the recruiter. */
-function PostDialog({ ref: root, post, startChannel = "linkedin", others, onClose, onSave, onOpen }: { ref: RefObject<HTMLDivElement | null>; post: Post | null; startChannel?: Channel; others: Post[]; onClose: () => void; onSave: (p: Post, isNew: boolean) => void; onOpen: (id: string) => void }) {
-  const titles = others.map((p) => p.title.toLowerCase());
+function PostDialog({ ref: root, post, startChannel = "linkedin", defaultTitle = "", others, onClose, onSave, onOpen }: { ref: RefObject<HTMLDivElement | null>; post: Post | null; startChannel?: Channel; defaultTitle?: string; others: Post[]; onClose: () => void; onSave: (p: Post, isNew: boolean) => void; onOpen: (id: string) => void }) {
   const isNew = !post;
   const me = useMe();
   const JD_APPROVED = useJdApproved();
-  const [title, setTitle] = useState(post?.title ?? "");
+  const [title, setTitle] = useState(post?.title ?? defaultTitle);
   const [referee, setReferee] = useState(post?.referee ?? false);
   const [pickedChannel, setPickedChannel] = useState<Channel>(post?.channel ?? startChannel);
   const channel: Channel = post?.channel ?? pickedChannel;
+  const sameChannel = others.filter((p) => p.channel === channel);
+  const titles = sameChannel.map((p) => p.title.toLowerCase());
   const liveNow = JD_APPROVED;
   // The same job written a little differently (11 Dec 2026: one opening held "Assistant
   // Manager – Strategic Planning & Insights" three times, so its applicants split).
-  const twin = isNew && title.trim().length > 3 ? others.find((p) => nearTitle(p.title, title)) : undefined;
+  // Checked within the same channel so an Email & Web post can share the opening's exact title.
+  const twin = isNew && title.trim().length > 3 ? sameChannel.find((p) => nearTitle(p.title, title)) : undefined;
   useGSAP(
     () => {
       gsap.from("[data-veil]", { opacity: 0, duration: DUR.fast });
@@ -1498,7 +1502,7 @@ function PostDialog({ ref: root, post, startChannel = "linkedin", others, onClos
         return false;
       }
     };
-    check("title", titles.includes(title.trim().toLowerCase()) ? "This opening already has a post with this title" : "");
+    check("title", titles.includes(title.trim().toLowerCase()) ? "This opening already has a post with this title on this channel" : "");
     check(
       "recruiterLink",
       channel === "linkedin" && !v("recruiterLink")

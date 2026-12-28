@@ -271,6 +271,7 @@ export function rankPosts<P extends RoutablePost>(
   live: P[],
   subject: string,
   body?: string | null,
+  preferEmail = false,
 ): { primary: Scored<P>; alsoTo: Scored<P>[] } | null {
   const cands = titleCandidates(subject);
   const whole = wholeTitles(subject);
@@ -304,7 +305,11 @@ export function rankPosts<P extends RoutablePost>(
   }
 
   const byOpening = new Map<string, Scored<P>>();
-  for (const t of [...tied].sort((a, b) => (b.post.postedAt ?? 0) - (a.post.postedAt ?? 0))) {
+  // On non-LinkedIn mailboxes (job@, cv@), prefer the opening's email_campaign post over a
+  // LinkedIn post with the same title so website/email CVs land in the Email & Website section.
+  const byChannel = (a: Scored<P>, b: Scored<P>) =>
+    preferEmail ? Number(b.post.channel === "email_campaign") - Number(a.post.channel === "email_campaign") : 0;
+  for (const t of [...tied].sort((a, b) => byChannel(a, b) || (b.post.postedAt ?? 0) - (a.post.postedAt ?? 0))) {
     if (!byOpening.has(t.post.openingId)) byOpening.set(t.post.openingId, t);
   }
   const picks = [...byOpening.values()];
@@ -438,7 +443,7 @@ export function routeShared<P extends RoutablePost>(
   }
 
   const pool = input.linkedinOnly ? listed.filter((p) => (p.channel ?? "linkedin") === "linkedin") : listed;
-  const ranked = rankPosts(pool, input.subject, input.body);
+  const ranked = rankPosts(pool, input.subject, input.body, !input.linkedinOnly);
   if (!ranked) return null;
   if (ranked.primary.confidence !== "exact" && ranked.primary.confidence !== "keyword") return null;
   return {
