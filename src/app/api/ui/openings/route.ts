@@ -108,7 +108,7 @@ export async function POST(req: Request) {
       }
       default: {
         // bin / restore / purge answer by a redirect or by done()/fail().
-        const run = { bin: deleteOpening, restore: restoreFromBin, purge: deleteFromBinNow, status: setOpeningStatus, statusMany: setOpeningsStatus, details: updateOpening }[read.action];
+        const run = { bin: deleteOpening, restore: restoreFromBin, purge: deleteFromBinNow, status: setOpeningStatus, details: updateOpening, statusMany: setOpeningsStatus }[read.action];
         const r = await inline(() => run(form));
         return answer(req, { ok: r.ok, message: r.message });
       }
