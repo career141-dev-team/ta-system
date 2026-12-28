@@ -87,6 +87,14 @@ eq("a reply on file reads as replied", asTa.replied, true);
 eq("filters get gender and education", [asTa.gender, asTa.qualification, asTa.certifications[0]], ["Female", "BSc", "NDT Level 2"]);
 eq("the board passes the reply time to the card", /lastCandidateReplyAt: a\.lastCandidateReplyAt/.test(read("convex/ui/pipeline.ts")), true);
 eq("no CV text or scores on a card", Object.keys(card).some((k) => /cvText|explanation|embedding/i.test(k)), false);
+// Rejection and drop-out reasons stay on the card and are saved by the state machine (28 Dec).
+const rejCard = toCard({ ...claimed, stage: "rejected", rejectReason: "Salary too high", droppedOutReason: "Old drop" }, contact, [], "u1", null);
+eq("rejected card carries rejectReason only", [rejCard.rejectReason, rejCard.droppedOutReason], ["Salary too high", null]);
+const dropCard = toCard({ ...claimed, stage: "dropped_out", rejectReason: "Old reject", droppedOutReason: "No reply" }, contact, [], "u1", null);
+eq("dropped out card carries droppedOutReason only", [dropCard.rejectReason, dropCard.droppedOutReason], [null, "No reply"]);
+const sm = read("convex/pipeline/pipelineStateMachine.ts");
+eq("state machine writes rejectReason, rejectedAt and rejectedBy", /patch\.rejectReason = reason/.test(sm) && /patch\.rejectedAt = now/.test(sm) && /patch\.rejectedBy = actorUserId/.test(sm), true);
+eq("ExcelTablesView renders clickable LeadNotesButton", read("apps/new-ui/src/app/openings/[id]/ExcelTablesView.tsx").includes("<LeadNotesButton "), true);
 
 // ── Only writes whose rules live in the backend ───────────────────────────
 const opening = read("convex/ui/opening.ts");

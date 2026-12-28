@@ -1689,9 +1689,7 @@ function PersonCard({
             </span>
           )}
           {(x.leadNotes?.length ?? 0) > 0 && (
-            <span title={x.leadNotes!.map((l) => `${l.byRole}${l.by ? ` (${l.by})` : ""}: ${l.note}`).join("\n")} className="shrink-0 rounded-full bg-info-soft px-2 text-caption font-medium text-info">
-              Lead note{x.leadNotes!.length > 1 ? `s ${x.leadNotes!.length}` : ""}
-            </span>
+            <LeadNotesButton x={x} onRemove={rl.removeLeadNote} />
           )}
           {x.notes.length > 0 && (
             <NotesList x={x} can={can} onRemove={(i) => edit({ notes: x.notes.filter((_, j) => j !== i) })} />
@@ -3214,6 +3212,74 @@ const SearchIcon = () => (
 );
 
 /** "· 2 notes": a press opens them (readable on touch), each with a remove ✕. */
+function LeadNotesButton({
+  x,
+  up,
+  onRemove,
+}: {
+  x: Row;
+  up?: boolean;
+  onRemove: (id: string) => void;
+}) {
+  const { open, setOpen, root, panel, shown } = useLiftMenu();
+  const list = x.leadNotes ?? [];
+  const label = list.length > 1 ? `Lead notes ${list.length}` : "Lead note";
+  return (
+    <span ref={root} className="relative shrink-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={`${label} on ${x.name}`}
+        onClick={() => setOpen((o) => !o)}
+        className={
+          "shrink-0 rounded-full px-2 py-0.5 text-caption font-medium transition-colors " +
+          (open ? "bg-info text-white" : "bg-info-soft text-info hover:bg-info/20")
+        }
+      >
+        {label}
+      </button>
+      {shown && (
+        <div
+          ref={panel}
+          role="dialog"
+          aria-label={`Lead notes on ${x.name}`}
+          className={LIFT + place(up) + " right-0 w-[min(22rem,80vw)] font-normal"}
+        >
+          <ul className="flex max-h-[max(18rem,220px)] flex-col gap-2 overflow-auto">
+            {list.map((n) => (
+              <li key={n.id} className="rounded-sm bg-info-soft p-2.5 text-small text-ink">
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-caption font-medium text-info">
+                      {n.byRole}
+                      {n.by ? ` · ${n.by}` : ""}
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-small text-ink">{n.note}</p>
+                  </div>
+                  {n.mine && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemove(n.id);
+                        if (list.length === 1) setOpen(false);
+                      }}
+                      aria-label="Remove this lead note"
+                      className="shrink-0 text-ink-3 hover:text-danger"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </span>
+  );
+}
+
 function NotesList({
   x,
   can,
