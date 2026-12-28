@@ -114,7 +114,7 @@ export interface CandidateLike {
 
 /** One card on the board: only what the card draws, never the CV text or a score paragraph. */
 export function toCard(
-  app: { id: string; candidateId?: string; stage: string; ownerTaId: string | null; isAddOn: boolean; backupForApplicationId: string | null; sourcingChannel: string | null; setNumber: number | null; lastStageChangedAt?: number; lastCandidateReplyAt?: number | null },
+  app: { id: string; candidateId?: string; stage: string; ownerTaId: string | null; isAddOn: boolean; backupForApplicationId: string | null; sourcingChannel: string | null; setNumber: number | null; lastStageChangedAt?: number; lastCandidateReplyAt?: number | null; rejectReason?: string | null; droppedOutReason?: string | null },
   candidate: CandidateLike | null,
   missing: string[],
   me: string,
@@ -155,6 +155,9 @@ export function toCard(
     lockedBy: locked ? (ownerName?.split(/\s+/)[0] ?? "another recruiter") : null,
     /** Still needed before Director Review ("a CV", "expected salary", ...). */
     missing,
+    /** Why they were rejected or dropped out, shown on Rejected / Dropped out cards. */
+    rejectReason: app.stage === "rejected" ? (app.rejectReason ?? null) : null,
+    droppedOutReason: app.stage === "dropped_out" ? (app.droppedOutReason ?? null) : null,
     movedAt: app.lastStageChangedAt ?? null,
   };
 }

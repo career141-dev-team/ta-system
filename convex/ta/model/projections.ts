@@ -14,6 +14,21 @@ import { followUpOn } from "../../lib/followUpScope";
 
 const n = <T>(v: T | undefined): T | null => (v === undefined ? null : v);
 
+/** Latest non-empty note recorded in stageHistory when entering any of `stages`. */
+function lastStageNote(
+  history: { stage?: string; note?: string }[] | undefined,
+  stages: string[],
+): string | null {
+  if (!history?.length) return null;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const h = history[i];
+    if (h?.stage && stages.includes(h.stage) && typeof h.note === "string" && h.note.trim()) {
+      return h.note.trim();
+    }
+  }
+  return null;
+}
+
 /** An opening as the TA platform reads it. Legacy fields are carried through
  *  unchanged so nothing is lost in translation. */
 export function projectOpening(job: Doc<"jobs">) {
@@ -114,8 +129,18 @@ export function projectApplication(a: Doc<"applications">) {
     rankTier: a.rankTier ?? null,
     rankWeight: a.rankWeight ?? null,
     rejectedBy: (a.rejectedBy ?? null) as string | null,
-    rejectReason: a.rejectReason ?? null,
-    droppedOutReason: a.droppedOutReason ?? null,
+    // Read legacy fields and stageHistory so rows rejected before the state machine
+    // wrote rejectReason still show why (28 Dec).
+    rejectReason:
+      a.rejectReason?.trim() ||
+      a.taRejectionReason?.trim() ||
+      a.secondRejectReason?.trim() ||
+      lastStageNote(a.stageHistory, ["rejected"]) ||
+      null,
+    droppedOutReason:
+      a.droppedOutReason?.trim() ||
+      lastStageNote(a.stageHistory, ["unresponsive"]) ||
+      null,
     backupForApplicationId: (a.backupForApplicationId ?? null) as string | null,
     offerDeclinedAt: a.offerDeclinedAt ?? null,
     offerDeclineReason: a.offerDeclineReason ?? null,

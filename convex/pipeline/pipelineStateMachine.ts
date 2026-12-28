@@ -196,6 +196,15 @@ export async function executeStageTransition(
   // not tell someone moved back to Excel Tables from someone who left — the
   // local store always kept it on the row (29 Sep).
   if (targetStage === "unresponsive") patch.droppedOutReason = reason || undefined;
+  // Same for rejections (28 Dec): the reason, actor and time were only ever in
+  // stageHistory, so live cards showed no reason and workday review credit missed them.
+  if (targetStage === "rejected") {
+    const actorUserId = actorDisplayId !== "system" ? ctx.db.normalizeId("users", String(actorDisplayId)) : null;
+    patch.rejectReason = reason || undefined;
+    patch.rejectedAt = now;
+    patch.rejectedBy = actorUserId ?? "system";
+    patch.rejectedFromStage = currentStage;
+  }
   if (closed) patch.isActive = false;
   else if (wasClosed) {
     patch.isActive = true;

@@ -105,6 +105,9 @@ type Card = Person & {
   cv?: string;
   /** The backend holds no CV file for them yet: nothing to open (19 Nov). */
   noCv?: boolean;
+  /** Why they were rejected or dropped out, when recorded on the move. */
+  rejectReason?: string | null;
+  droppedOutReason?: string | null;
 };
 
 /** The candidate's CV file. Sample: the two demo CVs in public/cvs; the real board
@@ -176,6 +179,8 @@ const fromDoor = (c: DoorCard): Card => ({
   // The candidate's own CV (D6); none when the backend says it is still missing -
   // then the card says so instead of opening a sample PDF.
   ...(c.missing.includes("a CV") ? { noCv: true } : { cv: cvUrl({ app: c.id }) }),
+  rejectReason: c.rejectReason ?? null,
+  droppedOutReason: c.droppedOutReason ?? null,
 });
 
 /** Moves whose details (dates, package, signed offer letter) the backend does not check yet (PR 1b). */
@@ -552,13 +557,19 @@ export default function PipelineBoard() {
   // the backend this is one stage move through the TA System's own transition.
   // `pop` is for a move with no carried copy to land (menu, form): the card pops in.
   const moveCard = useCallback((card: Card, from: string, to: string, opts?: { note?: string; pop?: boolean; form?: FormData }) => {
+    const movedCard: Card =
+      to === "Rejected"
+        ? { ...card, rejectReason: opts?.note?.trim() || card.rejectReason || null }
+        : to === "Dropped out"
+          ? { ...card, droppedOutReason: opts?.note?.trim() || card.droppedOutReason || null }
+          : { ...card, rejectReason: null, droppedOutReason: null };
     setBoard((bd) => {
-      setMoved({ card, from, to, at: bd[from].findIndex((c) => c.id === card.id), note: opts?.note });
+      setMoved({ card: movedCard, from, to, at: bd[from].findIndex((c) => c.id === card.id), note: opts?.note });
       setMovedOpen(true);
       return {
         ...bd,
         [from]: bd[from].filter((c) => c.id !== card.id),
-        [to]: [card, ...bd[to].filter((c) => c.id !== card.id)],
+        [to]: [movedCard, ...bd[to].filter((c) => c.id !== card.id)],
       };
     });
     if (opts?.pop) setUndone((u) => ({ id: card.id, n: (u?.n ?? 0) + 1 }));
@@ -1463,6 +1474,19 @@ const CandidateCard = memo(function CandidateCard({
         <p className="truncate">M : {p.email}</p>
       </div>
 
+      {((stage === "Rejected" && p.rejectReason) || (stage === "Dropped out" && p.droppedOutReason)) && (
+        <p
+          title={stage === "Rejected" ? p.rejectReason! : p.droppedOutReason!}
+          className={
+            "mt-[max(0.6rem,7px)] line-clamp-2 rounded-sm px-2 py-1 text-chip " +
+            (stage === "Rejected" ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn")
+          }
+        >
+          <span className="font-semibold">Reason: </span>
+          {stage === "Rejected" ? p.rejectReason : p.droppedOutReason}
+        </p>
+      )}
+
       {swap && (
         <div onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} className="mt-[max(0.7rem,8px)] rounded-sm bg-warn-soft p-2 text-chip text-ink">
           <p className="truncate">Replace {p.name}&apos;s CV with {swap.name}?</p>
@@ -1713,6 +1737,16 @@ function ListView({
                   {chip("Salary")}
                   {chip("Notice Period")}
                   {p.stopped && <span title="Nothing is sent to them until follow-up is resumed (card menu)" className={pill + "bg-warn-soft text-warn"}>Follow-up stopped</span>}
+                  {stage === "Rejected" && p.rejectReason && (
+                    <span title={p.rejectReason} className={pill + "max-w-[14rem] truncate bg-danger-soft text-danger"}>
+                      {p.rejectReason}
+                    </span>
+                  )}
+                  {stage === "Dropped out" && p.droppedOutReason && (
+                    <span title={p.droppedOutReason} className={pill + "max-w-[14rem] truncate bg-warn-soft text-warn"}>
+                      {p.droppedOutReason}
+                    </span>
+                  )}
                   {p.fromJobs && <span className={pill + "bg-info-soft text-info"}>From LinkedIn Jobs</span>}
                   {p.lockedBy && (
                     <span
