@@ -86,6 +86,8 @@ type Applicant = {
   lockedBy?: string;
   /** Where a TA moved this CV from (another opening's post). */
   movedFrom?: { opening: string; post: string; copied?: boolean } | null;
+  /** Where their application came in (linkedin, email, email_campaign, facebook, etc.). */
+  sourceChannel?: string;
   /** Their LinkedIn profile as the record holds it. */
   linkedin?: string;
 };
@@ -213,7 +215,7 @@ type DoorPosts = Answer<{
 type DoorApps = Answer<{
   me: string;
   names: Record<string, string>;
-  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; level?: number | null; languages?: string[]; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; postId?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
+  people: { id: string; candidateId?: string; name: string; title: string | null; company: string | null; location: string | null; years: number | null; noticeDays: number | null; gender: string | null; age: number | null; level?: number | null; languages?: string[]; qualification: string | null; education: string | null; certifications: string[]; industries?: string[]; school?: string | null; nationality?: string | null; country?: string | null; ownerId: string | null; addedAt: number; stage: string; movedFrom: { opening: string; post: string; copied?: boolean } | null; score?: number | null; linkedinUrl?: string | null; postId?: string | null; sourceChannel?: string | null; jobs?: { title: string | null; company: string | null; startDate: string | null; endDate: string | null }[] }[];
 }>;
 type DoorPerson = Extract<DoorApps, { ok: true }>["people"][number];
 // A post's applicant by its stage: still to look at, shortlisted (any stage after), or turned down.
@@ -223,6 +225,26 @@ const ago = (t: number) => {
   const h = Math.floor((Date.now() - t) / 3_600_000);
   return h < 1 ? "Applied just now" : h < 24 ? `Applied ${h} h ago` : h < 48 ? "Applied yesterday" : `Applied ${Math.floor(h / 24)} days ago`;
 };
+
+const WEBSITE_EMAIL = "cv@career141.com";
+const sourceKind = (sourceChannel?: string | null, postChannel?: Channel): "linkedin" | "email" | "meta" | "other" => {
+  const s = (sourceChannel ?? "").toLowerCase();
+  if (s === "email" || s === "email_campaign") return "email";
+  if (s === "meta_campaign" || s === "facebook") return "meta";
+  if (s === "linkedin") return "linkedin";
+  if (postChannel === "email_campaign") return "email";
+  if (postChannel === "facebook") return "meta";
+  if (postChannel === "linkedin") return "linkedin";
+  return "other";
+};
+const SOURCE_BADGE: Record<"linkedin" | "email" | "meta" | "other", { label: string; cls: string }> = {
+  linkedin: { label: "LinkedIn", cls: "bg-info-soft text-info" },
+  email: { label: "Email / Web", cls: "bg-violet-soft text-violet" },
+  meta: { label: "Meta", cls: "bg-warn-soft text-warn" },
+  other: { label: "Other", cls: "bg-surface-2 text-ink-2" },
+};
+const campaignSubject = (p: { title: string; code?: string }) =>
+  p.code ? `Application: ${p.title} [${p.code}]` : `Application: ${p.title}`;
 
 export default function LinkedInJobView() {
   // Live: the opening's posts (ui/posts:list) and the chosen post's applicants
@@ -269,6 +291,8 @@ export default function LinkedInJobView() {
   const [fullKey, setFullKey] = useState("");
   const [tab, setTab] = useState<Tab>("new");
   const [editing, setEditing] = useState<Post | "new" | null>(null);
+  const [dialogChannel, setDialogChannel] = useState<Channel>("linkedin");
+  const [poolChannel, setPoolChannel] = useState<"all" | "linkedin" | "email" | "meta">("all");
   const [dialogOpen, setDialogOpen] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const dialogShown = useExit(dialogOpen, dialog, FADE_OUT);
@@ -368,6 +392,7 @@ export default function LinkedInJobView() {
           career: x.jobs?.length ? x.jobs.map((j) => ({ period: periodOf(j.startDate, j.endDate), title: j.title ?? "", company: j.company ?? "" })) : undefined,
           lockedBy: x.ownerId && x.ownerId !== d.me ? firstName(d.names[x.ownerId]) ?? "another TA" : undefined,
           movedFrom: x.movedFrom,
+          sourceChannel: x.sourceChannel ?? undefined,
     };
   }
   // One backend answer: a refusal in words, or nothing (the lists re-read themselves).
@@ -403,10 +428,13 @@ export default function LinkedInJobView() {
   };
   const live = posts.filter((p) => p.status === "live");
   // The applicants on show: one post's, or every post's together (one pool).
-  const rows: { a: Applicant; postId: string; postTitle: string }[] =
+  const channelOfRow = (r: { a: Applicant; postId: string }) =>
+    sourceKind(r.a.sourceChannel, allPosts.find((p) => p.id === r.postId)?.channel);
+  const rawRows: { a: Applicant; postId: string; postTitle: string }[] =
     all && job
       ? pool.filter((r) => r.tab === tab)
       : (all ? posts : post ? [post] : []).flatMap((p) => p.applicants[tab].map((a) => ({ a, postId: p.id, postTitle: p.title })));
+  const rows = all && poolChannel !== "all" ? rawRows.filter((r) => channelOfRow(r) === poolChannel) : rawRows;
   const people = rows.map(({ a }) => toPerson(a));
   const facts = useChipFacts(job, people.map((p) => p.candidateId ?? p.id));
   // "Local" for this list means the post's country (Sri Lanka until the post says otherwise).
@@ -582,14 +610,45 @@ export default function LinkedInJobView() {
     setDialogOpen(false);
     say(p.title, isNew ? " added" : " saved");
   };
-  const openDialog = (p: Post | "new") => {
+  const openDialog = (p: Post | "new", startChannel: Channel = "linkedin") => {
+    setDialogChannel(p === "new" ? startChannel : p.channel);
     setEditing(p);
     setDialogOpen(true);
   };
 
   const waiting = posts.reduce((n, p) => n + count(p, "new"), 0);
   const todayAll = live.reduce((n, p) => n + p.today, 0);
+  const linkedinPosts = posts.filter((p) => p.channel === "linkedin");
+  const emailPosts = posts.filter((p) => p.channel === "email_campaign");
+  const metaPosts = posts.filter((p) => p.channel === "facebook");
   const rejected = STAGES.find((s) => s.name === "Rejected")!;
+
+  const renderPostItem = (p: Post) => (
+    <li key={p.id}>
+      <PostCard
+        on={!all && p.id === post?.id}
+        onClick={() => choose(p.id)}
+        dot={DOT[p.status]}
+        title={p.title}
+        referee={p.referee}
+        sub={
+          p.channel === "email_campaign"
+            ? `${p.code ? `${p.code} · ` : ""}${WEBSITE_EMAIL}`
+            : `${p.city ? `${p.city} · ` : ""}posted by ${p.owner}`
+        }
+        chip={p.status === "live" ? `${count(p, "new")} new applicants` : STATUS_LABEL[p.status]}
+        chipClass={p.status === "live" ? "bg-info-soft text-info" : STATUS_CHIP[p.status]}
+        extra={
+          p.status === "live" ? (
+            // Under ten CVs today on a live post is worth a look (the TA System's red).
+            <span className={CAPTION + (p.today < 10 ? " text-danger" : " text-ink-3")}>{p.today} today</span>
+          ) : p.channel === "email_campaign" ? (
+            <span className={CAPTION + " text-warn"}>Set Live to track code</span>
+          ) : undefined
+        }
+      />
+    </li>
+  );
 
   // Still reading this opening: a skeleton of the view, never an empty list that looks final (19 Nov).
   if (job && realPosts === undefined) return <ViewSkeleton />;
@@ -631,26 +690,34 @@ export default function LinkedInJobView() {
                 <PostCard on={all} onClick={() => choose(ALL)} dot="bg-ink" title="All posts" sub="Every applicant, one pool" chip={`${waiting} new applicants`} chipClass="bg-info-soft text-info" />
               </li>
             )}
-            {posts.map((p) => (
-              <li key={p.id}>
-                <PostCard
-                  on={!all && p.id === post?.id}
-                  onClick={() => choose(p.id)}
-                  dot={DOT[p.status]}
-                  title={p.title}
-                  referee={p.referee}
-                  sub={`${p.city ? `${p.city} · ` : ""}posted by ${p.owner}`}
-                  chip={p.status === "live" ? `${count(p, "new")} new applicants` : STATUS_LABEL[p.status]}
-                  chipClass={p.status === "live" ? "bg-info-soft text-info" : STATUS_CHIP[p.status]}
-                  extra={
-                    p.status === "live" && (
-                      // Under ten CVs today on a live post is worth a look (the TA System's red).
-                      <span className={CAPTION + (p.today < 10 ? " text-danger" : " text-ink-3")}>{p.today} today</span>
-                    )
-                  }
-                />
+            {linkedinPosts.length > 0 && (
+              <>
+                <li className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-ink-3">LinkedIn</li>
+                {linkedinPosts.map(renderPostItem)}
+              </>
+            )}
+            <li className="flex items-center justify-between px-1 pt-3">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-3">Email &amp; Website Campaign</span>
+              <button type="button" onClick={() => openDialog("new", "email_campaign")} className="text-caption font-medium text-brand hover:underline">
+                + Add
+              </button>
+            </li>
+            {emailPosts.length > 0 ? (
+              emailPosts.map(renderPostItem)
+            ) : (
+              <li className="rounded-md border border-dashed border-border-strong bg-canvas px-[max(1.25rem,12px)] py-3">
+                <p className="text-caption text-ink-2">Track website &amp; email campaign CVs sent to <b>{WEBSITE_EMAIL}</b> with a unique code so none are missed.</p>
+                <button type="button" onClick={() => openDialog("new", "email_campaign")} className="mt-2 text-caption font-medium text-brand hover:underline">
+                  + Create campaign post
+                </button>
               </li>
-            ))}
+            )}
+            {metaPosts.length > 0 && (
+              <>
+                <li className="px-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-ink-3">Meta Campaign</li>
+                {metaPosts.map(renderPostItem)}
+              </>
+            )}
           </ul>
           {job && <SubjectTest openingId={job} />}
           {job && <Unmatched openingId={job} posts={allPosts.map((p) => ({ id: p.id, title: p.title }))} />}
@@ -697,6 +764,25 @@ export default function LinkedInJobView() {
               </button>
             ))}
           </div>
+
+          {all && (
+            <div className="flex flex-wrap items-center gap-2">
+              {([["all", "All sources"], ["linkedin", "LinkedIn"], ["email", "Email / Web"], ["meta", "Meta"]] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setPoolChannel(key)}
+                  aria-pressed={poolChannel === key}
+                  className={
+                    "rounded-full border px-3 py-1 text-caption font-medium transition-colors " +
+                    (poolChannel === key ? "border-ink bg-ink text-white" : "border-border bg-surface text-ink-2 hover:border-border-strong hover:text-ink")
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="relative z-20 flex flex-wrap items-center gap-x-[max(0.9rem,8px)] gap-y-2">
             <label className={FIELD_PILL + " w-[max(16rem,160px)] text-ink-3 max-md:w-full has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-brand/30"}>
@@ -853,6 +939,10 @@ export default function LinkedInJobView() {
                           )}
                         </span>
                         <span className="truncate text-small text-ink-3">{a.yearsOnFile === false ? "" : `${a.years} years · `}{a.location}</span>
+                        {all && (() => {
+                          const badge = SOURCE_BADGE[channelOfRow({ a, postId })];
+                          return <span className={"mt-1 self-start rounded-full px-2 py-0.5 text-caption font-medium " + badge.cls}>{badge.label}</span>;
+                        })()}
                         {a.lockedBy && <span className="mt-1 self-start rounded-full bg-warn-soft px-2 py-0.5 text-caption font-medium text-warn">Shortlisted by {a.lockedBy}</span>}
                         {a.movedFrom && (
                           <span className="mt-1 self-start rounded-full bg-violet-soft px-2 py-0.5 text-caption text-violet">
@@ -933,7 +1023,7 @@ export default function LinkedInJobView() {
 
       {notice && <Toast key={notice.n} bold={notice.bold} rest={notice.rest} warn={notice.warn} />}
       {readingShown && reading && <CvPreview key={cvN} ref={cvBox} from={cvFrom} name={reading.name} title={reading.title} src={reading.cv} appId={job ? reading.id : undefined} openingId={job ?? undefined} onClose={() => setReadingOpen(false)} />}
-      {dialogShown && editing && <PostDialog ref={dialog} post={editing === "new" ? null : editing} others={allPosts.filter((p) => editing === "new" || p.id !== editing.id)} onClose={() => setDialogOpen(false)} onSave={savePost} onOpen={(id) => (setDialogOpen(false), choose(id))} />}
+      {dialogShown && editing && <PostDialog ref={dialog} post={editing === "new" ? null : editing} startChannel={dialogChannel} others={allPosts.filter((p) => editing === "new" || p.id !== editing.id)} onClose={() => setDialogOpen(false)} onSave={savePost} onOpen={(id) => (setDialogOpen(false), choose(id))} />}
       {moveShown && moving && post && (
         <MoveDialog
           ref={moveBox}
@@ -1057,14 +1147,47 @@ function PostHeader({
       )}
 
       <dl className="flex flex-wrap gap-3.5">
-        <Detail label="Recruiter link" value={post.recruiterLink} link wide missing={post.channel === "linkedin" ? "No recruiter link · CVs may go to the wrong job" : undefined} />
+        {post.channel === "linkedin" && <Detail label="Recruiter link" value={post.recruiterLink} link wide missing="No recruiter link · CVs may go to the wrong job" />}
         {post.channel === "linkedin" && <Detail label="Public link" value={post.publicLink} link wide missing="No public link · candidates get no link on WhatsApp" />}
-        {post.code && <Detail label={post.channel === "facebook" ? "Meta campaign code" : "Email campaign code"} value={post.code} />}
+        {post.channel === "email_campaign" && (
+          <>
+            <CopyDetail label="Apply mailbox (website & campaign)" value={WEBSITE_EMAIL} />
+            <CopyDetail label="Email campaign code" value={post.code ?? ""} />
+            <CopyDetail label="Recommended email subject" value={campaignSubject(post)} wide />
+          </>
+        )}
+        {post.channel === "facebook" && post.code && <CopyDetail label="Meta campaign code" value={post.code} />}
         <Detail label="Also known as" value={post.aliases.join(", ")} />
         <Detail label="City" value={[post.city, post.country].filter(Boolean).join(", ")} />
         <Detail label="Owner" value={post.owner} />
       </dl>
+      {post.channel === "email_campaign" && post.status !== "live" && (
+        <p role="status" className="-mt-1 rounded-sm bg-warn-soft px-3 py-2 text-small text-warn">
+          Set this campaign post to <b>Live</b> before sending emails — campaign code matching only activates on Live posts.
+        </p>
+      )}
     </>
+  );
+}
+
+function CopyDetail({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  if (!value) return null;
+  const copy = () => {
+    void navigator.clipboard?.writeText(value).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+  return (
+    <div className={"flex items-center gap-2 rounded-md bg-canvas px-[max(1.25rem,14px)] py-[max(0.75rem,9px)] " + (wide ? "min-w-[max(16rem,220px)] flex-[2]" : "min-w-[max(9rem,120px)] flex-1")}>
+      <div className="min-w-0 flex-1">
+        <dt className={CAPTION + " text-ink-3"}>{label}</dt>
+        <dd className="truncate text-small font-medium text-ink" title={value}>{value}</dd>
+      </div>
+      <button type="button" onClick={copy} className="shrink-0 rounded-full border border-border-strong bg-surface px-2.5 py-1 text-caption font-medium text-ink-2 transition-colors hover:border-brand hover:text-brand">
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
   );
 }
 
@@ -1231,9 +1354,10 @@ function PostMenu({ post, reopenWhy, onEdit, onClose, onReopen, onDelete }: { po
  *  application email with this subject would be filed - the mail reader's own rule. */
 function SubjectTest({ openingId }: { openingId: string }) {
   const [open, setOpen] = useState(false);
+  const [mailbox, setMailbox] = useState<"linkedin" | "cv">("cv");
   const [text, setText] = useState("");
-  const [asked, setAsked] = useState("");
-  const got = useDoorQuery(door.postSubject, asked ? { openingId, subject: asked } : "skip") as Answer<{ message: string; here: boolean }> | undefined;
+  const [asked, setAsked] = useState<{ subject: string; mailbox: "linkedin" | "cv" } | null>(null);
+  const got = useDoorQuery(door.postSubject, asked ? { openingId, subject: asked.subject, mailbox: asked.mailbox } : "skip") as Answer<{ message: string; here: boolean }> | undefined;
   if (!open)
     return (
       <button type="button" onClick={() => setOpen(true)} className="mt-3 text-caption font-medium text-brand hover:underline">
@@ -1245,13 +1369,28 @@ function SubjectTest({ openingId }: { openingId: string }) {
       className="mt-3 flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        setAsked(text.trim());
+        setAsked({ subject: text.trim(), mailbox });
       }}
     >
-      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste an application email's subject" aria-label="Application email subject" className={FIELD} autoFocus />
+      <div className="flex gap-1.5">
+        {([["cv", `Website / Email (${WEBSITE_EMAIL})`], ["linkedin", "LinkedIn"]] as const).map(([m, label]) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => {
+              setMailbox(m);
+              if (asked) setAsked({ ...asked, mailbox: m });
+            }}
+            className={"rounded-full border px-2.5 py-1 text-caption font-medium transition-colors " + (mailbox === m ? "border-ink bg-ink text-white" : "border-border bg-surface text-ink-2 hover:text-ink")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder={mailbox === "cv" ? "e.g. Application: Role [C141-XXXX]" : "Paste a LinkedIn email subject"} aria-label="Application email subject" className={FIELD} autoFocus />
       <div className="flex gap-2">
         <button type="submit" disabled={!text.trim()} className={BTN + " bg-ink text-white hover:bg-marker disabled:opacity-40"}>Test</button>
-        <button type="button" onClick={() => { setOpen(false); setAsked(""); setText(""); }} className={GHOST}>Close</button>
+        <button type="button" onClick={() => { setOpen(false); setAsked(null); setText(""); }} className={GHOST}>Close</button>
       </div>
       {asked && (
         <p role="status" className={"text-caption " + (!got ? "text-ink-3" : got.ok ? (got.here ? "text-success" : "text-ink-2") : "text-danger")}>
@@ -1262,7 +1401,7 @@ function SubjectTest({ openingId }: { openingId: string }) {
   );
 }
 
-type UnmatchedRow = { candidateId: string; name: string | null; subject: string | null; receivedAt: number; hasCv: boolean; postId: string | null };
+type UnmatchedRow = { candidateId: string; name: string | null; subject: string | null; source?: string; receivedAt: number; hasCv: boolean; postId: string | null };
 
 /** Applicants of the last 14 days whose email matched no post but whose subject names
  *  this job (ui/posts:unmatched; 11 Dec 2026). Add = the old /intake "Place": into New
@@ -1291,7 +1430,13 @@ function Unmatched({ openingId, posts }: { openingId: string; posts: { id: strin
             const post = posts.find((p) => p.id === r.postId) ?? posts[0] ?? null;
             return (
               <li key={r.candidateId} className="rounded-sm border border-border bg-surface px-3 py-2">
-                <p className="text-small font-medium text-ink">{r.name ?? "Name not readable"}{r.hasCv ? "" : " · no CV"}</p>
+                <p className="flex items-center gap-1.5 text-small font-medium text-ink">
+                  <span className="truncate">{r.name ?? "Name not readable"}{r.hasCv ? "" : " · no CV"}</span>
+                  {r.source && (() => {
+                    const badge = SOURCE_BADGE[sourceKind(r.source)];
+                    return <span className={"shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium " + badge.cls}>{badge.label}</span>;
+                  })()}
+                </p>
                 <p className="truncate text-caption text-ink-3" title={r.subject ?? ""}>{r.subject ?? "No subject kept"}</p>
                 {done[r.candidateId] ? (
                   <p role="status" className="mt-1 text-caption text-ink-2">{done[r.candidateId]}</p>
@@ -1312,14 +1457,15 @@ function Unmatched({ openingId, posts }: { openingId: string; posts: { id: strin
 /** Add a post (the design's popup, Figma 789:6080) and Edit post, one window: the
  *  title candidates see, where it is posted and whether it is live now (new posts),
  *  the two links, other names, city, country and the recruiter. */
-function PostDialog({ ref: root, post, others, onClose, onSave, onOpen }: { ref: RefObject<HTMLDivElement | null>; post: Post | null; others: Post[]; onClose: () => void; onSave: (p: Post, isNew: boolean) => void; onOpen: (id: string) => void }) {
+function PostDialog({ ref: root, post, startChannel = "linkedin", others, onClose, onSave, onOpen }: { ref: RefObject<HTMLDivElement | null>; post: Post | null; startChannel?: Channel; others: Post[]; onClose: () => void; onSave: (p: Post, isNew: boolean) => void; onOpen: (id: string) => void }) {
   const titles = others.map((p) => p.title.toLowerCase());
   const isNew = !post;
   const me = useMe();
   const JD_APPROVED = useJdApproved();
   const [title, setTitle] = useState(post?.title ?? "");
   const [referee, setReferee] = useState(post?.referee ?? false);
-  const channel: Channel = post?.channel ?? "linkedin";
+  const [pickedChannel, setPickedChannel] = useState<Channel>(post?.channel ?? startChannel);
+  const channel: Channel = post?.channel ?? pickedChannel;
   const liveNow = JD_APPROVED;
   // The same job written a little differently (11 Dec 2026: one opening held "Assistant
   // Manager – Strategic Planning & Insights" three times, so its applicants split).
@@ -1414,6 +1560,27 @@ function PostDialog({ ref: root, post, others, onClose, onSave, onOpen }: { ref:
           {isNew ? "Add a post" : "Edit post"}
         </h2>
         <form className="mt-[max(1.2rem,12px)] flex flex-col gap-3.5" onSubmit={submit}>
+          {isNew && (
+            <div className="flex flex-col gap-1.5">
+              <span className={CAPTION + " pl-3 text-ink-3"}>Channel</span>
+              <div className="grid grid-cols-3 gap-2">
+                {([["linkedin", "LinkedIn"], ["email_campaign", "Email / Website"], ["facebook", "Meta"]] as const).map(([c, label]) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-pressed={channel === c}
+                    onClick={() => setPickedChannel(c)}
+                    className={
+                      "rounded-full border px-3 py-2 text-caption font-medium transition-colors " +
+                      (channel === c ? "border-ink bg-ink text-white" : "border-border bg-surface-2 text-ink-2 hover:border-border-strong hover:text-ink")
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <label className="block">
             <span className={CAPTION + " mb-1 block pl-3 text-ink-3"}>Title candidates will see</span>
             <input autoFocus name="title" value={title} onChange={(e) => (e.target.setCustomValidity(""), setTitle(e.target.value))} placeholder="Job Name" aria-label="Job Name" className={FIELD} />
@@ -1433,8 +1600,10 @@ function PostDialog({ ref: root, post, others, onClose, onSave, onOpen }: { ref:
             </>
           ) : (
             <p className="rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">
-              {isNew ? "A short code is made when the post is created." : `Code ${post?.code}.`}{" "}
-              {channel === "facebook" ? "Put it in the ad's pre-filled WhatsApp message." : "Ask applicants to put it in the email subject."}
+              {isNew ? "A unique campaign code is generated when created." : `Code ${post?.code}.`}{" "}
+              {channel === "facebook"
+                ? "Put it in the ad's pre-filled WhatsApp message."
+                : `Send applications to ${WEBSITE_EMAIL} with the code in the subject (e.g. Application: ${title.trim() || "Job Title"} [CODE]) so zero CVs are missed.`}
             </p>
           )}
           <label className="mt-1 flex cursor-pointer items-center gap-3 rounded-md bg-surface-2 px-3 py-2.5 text-body text-ink">

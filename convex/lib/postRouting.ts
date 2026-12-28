@@ -81,6 +81,8 @@ const WRAPPERS: RegExp[] = [
   /^\s*(?:you\s+)?have\s+(?:a\s+)?new\s+applicants?\s+ready\s+for\s+review\s+for\s*:?\s*/i,
   /^\s*(?:your )?applicant(?:s)? for\s*:?\s*/i,
   /^\s*application (?:for|to)\s*:?\s*/i,
+  // career141.com website Apply emails use "Application: <title>" (src/lib/websiteJobs.ts).
+  /^\s*application\s*:\s*/i,
   /\s*[-–|]\s*linkedin\s*$/i,
   /\s*\|\s*(?:indeed|jobstreet|topjobs|xpress ?jobs|rozee)\s*$/i,
 ];

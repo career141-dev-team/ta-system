@@ -60,6 +60,14 @@ const posts = [
   eq("a near title is not a match — nothing is guessed", r, null);
   const r2 = routeShared({ subject: "CV for any suitable vacancy", linkedinOnly: false }, posts);
   eq("no title at all goes to the database", r2, null);
+  // Website Apply emails to cv@ use "Application: <title>" (src/lib/websiteJobs.ts).
+  const web = routeShared({ subject: "Application: Head of Marketing", linkedinOnly: false }, posts);
+  eq("website subject 'Application: <title>' matches the post", [web?.openingId, web?.postId], ["op_mkt", "p3"]);
+  const webFwd = routeShared({ subject: "FW: Application: Head of Marketing", linkedinOnly: false }, posts);
+  eq("forwarded website subject matches the post", webFwd?.postId, "p3");
+  const campaign = post("p_camp", "op_camp", "Head of Marketing", { channel: "email_campaign", campaignCode: "C141-M9K2", status: "live" });
+  const coded = routeShared({ subject: "Application: Head of Marketing [C141-M9K2]", linkedinOnly: false }, [...posts, campaign]);
+  eq("email campaign code beats duplicate title on cv@", [coded?.openingId, coded?.postId, coded?.how], ["op_camp", "p_camp", "campaign_code"]);
 }
 
 console.log("\nthe LinkedIn Recruiter project number");

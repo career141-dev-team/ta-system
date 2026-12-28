@@ -434,7 +434,7 @@ export const list = query({
  * the mail reader uses (mailIntake/model:livePosts + routeShared). Reads only.
  */
 export const testSubject = query({
-  args: { openingId: v.string(), subject: v.string() },
+  args: { openingId: v.string(), subject: v.string(), mailbox: v.optional(v.string()) },
   handler: async (ctx, args): Promise<{ ok: false; message: string } | { ok: true; message: string; here: boolean }> => {
     let user: Doc<"users">;
     try {
@@ -447,8 +447,18 @@ export const testSubject = query({
     const subject = args.subject.trim().slice(0, 500);
     if (!subject) return refused("Paste an application email's subject first.");
     const live = await ctx.runQuery(internal.mailIntake.model.livePosts, { includeDraft: true, withLinkOnly: true });
-    const pick = routeShared({ subject, linkedinOnly: true }, live);
-    if (!pick) return { ok: true, here: false, message: "No post matches this subject, so the CV would go to the database only. Add the title as another name on the right post." };
+    // cv@ (website / email campaign) matches all live/draft posts; linkedin@ only LinkedIn posts.
+    const emailMode = args.mailbox === "cv";
+    const pick = routeShared({ subject, linkedinOnly: !emailMode }, live);
+    if (!pick) {
+      return {
+        ok: true,
+        here: false,
+        message: emailMode
+          ? "No live or draft post matches this cv@ subject, so the CV would go to the database only. Add the campaign code (on a Live post) or add the title as another name."
+          : "No post matches this subject, so the CV would go to the database only. Add the title as another name on the right post.",
+      };
+    }
     const name = async (openingId: string, postId: string) => {
       const o = await ctx.db.get(openingId as Id<"jobs">);
       const post = live.find((x) => x.id === postId);
