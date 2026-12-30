@@ -16,7 +16,7 @@
  * Pure module: no store, no I/O, no model.
  */
 
-import { sameWordsKey } from "../../convex/lib/postRouting";
+import { BARE_RANK_TITLES, sameWordsKey, stripTitleAcronym } from "../../convex/lib/postRouting";
 import type { Client, Id, JobPost, Opening, ReviewRound, User } from "@/data/types";
 import { colomboDayStart, colomboLocalToInstant } from "./calendar";
 
@@ -44,6 +44,7 @@ const WRAPPERS: RegExp[] = [
   /^\s*new application\s*:?\s*/i,
   /^\s*(?:your )?applicant(?:s)? for\s*:?\s*/i,
   /^\s*application (?:for|to)\s*:?\s*/i,
+  /^\s*(?:job\s+)?application\s*:\s*/i,
   /\s*[-–|]\s*linkedin\s*$/i,
   /\s*\|\s*(?:indeed|jobstreet|topjobs|xpress ?jobs|rozee)\s*$/i,
 ];
@@ -67,12 +68,22 @@ export function titleCandidates(subject: string): string[] {
   const atClient = s.match(/^(.+?)\s+at\s+\S+/i);
   if (atClient?.[1]) out.add(atClient[1]);
 
+  // "Brand Manager of Delmo" / website form "Job Application: <title> — <name>"
+  const isWebJobApp = /^\s*(?:(?:re|fw|fwd)\s*:\s*)?job\s+application\s*:/i.test(subject);
+  if (isWebJobApp) {
+    const stripped = s.replace(/\s+[-–—]\s+[^-–—]+$/, "").trim();
+    if (stripped && stripped !== s) out.add(stripped);
+  }
   // Dash-separated: take every segment, since the house subject line is
   // "CLIENT - TITLE - DATE".
-  for (const part of s.split(/\s+[-–|]\s+/)) out.add(part);
+  for (const part of s.split(/\s+[-–—|]\s+/)) out.add(part);
   // "Country Head / General Manager Sales and Marketing": either side of a
   // spaced slash is a title on its own.
   for (const part of s.split(/\s+\/\s+/)) out.add(part);
+  for (const item of [...out]) {
+    const clean = stripTitleAcronym(item);
+    if (clean !== item) out.add(clean);
+  }
 
   return [...out].map((x) => x.trim()).filter((x) => x.length >= 3);
 }
@@ -80,12 +91,21 @@ export function titleCandidates(subject: string): string[] {
 /** The subject's job title as a whole, never a fragment of it (as convex/lib/postRouting.ts). */
 function wholeTitles(subject: string): string[] {
   let s = subject.replace(/\s+/g, " ").trim();
+  const isWebJobApp = /^\s*(?:(?:re|fw|fwd)\s*:\s*)?job\s+application\s*:/i.test(s);
   for (const w of WRAPPERS) s = s.replace(w, "");
   const out = new Set<string>([s]);
   const appliedTo = s.match(/\bapplied\s+(?:to|for)\s+(.+?)(?:\s+at\s+.+)?$/i);
   if (appliedTo?.[1]) out.add(appliedTo[1]);
   const before = s.match(/^(.+?)\s+(?:from|by)\s+\S+/i);
   if (before?.[1]) out.add(before[1]);
+  if (isWebJobApp) {
+    const stripped = s.replace(/\s+[-–—]\s+[^-–—]+$/, "").trim();
+    if (stripped && stripped !== s) out.add(stripped);
+  }
+  for (const item of [...out]) {
+    const clean = stripTitleAcronym(item);
+    if (clean !== item) out.add(clean);
+  }
   return [...out].map((x) => x.trim()).filter((x) => x.length >= 3);
 }
 
@@ -204,6 +224,8 @@ interface Scored {
 function scorePost(post: JobPost, cands: string[], whole: string[] = cands): Scored | null {
   const postNorm = norm(post.title);
   const postTokens = tokens(post.title);
+  const bareRank = BARE_RANK_TITLES.has(postNorm);
+  const wholeNorms = new Set(whole.map(norm).filter(Boolean));
   let best: Scored | null = null;
 
   const take = (score: number, confidence: RouteConfidence, matchedOn: string) => {
@@ -212,26 +234,40 @@ function scorePost(post: JobPost, cands: string[], whole: string[] = cands): Sco
 
   // The subject's whole title is the advert's head.
   const head = norm(titleHead(post.title));
-  if (head !== postNorm && head.split(" ").length >= 2 && whole.some((w) => norm(w) === head)) {
+  if (head !== postNorm && head.split(" ").length >= 2 && !BARE_RANK_TITLES.has(head) && whole.some((w) => norm(w) === head)) {
+    take(75, "exact", post.title);
+  }
+
+  // "Assistant Manager - EHS & Compliance" -> matches "Assistant Manager - EHS" (3+ words, not a bare rank).
+  const beforeAmp = post.title.includes("&") ? norm(post.title.replace(/\s*&\s*[^&]+$/, "")) : "";
+  if (
+    beforeAmp &&
+    beforeAmp !== postNorm &&
+    beforeAmp.split(" ").length >= 3 &&
+    !BARE_RANK_TITLES.has(beforeAmp) &&
+    whole.some((w) => norm(w) === beforeAmp || sameWordsKey(w) === sameWordsKey(beforeAmp))
+  ) {
     take(75, "exact", post.title);
   }
 
   for (const c of cands) {
     const cn = norm(c);
     if (!cn) continue;
+    const isWhole = wholeNorms.has(cn);
 
     // The whole title, exactly. The only thing worth acting on without doubt.
-    if (cn === postNorm) take(100, "exact", post.title);
+    if (cn === postNorm && (isWhole || !bareRank)) take(isWhole ? 100 : 95, "exact", post.title);
     // The title followed by a place or a client. Not a title found anywhere
     // inside the subject, and never the subject inside a title: "General Sales
     // Manager" is not "Sales Manager", and the fragment "Head" is not every
     // "Head of …" (linkedin@, 16 September).
-    else if (leadsWith(cn, postNorm)) take(80, "exact", post.title);
+    else if (!bareRank && leadsWith(cn, postNorm)) take(80, "exact", post.title);
 
     // A title the advert carried before it was edited (posting type 4).
     for (const old of post.previousTitles ?? []) {
       const on = norm(old);
-      if (on && (cn === on || leadsWith(cn, on))) take(90, "exact", old);
+      const oldBare = BARE_RANK_TITLES.has(on);
+      if (on && ((cn === on && (isWhole || !oldBare)) || (!oldBare && leadsWith(cn, on)))) take(90, "exact", old);
     }
 
     // A keyword the TA put on the post on purpose — the advert may be headed
@@ -244,7 +280,7 @@ function scorePost(post: JobPost, cands: string[], whole: string[] = cands): Sco
     // The same words in another order, or a short form: the same title
     // (11 Dec 2026; the rule is in convex/lib/postRouting.ts).
     const ck = sameWordsKey(c);
-    if (postTokens.length >= 2 && ck) {
+    if (postTokens.length >= 2 && ck && (isWhole || !bareRank)) {
       if (ck === sameWordsKey(post.title)) take(85, "exact", post.title);
       for (const old of post.previousTitles ?? []) if (tokens(old).length >= 2 && ck === sameWordsKey(old)) take(85, "exact", old);
     }

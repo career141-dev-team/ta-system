@@ -78,6 +78,36 @@ const posts = [
   const sameOpEmail = post("p_mkt_email", "op_mkt", "Head of Marketing", { channel: "email_campaign", campaignCode: "C141-E111", status: "live", postedAt: -10 });
   const webToEmail = routeShared({ subject: "Job Application: Head of Marketing — Nimal Perera", linkedinOnly: false }, [post("p3", "op_mkt", "Head of Marketing", { postedAt: 10 }), sameOpEmail]);
   eq("website form without code prefers the opening's email_campaign post", [webToEmail?.openingId, webToEmail?.postId], ["op_mkt", "p_mkt_email"]);
+
+  // 30 Dec 2026 live campaign routing fixes:
+  // 1. A generic bare-rank post ("GENERAL MANAGER") must NOT hijack specific GM roles.
+  const gmPosts = [
+    post("p_generic_gm", "op_mkt_mgrs", "GENERAL MANAGER"),
+    post("p_gm_ops", "op_ckdl", "General Manager Operations"),
+    post("p_gm_ops_short", "op_sq", "GM Operations"),
+    post("p_ehs", "op_bp", "Assistant Manager - EHS & Compliance"),
+    post("p_coo", "op_coo", "Chief Operating Officer"),
+    post("p_cmo", "op_cmo", "Chief Medical Officer"),
+    post("p_plan", "op_plan", "Head of Planning"),
+  ];
+  const gmIntimate = routeShared({ subject: "Job Application: General Manager – Operations (Intimate Apparel) - Jose Sala", linkedinOnly: false }, gmPosts);
+  eq("GM Operations (Intimate Apparel) goes to General Manager Operations, never generic GENERAL MANAGER", gmIntimate?.openingId, "op_ckdl");
+  const gmMkt = routeShared({ subject: "Job Application: General Manager – Marketing & Merchandising - A B", linkedinOnly: false }, gmPosts);
+  eq("GM Marketing & Merchandising is not hijacked by generic GENERAL MANAGER", gmMkt, null);
+  const gmExact = routeShared({ subject: "Job Application: General Manager - A B", linkedinOnly: false }, gmPosts);
+  eq("an exact 'General Manager' subject still matches the GENERAL MANAGER post", gmExact?.openingId, "op_mkt_mgrs");
+  // 2. Abbreviations (GM -> General Manager) and spelling variants (Operations/Operating, Planing/Planning).
+  const gmAbbr = routeShared({ subject: "Job Application: General Manager Operations - A B", linkedinOnly: false }, [post("p_gm_ops_short", "op_sq", "GM Operations")]);
+  eq("General Manager Operations matches GM Operations", gmAbbr?.openingId, "op_sq");
+  const cooAcronym = routeShared({ subject: "Job Application: Chief Operations Officer – COO - A B", linkedinOnly: false }, gmPosts);
+  eq("Chief Operations Officer – COO matches Chief Operating Officer", cooAcronym?.openingId, "op_coo");
+  const cmoBrokenParen = routeShared({ subject: "Job Application: Chief Medical Officer (CMO - A B", linkedinOnly: false }, gmPosts);
+  eq("Chief Medical Officer (CMO matches Chief Medical Officer", cmoBrokenParen?.openingId, "op_cmo");
+  const planTypo = routeShared({ subject: "Job Application: Head of PLANING - A B", linkedinOnly: false }, gmPosts);
+  eq("Head of PLANING typo matches Head of Planning", planTypo?.openingId, "op_plan");
+  // 3. Trailing "& <second function>" on 3+ word role titles ("Assistant Manager - EHS & Compliance").
+  const ehs = routeShared({ subject: "Job Application: Assistant Manager - EHS - A B", linkedinOnly: false }, gmPosts);
+  eq("Assistant Manager - EHS matches Assistant Manager - EHS & Compliance", ehs?.openingId, "op_bp");
 }
 
 console.log("\nthe LinkedIn Recruiter project number");
