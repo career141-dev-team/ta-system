@@ -117,7 +117,7 @@ Rules live in `convex/lib/postRouting.ts` (pure; tests `tests/mailintake.test.ts
 1. LinkedIn job number (`linkedinJobId`, URL shapes `jobs/view/..`, `comm/jobs/view`, `currentJobId=`, `hiring/jobs/`) in the body, else the subject, against each post's `externalUrl`.
 2. LinkedIn Recruiter project number (`linkedinProjectId`: `talent/hire/<n>` or `talent/...project=<n>`, `&amp;` and URL-encoded forms) in the body only.
 3. Campaign code (`postByCampaignCode`) on **listed** (live) posts, exactly one hit.
-4. Headline via `rankPosts` (wrappers like "New application:", "Application:", "Job Application:", "You have a new applicant ready for review for" are stripped by `titleCandidates`, and trailing `— <Name>` / `- <Name>` is stripped for `Job Application:` website subjects); LinkedIn mailbox restricts to posts with `channel` linkedin, while `job@`/`cv@` prefer an opening's `email_campaign` post over `linkedin` on exact ties. Only `exact` (100 exact, 90 previous title, 85 same words in another order or with a short form like Mgr/Exec/Sr - `sameWordsKey`, two words or more, nothing added or missing; 80 title followed by place/client, 75 advert head) and `keyword` (70 alias) confidence returns; `partial` never routes on shared mailboxes. Ties: region (`city`/`country` in text), then the more specific title, then same title across different openings files to **all** (`alsoTo`), newest post per opening.
+4. Headline via `rankPosts` (wrappers like "New application:", "Application:", "Job Application:", "You have a new applicant ready for review for" are stripped by `titleCandidates`; trailing `— <Name>` / `- <Name>` and matching trailing acronyms like `– COO` / `(CMO` are stripped by `wholeTitles`/`stripTitleAcronym`); LinkedIn mailbox restricts to posts with `channel` linkedin, while `job@`/`cv@` prefer an opening's `email_campaign` post over `linkedin` on exact ties. Bare rank posts without a department (`BARE_RANK_TITLES`, e.g. `GENERAL MANAGER`) only match an exact whole-title subject and never hijack specific roles (30 Dec 2026). Only `exact` (100 exact whole title, 95 split segment non-bare-rank, 90 previous title, 85 same words in another order or with short forms like Mgr/Exec/Sr/GM/DGM/AGM/AM/HR/IE/Operating/Operations - `sameWordsKey`, two words or more, nothing added or missing; 80 title followed by place/client, 75 advert head or 3+-word base before `& ...`) and `keyword` (70 alias) confidence returns; `partial` never routes on shared mailboxes. Ties: region (`city`/`country` in text), then the more specific title, then same title across different openings files to **all** (`alsoTo`), newest post per opening.
 
 `livePosts` (model.ts) feeds it: live (and draft with `includeDraft`) posts on **active** openings; with `withLinkOnly`, also paused/closed posts that have a link, and posts on **on_hold** openings, marked `linkOnly` - reached only by their own LinkedIn job/project link (5 Oct, owner's option A). Filled/cancelled/draft openings never collect. `processCvIngestion` accepts `on_hold` only when a `jobPostId` is passed (`ingestion.ts` line ~40).
 
@@ -310,9 +310,9 @@ Repo rules that apply: never run `convex deploy/run/import/env set` against live
 - 2026-12-11 LinkedIn missed applicants: `sameWordsKey` routes the same title in another word order or with short forms (85 exact; src/lib/routing.ts mirrors it); no-CV LinkedIn applicants that match no post are on the unmatched list (`noteUnrouted`, linkedin@ `database` messages; `ingestionLog.subject` optional); new UI `ui/posts:unmatched` + Add on the LinkedIn Job tab through `/api/ui/candidate` `placeUnmatched`.
 
 <!-- skill-meta
-verified-commit: 72287e2a
-verified-hash: 5514a6407fb594cc59747d33d97c781b8d59ffc7
-verified-date: 2026-12-28
+verified-commit: 6612e222
+verified-hash: c9d47c0560147f27fd6d08364cb72bb5059512e8
+verified-date: 2026-12-30
 sources:
   convex/mailIntake/**
   convex/communications/emailAgent.ts

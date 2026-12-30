@@ -87,8 +87,23 @@ const WRAPPERS: RegExp[] = [
   /\s*\|\s*(?:indeed|jobstreet|topjobs|xpress ?jobs|rozee)\s*$/i,
 ];
 
+/** Strip a trailing parenthetical or dashed acronym when it is the initials of the words before it ("Chief Operations Officer – COO" -> "Chief Operations Officer"). */
+export function stripTitleAcronym(s: string): string {
+  const m = s.match(/^(.+?)\s*(?:\(([A-Z]{2,6})\)?|[-–—]\s*([A-Z]{2,6}))\s*$/);
+  if (!m) return s;
+  const base = m[1].trim();
+  const abbr = (m[2] ?? m[3] ?? "").toUpperCase();
+  const initials = base
+    .split(/[^A-Za-z0-9]+/)
+    .filter((w) => w && !/^(of|and|the|for|a|an)$/i.test(w))
+    .map((w) => w[0].toUpperCase())
+    .join("");
+  return initials && initials === abbr ? base : s;
+}
+
 export function titleCandidates(subject: string): string[] {
   let s = (subject ?? "").replace(/\s+/g, " ").trim();
+  const isWebJobApp = /^\s*(?:(?:re|fw|fwd)\s*:\s*)?job\s+application\s*:/i.test(s);
   for (const w of WRAPPERS) s = s.replace(w, "");
   const out = new Set<string>([s]);
 
@@ -101,10 +116,19 @@ export function titleCandidates(subject: string): string[] {
   // "Brand Manager of Delmo"
   const ofClient = s.match(/^(.+?)\s+of\s+\S+/i);
   if (ofClient?.[1]) out.add(ofClient[1]);
+  if (isWebJobApp) {
+    const stripped = s.replace(/\s+[-–—]\s+[^-–—]+$/, "").trim();
+    if (stripped && stripped !== s) out.add(stripped);
+  }
   for (const part of s.split(/\s+[-–—|]\s+/)) out.add(part);
   // "Country Head / General Manager Sales and Marketing - Sea freight": either
   // side of a spaced slash is a title on its own.
   for (const part of s.split(/\s+\/\s+/)) out.add(part);
+
+  for (const item of [...out]) {
+    const clean = stripTitleAcronym(item);
+    if (clean !== item) out.add(clean);
+  }
 
   return [...out].map((x) => x.trim()).filter((x) => x.length >= 3);
 }
@@ -126,6 +150,10 @@ export function wholeTitles(subject: string): string[] {
   if (isWebJobApp) {
     const stripped = s.replace(/\s+[-–—]\s+[^-–—]+$/, "").trim();
     if (stripped && stripped !== s) out.add(stripped);
+  }
+  for (const item of [...out]) {
+    const clean = stripTitleAcronym(item);
+    if (clean !== item) out.add(clean);
   }
   return [...out].map((x) => x.trim()).filter((x) => x.length >= 3);
 }
@@ -150,21 +178,43 @@ export function norm(s: string): string {
 
 const tokens = (s: string) => norm(s).split(" ").filter(Boolean);
 
-/** Short forms written in subjects and advert titles, read as the full word. */
+/** Short forms & spelling variants written in subjects and advert titles, read as the full word. */
 const SHORT: Record<string, string> = {
   mgr: "manager", mngr: "manager", exec: "executive", execs: "executive", sr: "senior", snr: "senior",
   jr: "junior", jnr: "junior", asst: "assistant", dept: "department", engr: "engineer",
+  // Common desk abbreviations & website/opening spelling variants (30 Dec 2026)
+  gm: "general manager", dgm: "deputy general manager", agm: "assistant general manager",
+  am: "assistant manager", hr: "human resources", ie: "industrial engineering",
+  operating: "operations", ops: "operations",
+  planing: "planning", procurment: "procurement", cheif: "chief",
 };
 
 /**
+ * Bare rank titles carrying no department/function: exact whole-title match
+ * only, never prefix-matched or fragment-matched against a specific role like
+ * "General Manager – Operations (Intimate Apparel)" (30 Dec 2026: a post named
+ * "GENERAL MANAGER" on MARKETING MANAGERS hijacked Operations GM CVs).
+ */
+export const BARE_RANK_TITLES = new Set([
+  "manager", "senior manager", "assistant manager", "general manager",
+  "deputy general manager", "assistant general manager",
+  "director", "executive", "senior executive", "junior executive",
+  "head", "lead", "officer", "supervisor", "coordinator", "engineer", "intern",
+]);
+
+/**
  * A title's words with short forms spelled out, sorted: the same job written
- * another way ("Manager - Finance", "Finance Mgr" for "Finance Manager").
- * Nothing added and nothing missing, so "General Sales Manager" is still not
- * "Sales Manager" (11 Dec 2026, owner: LinkedIn applicants missed when the
- * subject's words came in another order).
+ * another way ("Manager - Finance", "Finance Mgr" for "Finance Manager",
+ * "GM Operations" for "General Manager Operations", "Chief Operations Officer"
+ * for "Chief Operating Officer"). Nothing added and nothing missing, so
+ * "General Sales Manager" is still not "Sales Manager" (11 Dec 2026).
  */
 export function sameWordsKey(s: string): string {
-  return tokens(s).filter((t) => t !== "&").map((t) => SHORT[t] ?? t).sort().join(" ");
+  return tokens(stripTitleAcronym(s))
+    .filter((t) => t !== "&")
+    .flatMap((t) => (SHORT[t] ?? t).split(" "))
+    .sort()
+    .join(" ");
 }
 
 /** Words that make a title a different job when they follow it ("Sales Manager Assistant"). */
@@ -193,6 +243,8 @@ export interface Scored<P extends RoutablePost = RoutablePost> {
 export function scorePost<P extends RoutablePost>(post: P, cands: string[], whole: string[] = cands): Scored<P> | null {
   const postNorm = norm(post.title);
   const postTokens = tokens(post.title);
+  const bareRank = BARE_RANK_TITLES.has(postNorm);
+  const wholeNorms = new Set(whole.map(norm).filter(Boolean));
   let best: Scored<P> | null = null;
   const take = (score: number, confidence: RouteConfidence, matchedOn: string) => {
     if (!best || score > best.score) best = { post, score, confidence, matchedOn };
@@ -203,28 +255,45 @@ export function scorePost<P extends RoutablePost>(post: P, cands: string[], whol
   // unrelated advert through its first segment. Below an exact title, so a
   // subject naming the shorter title still goes to that advert if it exists.
   const head = norm(titleHead(post.title));
-  if (head !== postNorm && head.split(" ").length >= 2 && whole.some((w) => norm(w) === head)) {
+  if (head !== postNorm && head.split(" ").length >= 2 && !BARE_RANK_TITLES.has(head) && whole.some((w) => norm(w) === head)) {
+    take(75, "exact", post.title);
+  }
+
+  // "Assistant Manager - EHS & Compliance": the part before the final "& ..."
+  // is a complete role when it has 3+ content words and is not a bare rank (30 Dec 2026).
+  const beforeAmp = post.title.includes("&") ? norm(post.title.replace(/\s*&\s*[^&]+$/, "")) : "";
+  if (
+    beforeAmp &&
+    beforeAmp !== postNorm &&
+    beforeAmp.split(" ").length >= 3 &&
+    !BARE_RANK_TITLES.has(beforeAmp) &&
+    whole.some((w) => norm(w) === beforeAmp || sameWordsKey(w) === sameWordsKey(beforeAmp))
+  ) {
     take(75, "exact", post.title);
   }
 
   for (const c of cands) {
     const cn = norm(c);
     if (!cn) continue;
+    const isWhole = wholeNorms.has(cn);
 
     // The whole title, exactly — the only thing worth acting on without doubt.
-    if (cn === postNorm) take(100, "exact", post.title);
+    // A bare rank post (like "GENERAL MANAGER") only matches when the subject's
+    // whole title is that rank, never a split segment or prefix of a specific role.
+    if (cn === postNorm && (isWhole || !bareRank)) take(isWhole ? 100 : 95, "exact", post.title);
     // The title followed by a place, a client or a product line ("Chief
     // Operating Officer - Gloves"). Not a title found anywhere inside the
     // subject, and never the subject found inside a title: on 16 September
     // "General Sales Manager" filed 169 applicants to "Sales Manager", and the
     // fragment "Head" (from "Head of Operations") matched every "Head of …".
-    else if (leadsWith(cn, postNorm)) take(80, "exact", post.title);
+    else if (!bareRank && leadsWith(cn, postNorm)) take(80, "exact", post.title);
 
     // A title the advert carried before it was edited: applicants who clicked
     // before the edit still arrive under the old one.
     for (const old of post.previousTitles ?? []) {
       const on = norm(old);
-      if (on && (cn === on || leadsWith(cn, on))) take(90, "exact", old);
+      const oldBare = BARE_RANK_TITLES.has(on);
+      if (on && ((cn === on && (isWhole || !oldBare)) || (!oldBare && leadsWith(cn, on)))) take(90, "exact", old);
     }
 
     // A keyword the TA put on the post on purpose — the advert may be headed
@@ -236,10 +305,10 @@ export function scorePost<P extends RoutablePost>(post: P, cands: string[], whol
       if (kn && (cn === kn || ` ${cn} `.includes(` ${kn} `))) take(70, "keyword", k);
     }
 
-    // The same words in another order, or with a short form ("Mgr"): the same
+    // The same words in another order, or with a short form ("Mgr", "GM"): the same
     // title. Only whole titles of two words or more, never one word of one.
     const ck = sameWordsKey(c);
-    if (postTokens.length >= 2 && ck) {
+    if (postTokens.length >= 2 && ck && (isWhole || !bareRank)) {
       if (ck === sameWordsKey(post.title)) take(85, "exact", post.title);
       for (const old of post.previousTitles ?? []) if (tokens(old).length >= 2 && ck === sameWordsKey(old)) take(85, "exact", old);
     }
