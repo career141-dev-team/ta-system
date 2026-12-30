@@ -22,7 +22,8 @@ import { v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
 import { internalAction, internalMutation, internalQuery } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { DETAILS_SYSTEM, emailFrom, fillPatch, phoneFrom, readDetails, unreachable } from "../lib/cvBackfillRules";
+import { DETAILS_SYSTEM, emailFrom, fillPatch, linkedinFrom, ownPart, phoneFrom, readDetails, unreachable } from "../lib/cvBackfillRules";
+import { linkedinVariants, phoneKey, profileSlug } from "../lib/samePerson";
 
 const log = (...a: unknown[]) => console.log("[cvBackfill]", ...a);
 
@@ -249,5 +250,88 @@ export const retry = internalAction({
     const next = p.rows.length && !p.isDone ? { step, cursor: p.cursor } : { step: step + 1, cursor: null };
     await ctx.scheduler.runAfter(p.rows.length * 2000 + 1000, retryRef, { dryRun: false, ...next, queued });
     return { queued };
+  },
+});
+
+// ── 5. Contacts from the CV's own text ───────────────────────────────────────────────────────────
+// 17 Dec 2026 (owner, Master Sheet cards: "why the LinkedIn is not there"): people whose record lacks
+// an email, phone or LinkedIn their own CV gives. Read by code from the part of the CV before any
+// referee heading (ownPart), no AI. Only empty fields are filled, and never a contact another record
+// holds. {"dryRun": true} runs the same pages and checks without saving; both chain on the server
+// and print the totals once at the end (counts only).
+
+const missingContact = (c: { email?: string | null; phone?: string | null; linkedinUrl?: string | null }) =>
+  !c.email?.trim() || !c.phone?.trim() || !c.linkedinUrl?.trim();
+
+export const contactsPage = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()), n: v.number() },
+  handler: async (ctx, { cursor, n }) => {
+    const r = await ctx.db.query("candidates").paginate({ cursor, numItems: n });
+    const people = [];
+    for (const c of r.page) {
+      if (c.mergedInto || c.isDuplicateOf || !missingContact(c)) continue;
+      const res = await ctx.db.query("candidateResumes").withIndex("by_candidateId", (q) => q.eq("candidateId", c._id)).first();
+      if (!res) continue;
+      people.push({ id: c._id as string, text: (res.rawText ?? "").slice(0, 20000), key: res.rawTextKey ?? null });
+    }
+    return { people, scanned: r.page.length, isDone: r.isDone, cursor: r.continueCursor };
+  },
+});
+type CPage = { people: { id: string; text: string; key: string | null }[]; scanned: number; isDone: boolean; cursor: string };
+const contactsPageRef = makeFunctionReference<"query", { cursor: string | null; n: number }, CPage>("admin/cvBackfill:contactsPage");
+const contactsRef = makeFunctionReference<"action", { dryRun: boolean; cursor?: string | null; tally?: Record<string, number> }, unknown>("admin/cvBackfill:contacts");
+const contactsApplyRef = makeFunctionReference<"mutation", { candidateId: string; found: any; dryRun: boolean }, string[]>("admin/cvBackfill:contactsApply");
+
+/** Fills an empty email, phone or LinkedIn; a contact another record holds is left out. Returns what it did. */
+export const contactsApply = internalMutation({
+  args: { candidateId: v.string(), found: v.any(), dryRun: v.boolean() },
+  handler: async (ctx, { candidateId, found, dryRun }): Promise<string[]> => {
+    const id = ctx.db.normalizeId("candidates", candidateId);
+    const c = id ? await ctx.db.get(id) : null;
+    if (!c) return ["gone"];
+    const f: { email?: string | null; phone?: { phone: string; digits: string } | null; linkedinUrl?: string | null } = { ...found };
+    const out: string[] = [];
+    const other = (o: { _id: unknown } | null) => !!o && o._id !== c._id;
+    if (f.email && other(await ctx.db.query("candidates").withIndex("by_email", (q) => q.eq("email", f.email!)).first())) { f.email = null; out.push("email_heldByOther"); }
+    if (f.phone) {
+      const d = f.phone.digits;
+      const k = phoneKey(d)!;
+      for (const p of new Set([d, k, `0${k}`, `94${k}`]))
+        if (other(await ctx.db.query("candidates").withIndex("by_phoneClean", (q) => q.eq("phoneClean", p)).first())) { f.phone = null; out.push("phone_heldByOther"); break; }
+    }
+    if (f.linkedinUrl) {
+      for (const u of linkedinVariants(profileSlug(f.linkedinUrl)!))
+        if (other(await ctx.db.query("candidates").withIndex("by_linkedinUrl", (q) => q.eq("linkedinUrl", u)).first())) { f.linkedinUrl = null; out.push("linkedin_heldByOther"); break; }
+    }
+    const patch = fillPatch(c as any, f);
+    for (const k of ["email", "phone", "linkedinUrl"]) if (k in patch) out.push(`filled_${k}`);
+    if (!dryRun && Object.keys(patch).length) await ctx.db.patch(c._id, patch);
+    return out;
+  },
+});
+
+export const contacts = internalAction({
+  args: { dryRun: v.boolean(), cursor: v.optional(v.union(v.string(), v.null())), tally: v.optional(v.any()) },
+  handler: async (ctx, a): Promise<unknown> => {
+    const t: Record<string, number> = { ...(a.tally ?? {}) };
+    const add = (k: string, n = 1) => (t[k] = (t[k] ?? 0) + n);
+    const p: CPage = await ctx.runQuery(contactsPageRef, { cursor: a.cursor ?? null, n: 150 });
+    add("scanned", p.scanned);
+    for (const person of p.people) {
+      add("missingSomething");
+      const text = ownPart(await textOf(ctx, person));
+      const found = { email: emailFrom(text), phone: phoneFrom(text), linkedinUrl: linkedinFrom(text) };
+      if (!found.email && !found.phone && !found.linkedinUrl) { add("cvGivesNothing"); continue; }
+      const did = await ctx.runMutation(contactsApplyRef, { candidateId: person.id, found, dryRun: a.dryRun });
+      for (const k of did) add(k);
+      if (did.some((k) => k.startsWith("filled_"))) add("peopleFilled");
+    }
+    if (!p.isDone) {
+      await ctx.scheduler.runAfter(200, contactsRef, { dryRun: a.dryRun, cursor: p.cursor, tally: t });
+      if ((t.scanned ?? 0) % 15000 < 150) log(`contacts: ${JSON.stringify(t)}`);
+      return t;
+    }
+    log(`contacts finished (dryRun ${a.dryRun}): ${JSON.stringify(t)}`);
+    return t;
   },
 });
