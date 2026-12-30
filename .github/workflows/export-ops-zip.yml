@@ -1,0 +1,83 @@
+name: Export TA clients & positions ZIP (for Ops)
+
+# Read-only export of TA System clients, positions (jobs), TA users, and LinkedIn
+# job posts into a single ZIP file for Ops System migration (30 Dec 2026).
+#
+# Never exports candidates, CVs, emails, or any PII beyond client contacts and
+# TA staff names/emails. Never modifies TA production.
+#
+# Download the artifact from the workflow run, inspect manifest.json and sample
+# records, and then use it with ops-system's migrate-from-ta-zip workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_export_fn:
+        description: Deploy latest Convex functions first if opsExport is not yet live
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ta-ops-export
+  cancel-in-progress: false
+
+jobs:
+  export:
+    name: Export TA -> Ops ZIP
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Production enabled
+        if: ${{ vars.PRODUCTION_ENABLED != 'true' }}
+        run: |
+          echo "::error::Production is switched off (repository variable PRODUCTION_ENABLED is not 'true')."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: SSH access
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
+          HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" >> ~/.ssh/known_hosts
+          cat >> ~/.ssh/config <<EOF
+          Host deploy-target
+            HostName $HOST
+            User ${{ secrets.VPS_USERNAME }}
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+          EOF
+
+      - name: Export scoped ZIP over SSH tunnel
+        id: export
+        env:
+          CONVEX_SELF_HOSTED_URL: http://127.0.0.1:${{ vars.PRODUCTION_CONVEX_PORT || '3210' }}
+          CONVEX_SELF_HOSTED_ADMIN_KEY: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
+          CONVEX_PORT: ${{ vars.PRODUCTION_CONVEX_PORT || '3210' }}
+        run: |
+          ssh -f -N -L "${CONVEX_PORT}:127.0.0.1:${CONVEX_PORT}" deploy-target
+          DATE_TAG=$(date -u +%Y-%m-%d)
+          OUT="/tmp/ta-to-ops-export-${DATE_TAG}.zip"
+          node scripts/export-ops-zip.mjs --out="$OUT"
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+          echo "name=ta-to-ops-export-${DATE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload ZIP artifact (7-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.export.outputs.name }}
+          path: ${{ steps.export.outputs.file }}
+          retention-days: 7
+          if-no-files-found: error
