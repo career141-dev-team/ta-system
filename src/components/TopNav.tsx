@@ -217,13 +217,22 @@ export function TopNav({ user, badges }: { user: User; badges?: Promise<NavBadge
                 </Link>
               )}
               {user.role === "admin" && (
-                <Link
-                  href="/settings"
-                  onClick={() => setOpen(false)}
-                  className="block px-3 py-2 text-[12.5px] hover:bg-paper"
-                >
-                  Settings
-                </Link>
+                <>
+                  <Link
+                    href="/settings"
+                    onClick={() => setOpen(false)}
+                    className="block px-3 py-2 text-[12.5px] hover:bg-paper"
+                  >
+                    Settings
+                  </Link>
+                  <Link
+                    href="/settings?tab=export"
+                    onClick={() => setOpen(false)}
+                    className="block px-3 py-2 text-[12.5px] hover:bg-paper"
+                  >
+                    Export data
+                  </Link>
+                </>
               )}
               <ThemeToggle className="block w-full px-3 py-2 text-left text-[12.5px] hover:bg-paper" />
               <div className="border-t border-rule">

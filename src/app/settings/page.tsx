@@ -10,6 +10,7 @@ import { AutoRefresh } from "./AutoRefresh";
 import { FollowUpDemo } from "./FollowUpDemo";
 import { WhatsAppNumbers, type NumberRow } from "./WhatsAppNumbers";
 import { WhatsAppConnect } from "./WhatsAppConnect";
+import { ExportData, type ExportPositionOption, type ExportUserOption } from "./ExportData";
 import { convexQuery } from "@/lib/convexServer";
 import { safeErrorMessage } from "@/lib/userError";
 
@@ -17,12 +18,15 @@ import { safeErrorMessage } from "@/lib/userError";
  * Settings — the admin panel's switches for the platform's background work.
  *
  * Mailboxes lists the inboxes the TA System reads; Follow-up demo sends sample
- * messages; WhatsApp numbers shows which line each TA's candidates hear from. Admins only (user.manage), the same as People and roles.
+ * messages; WhatsApp numbers shows which line each TA's candidates hear from;
+ * Export data downloads categorized position, TA, source, JD, company & CV ZIP archives.
+ * Admins only (user.manage), the same as People and roles.
  */
 const TABS = [
   { id: "mailboxes", label: "Mailboxes" },
   { id: "demo", label: "Follow-up demo" },
   { id: "numbers", label: "WhatsApp numbers" },
+  { id: "export", label: "Export data" },
 ] as const;
 
 const OUTCOME: Record<NonNullable<MailIntakeStatus["recent"][number]["outcome"]>, { label: string; tone: string }> = {
@@ -73,6 +77,18 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       numbers = await convexQuery<NumberRow[]>("settings/whatsappNumbers:listForSettings");
     } catch (e) {
       numbersProblem = safeErrorMessage(e, "The WhatsApp numbers could not be read. Try again.");
+    }
+  }
+
+  let exportOptions: { positions: ExportPositionOption[]; users: ExportUserOption[] } | null = null;
+  let exportProblem: string | null = null;
+  if (active === "export" && isConvex()) {
+    try {
+      exportOptions = await convexQuery<{ positions: ExportPositionOption[]; users: ExportUserOption[] }>(
+        "admin/dataExport:filterOptions",
+      );
+    } catch (e) {
+      exportProblem = safeErrorMessage(e, "Export options could not be loaded. Try again.");
     }
   }
 
@@ -191,6 +207,24 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             mailbox instead, and the answer says so.
           </p>
           <FollowUpDemo />
+        </section>
+      )}
+
+      {active === "export" && (
+        <section className="mt-6">
+          <div className="mb-5">
+            <h2 className="text-[16px] font-semibold">Export data</h2>
+            <p className="mt-1 max-w-[85ch] text-[12.5px] leading-relaxed text-ink-soft">
+              Download categorized analytics for selected positions and TAs — including job descriptions, company
+              details, TA funnel counts (shortlisted, director shortlisted, LinkedIn search / Excel links, L, SCOOP),
+              candidate source attribution, and CV files — streamed as a single ZIP64 archive. Admins only.
+            </p>
+          </div>
+          {exportProblem || !exportOptions ? (
+            <p className="text-[13px] text-danger">{exportProblem ?? "Export data needs the Convex backend."}</p>
+          ) : (
+            <ExportData positions={exportOptions.positions} users={exportOptions.users} />
+          )}
         </section>
       )}
 

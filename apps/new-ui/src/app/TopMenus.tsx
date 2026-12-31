@@ -330,6 +330,7 @@ export function Person() {
             {/* Not in new AURA yet: they open old AURA, kept on when its other pages are off (src/lib/oldUi.ts, 11 Dec 2026). */}
             {role !== "TA" && role !== "TA Support" && <MenuRow icon="board" label="Shortlist decisions" hint="old AURA" href={`${OLD_SERVER}/shortlist-decisions`} onClick={close} away />}
             {isAdmin && <MenuRow icon="tables" label="Settings" hint="old AURA" href={`${OLD_SERVER}/settings`} onClick={close} away />}
+            {isAdmin && <MenuRow icon="tables" label="Export data" hint="admin" href={`${OLD_SERVER}/settings?tab=export`} onClick={close} away />}
             {isAdmin && <MenuRow icon="people" label="Desk settings" hint="old AURA" href={`${OLD_SERVER}/people`} onClick={close} away />}
             <li role="separator" className="mx-2.5 my-1.5 h-px bg-border" />
             {/* Until sign-in: see the app as each role (homes, rights). Signed in, the

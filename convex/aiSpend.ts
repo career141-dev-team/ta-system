@@ -9,6 +9,7 @@ import { v } from "convex/values";
 import { httpAction, internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { colomboDay } from "./lib/aiSpend";
+import { verifyTokenMatches } from "./lib/webhookSecurity";
 
 /** Adds `usd` to today's total (0 only reads it) and answers the new total. */
 export const add = internalMutation({
@@ -29,7 +30,7 @@ export const add = internalMutation({
 
 export const addHttp = httpAction(async (ctx, req) => {
   const secret = (process.env.C141_CLAUDE_BRIDGE_SECRET ?? "").trim();
-  if (secret.length < 16 || req.headers.get("x-c141-secret") !== secret) return new Response("no", { status: 401 });
+  if (secret.length < 16 || !verifyTokenMatches(req.headers.get("x-c141-secret"), secret)) return new Response("no", { status: 401 });
   const body = (await req.json().catch(() => ({}))) as { usd?: unknown; feature?: unknown };
   const usd = typeof body.usd === "number" && Number.isFinite(body.usd) ? body.usd : 0;
   const feature = typeof body.feature === "string" ? body.feature.slice(0, 40) : undefined;
